@@ -1,0 +1,11 @@
+# Pilot infrastructure corrections
+
+Before scored task steps, reference validation found a floating-point equality expectation sensitive to Python's summation method. It was replaced with a 1e-12 comparison tolerance. A configuration immutability test was also corrected to attempt actual item assignment rather than call an absent mapping method. All six references and missed-consumer mutants then passed their expected validation gates.
+
+The first real worker response was valid, but the collection parser incorrectly classified a nonfatal CLI skill-catalog-budget warning (`item.type=error`) as native tool use. No native tool was used. The parser was corrected to distinguish warning records from tool records, and the exact saved response/prompt is replayed without another model request. Its token counts are available; its original inference wall time was not captured before the parser aborted and is recorded as missing. No outcome-dependent response was discarded or regenerated.
+
+These changes affect instrumentation, not the task contracts, recovery arms, worker settings, or scored action outputs. Original protocol/source fingerprints remain in the run directory; corrected collector fingerprints are recorded separately. Source-level edits to the worker/harness are AI-assisted research instrumentation.
+
+The initial cache comparison also included nondeterministic checker execution durations. It was corrected to compare the full request while ignoring only fields named `seconds` in test reports. This prevented duplicate generation of the saved first response; it did not alter its model-visible request.
+
+After all 60 planned calls, one restart branch failed because the static guard prohibited the normal `object.__setattr__` idiom used in a frozen dataclass's `__post_init__`. That restriction was not in the worker's written task contract. This is an instrumentation-induced feedback error, not evidence that restarting is inferior. The guard now permits that particular idiom. The original first response is valid and unchanged, so it is reevaluated and its continuation gets one new worker call with corrected visible feedback. All original events and outcomes remain in runs/pilot-v1; corrected artifacts and the extra usage ledger are separate. Both the original 23/24 outcome and the corrected comparison must be reported.
