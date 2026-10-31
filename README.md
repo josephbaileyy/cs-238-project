@@ -20,13 +20,32 @@ The pilot (`pilot/REPORT.md`) shows that the collection setup works, but its six
 
 The pilot harness and fixtures were written with AI assistance. Disclose this in the status update and the final report.
 
-## Key dates
+## Plan
 
-These are 5 p.m. Pacific deadlines. Confirm them on Gradescope.
+Work is tracked in [issues](../../issues) grouped by [milestone](../../milestones). Deadlines are 5 p.m. Pacific; confirm them on Gradescope.
 
-- Status update (1 page): Nov 13
-- Final report (4–6 pages): Dec 4
-- Peer review: Dec 11
+| Milestone | Target |
+|---|---|
+| 1. Kickoff & setup | Nov 4 |
+| 2. Real-task pilot (go/no-go) | Nov 11 |
+| 3. Status update (1 page) | **Nov 13** |
+| 4. Data collection & policy evaluation | Nov 25 |
+| 5. Final report (4–6 pages) | **Dec 4** |
+| 6. Peer review | **Dec 11** |
+
+Labels mark the three work tracks (`benchmark`, `harness`, `decision-model`) plus `analysis`, `writing` and `setup`.
+
+## Scope decisions
+
+Fill these in at kickoff (#2):
+
+- Benchmark subset:
+- Worker model and settings:
+- Token budget per task:
+- Action definitions and roll-back rule:
+- Checkpoint schedule:
+- Total compute budget and who pays:
+- Owners (benchmark / harness / decision model):
 
 ## Re-checking the pilot without model calls
 
@@ -36,4 +55,4 @@ python3 analyze.py
 python3 audit.py
 ```
 
-Note: the macOS sandbox profile in `pilot/harness.py` hard-codes `/Users/josephbailey`. Generalize it before anyone else runs new collections.
+`pilot/` is a frozen record of the exploratory run: don't edit its files, because its records fingerprint the original code. New collection code goes in a separate harness (#6). Note that the pilot's macOS sandbox profile hard-codes `/Users/josephbailey`; the new harness should generalize that.
