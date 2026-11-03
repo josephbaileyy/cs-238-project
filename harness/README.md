@@ -21,6 +21,10 @@ Try a run with the fake model (no API calls):
 
 Real model calls are refused unless all of these hold: the API key is in the environment, `[budget]` caps are non-zero, the model has a `[prices]` entry, and `--approved-plan` is passed.
 
+## Real-task pilot (#8)
+
+`python -m harness.pilot stage0|stage1|stage2` runs the approved plan in `DRY_RUN_PLAN.md` one gated stage at a time. Each stage writes `runs/<stage>/REPORT.md` and stops. Every run's data and `spend/ledger.jsonl` are committed and pushed after the run. `python3 harness/estimate.py` reproduces the cost estimates. `--fake` runs any stage with the scripted model.
+
 ## Modules
 
 | File | Role |
@@ -34,6 +38,8 @@ Real model calls are refused unless all of these hold: the API key is in the env
 | `grade.py` | visible test groups, and held-out grading (original checker, fixed checker, behavioral tests, recorded separately), each on a fresh export of a commit |
 | `run.py` | one task: base trajectory → checkpoints → all branches → graded outcomes |
 | `config/pilot.toml` | worker, schedule, caps, prices, prompt notes |
+| `pilot.py`, `pilot_report.py` | #8 stage driver (gates, persistence, commits) and per-stage report |
+| `estimate.py`, `DRY_RUN_PLAN.md` | token/cost estimator and the approved #8 plan |
 
 ## Design choices
 
