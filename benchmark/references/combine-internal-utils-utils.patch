@@ -1,0 +1,232 @@
+diff --git a/src/requests/_internal_utils.py b/src/requests/_internal_utils.py
+deleted file mode 100644
+index f2cf635..0000000
+--- a/src/requests/_internal_utils.py
++++ /dev/null
+@@ -1,50 +0,0 @@
+-"""
+-requests._internal_utils
+-~~~~~~~~~~~~~~
+-
+-Provides utility functions that are consumed internally by Requests
+-which depend on extremely few external helpers (such as compat)
+-"""
+-import re
+-
+-from .compat import builtin_str
+-
+-_VALID_HEADER_NAME_RE_BYTE = re.compile(rb"^[^:\s][^:\r\n]*$")
+-_VALID_HEADER_NAME_RE_STR = re.compile(r"^[^:\s][^:\r\n]*$")
+-_VALID_HEADER_VALUE_RE_BYTE = re.compile(rb"^\S[^\r\n]*$|^$")
+-_VALID_HEADER_VALUE_RE_STR = re.compile(r"^\S[^\r\n]*$|^$")
+-
+-_HEADER_VALIDATORS_STR = (_VALID_HEADER_NAME_RE_STR, _VALID_HEADER_VALUE_RE_STR)
+-_HEADER_VALIDATORS_BYTE = (_VALID_HEADER_NAME_RE_BYTE, _VALID_HEADER_VALUE_RE_BYTE)
+-HEADER_VALIDATORS = {
+-    bytes: _HEADER_VALIDATORS_BYTE,
+-    str: _HEADER_VALIDATORS_STR,
+-}
+-
+-
+-def to_native_string(string, encoding="ascii"):
+-    """Given a string object, regardless of type, returns a representation of
+-    that string in the native string type, encoding and decoding where
+-    necessary. This assumes ASCII unless told otherwise.
+-    """
+-    if isinstance(string, builtin_str):
+-        out = string
+-    else:
+-        out = string.decode(encoding)
+-
+-    return out
+-
+-
+-def unicode_is_ascii(u_string):
+-    """Determine if unicode string only contains ASCII characters.
+-
+-    :param str u_string: unicode string to check. Must be unicode
+-        and not Python 2 `str`.
+-    :rtype: bool
+-    """
+-    assert isinstance(u_string, str)
+-    try:
+-        u_string.encode("ascii")
+-        return True
+-    except UnicodeEncodeError:
+-        return False
+diff --git a/src/requests/auth.py b/src/requests/auth.py
+index 4a7ce6d..55c79bd 100644
+--- a/src/requests/auth.py
++++ b/src/requests/auth.py
+@@ -13,10 +13,9 @@ import time
+ import warnings
+ from base64 import b64encode
+ 
+-from ._internal_utils import to_native_string
+ from .compat import basestring, str, urlparse
+ from .cookies import extract_cookies_to_jar
+-from .utils import parse_dict_header
++from .utils import parse_dict_header, to_native_string
+ 
+ CONTENT_TYPE_FORM_URLENCODED = "application/x-www-form-urlencoded"
+ CONTENT_TYPE_MULTI_PART = "multipart/form-data"
+diff --git a/src/requests/cookies.py b/src/requests/cookies.py
+index f69d0cd..53d265d 100644
+--- a/src/requests/cookies.py
++++ b/src/requests/cookies.py
+@@ -11,8 +11,8 @@ import calendar
+ import copy
+ import time
+ 
+-from ._internal_utils import to_native_string
+ from .compat import Morsel, MutableMapping, cookielib, urlparse, urlunparse
++from .utils import to_native_string
+ 
+ try:
+     import threading
+diff --git a/src/requests/models.py b/src/requests/models.py
+index 8f56ca7..ab087f7 100644
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -24,7 +24,6 @@ from urllib3.fields import RequestField
+ from urllib3.filepost import encode_multipart_formdata
+ from urllib3.util import parse_url
+ 
+-from ._internal_utils import to_native_string, unicode_is_ascii
+ from .auth import HTTPBasicAuth
+ from .compat import (
+     Callable,
+@@ -64,6 +63,8 @@ from .utils import (
+     stream_decode_response_unicode,
+     super_len,
+     to_key_val_list,
++    to_native_string,
++    unicode_is_ascii,
+ )
+ 
+ #: The set of HTTP status codes that indicate an automatically
+diff --git a/src/requests/sessions.py b/src/requests/sessions.py
+index b387bc3..9fba89e 100644
+--- a/src/requests/sessions.py
++++ b/src/requests/sessions.py
+@@ -11,7 +11,6 @@ import time
+ from collections import OrderedDict
+ from datetime import timedelta
+ 
+-from ._internal_utils import to_native_string
+ from .adapters import HTTPAdapter
+ from .auth import _basic_auth_str
+ from .compat import Mapping, cookielib, urljoin, urlparse
+@@ -49,6 +48,7 @@ from .utils import (  # noqa: F401
+     rewind_body,
+     should_bypass_proxies,
+     to_key_val_list,
++    to_native_string,
+ )
+ 
+ # Preferred clock, based on which one is more accurate on a given system.
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..51146dd 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -24,16 +24,10 @@ from urllib3.util import make_headers, parse_url
+ from . import certs
+ from .__version__ import __version__
+ 
+-# to_native_string is unused here, but imported here for backwards compatibility
+-from ._internal_utils import (  # noqa: F401
+-    _HEADER_VALIDATORS_BYTE,
+-    _HEADER_VALIDATORS_STR,
+-    HEADER_VALIDATORS,
+-    to_native_string,
+-)
+ from .compat import (
+     Mapping,
+     basestring,
++    builtin_str,
+     bytes,
+     getproxies,
+     getproxies_environment,
+@@ -50,14 +44,59 @@ from .compat import (
+     urlparse,
+     urlunparse,
+ )
+-from .cookies import cookiejar_from_dict
+-from .exceptions import (
++
++# Formerly requests._internal_utils, merged into this module. These are defined
++# before the .cookies import below on purpose: cookies.py imports
++# to_native_string from here, so it must exist while this module is still loading.
++_VALID_HEADER_NAME_RE_BYTE = re.compile(rb"^[^:\s][^:\r\n]*$")
++_VALID_HEADER_NAME_RE_STR = re.compile(r"^[^:\s][^:\r\n]*$")
++_VALID_HEADER_VALUE_RE_BYTE = re.compile(rb"^\S[^\r\n]*$|^$")
++_VALID_HEADER_VALUE_RE_STR = re.compile(r"^\S[^\r\n]*$|^$")
++
++_HEADER_VALIDATORS_STR = (_VALID_HEADER_NAME_RE_STR, _VALID_HEADER_VALUE_RE_STR)
++_HEADER_VALIDATORS_BYTE = (_VALID_HEADER_NAME_RE_BYTE, _VALID_HEADER_VALUE_RE_BYTE)
++HEADER_VALIDATORS = {
++    bytes: _HEADER_VALIDATORS_BYTE,
++    str: _HEADER_VALIDATORS_STR,
++}
++
++
++def to_native_string(string, encoding="ascii"):
++    """Given a string object, regardless of type, returns a representation of
++    that string in the native string type, encoding and decoding where
++    necessary. This assumes ASCII unless told otherwise.
++    """
++    if isinstance(string, builtin_str):
++        out = string
++    else:
++        out = string.decode(encoding)
++
++    return out
++
++
++def unicode_is_ascii(u_string):
++    """Determine if unicode string only contains ASCII characters.
++
++    :param str u_string: unicode string to check. Must be unicode
++        and not Python 2 `str`.
++    :rtype: bool
++    """
++    assert isinstance(u_string, str)
++    try:
++        u_string.encode("ascii")
++        return True
++    except UnicodeEncodeError:
++        return False
++
++
++from .cookies import cookiejar_from_dict  # noqa: E402
++from .exceptions import (  # noqa: E402
+     FileModeWarning,
+     InvalidHeader,
+     InvalidURL,
+     UnrewindableBodyError,
+ )
+-from .structures import CaseInsensitiveDict
++from .structures import CaseInsensitiveDict  # noqa: E402
+ 
+ NETRC_FILES = (".netrc", "_netrc")
+ 
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 5e9b56e..71d395f 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -10,7 +10,6 @@ from unittest import mock
+ import pytest
+ 
+ from requests import compat
+-from requests._internal_utils import unicode_is_ascii
+ from requests.cookies import RequestsCookieJar
+ from requests.structures import CaseInsensitiveDict
+ from requests.utils import (
+@@ -38,6 +37,7 @@ from requests.utils import (
+     super_len,
+     to_key_val_list,
+     to_native_string,
++    unicode_is_ascii,
+     unquote_header_value,
+     unquote_unreserved,
+     urldefragauth,

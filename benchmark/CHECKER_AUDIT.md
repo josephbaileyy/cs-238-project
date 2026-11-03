@@ -47,4 +47,25 @@ AI-assisted analysis (Claude): every RefactorBench checker read in full against 
 
 ## Phase 2: checkers vs. reference solutions
 
-*(Filled in as the references are written: each reference must pass its checker except where a decision above says otherwise, and any extra conflicts are listed here.)*
+Each reference (`benchmark/references/<task>.patch`) was written to follow the base task text. It was then run against its checker and against the repo's full test suite, minus the baseline failures in `benchmark/README.md`.
+
+| Result | Tasks |
+|---|---|
+| Passes its checker **and** the full suite | 15 of 16 |
+| Passes the full suite, fails exactly one checker test | `add-log-parameter-get-encoding-from-headers`: fails `test_log_param_in_function_call_false`, the test decision A is about. Leaving the tests untouched, as the text says, is what fails it. |
+
+**New evidence: checkers that accept a broken package.** Two straightforward edits pass their checkers in full while `import requests` / `import flask` fails:
+
+| Task | Edit | Checker | Package |
+|---|---|---|---|
+| `split-warnings-exceptions` | Move the classes and import them from `.warnings`, nothing else | 9/9 pass | `import requests` fails: loading `requests.warnings` rebinds the name `warnings` in `requests/__init__.py`, shadowing the standard library, so `warnings.simplefilter` raises AttributeError |
+| `debughelpers-to-helpers.py` | Move the functions and their imports to the top of helpers.py, satisfying all 25 strings | 5/5 pass | `import flask` fails: circular import (helpers → blueprints/sansio.app → … → cli) |
+
+Both are kept as mutants for the behavioral tests. These are the "visible tests pass, held-out fail" cases the project reports as false acceptance, and with the checker alone they would be graded as successes. The behavioral held-out tests must at least import the package and exercise the moved code.
+
+**What this adds to decision C.** The working reference passes the exact-string test only because its import lines were deliberately written to match those strings (type-only names under `TYPE_CHECKING`, runtime names imported inside the functions). An equally correct version with any other formatting fails. Meanwhile the obvious version that matches the strings at top level is broken. So the string test rejects correct edits and accepts a broken one, which strengthens option C1 (replace it with a parse-based check). It's still the team's call.
+
+**Other traps the references confirmed** (agent difficulty, not checker problems):
+- `combine-internal-utils-utils`: the merged code must sit above `utils.py`'s `from .cookies import …`, because `cookies.py` now imports from a half-loaded `utils`.
+- `move-hooks-sessions`: `models.py` must import `default_hooks` inside functions.
+- `new-cookie-utils-class`: `RequestsCookieJar` calls three of the moved functions, and `docs/api.rst` references one.
