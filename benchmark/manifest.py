@@ -48,6 +48,12 @@ class Task:
         return f"problems/{variant}_problems/{self.problem_dir}/{self.id}-task.txt"
 
     def prompt(self, variant: str = "base") -> str:
+        """Prompt text for "base", "descriptive", "lazy", or our "lazy_names" variant."""
+        if variant == "lazy_names":
+            lazy = self.prompt("lazy")
+            with open(BENCH_DIR / "prompts_lazy_names.toml", "rb") as f:
+                required = tomllib.load(f)[self.id]["required"]
+            return f"{lazy}\n\nRequired: {required}" if required else lazy
         return (refactorbench_dir() / self.problem_path(variant)).read_text().strip()
 
 
