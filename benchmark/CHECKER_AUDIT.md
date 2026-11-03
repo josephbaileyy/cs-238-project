@@ -25,25 +25,21 @@ AI-assisted analysis (Claude): every RefactorBench checker read in full against 
 | flask `render-template-str` | Consistent, but two failure **messages** are copied from the stream-template checker and describe the opposite of what the code checks. The logic is right. | No (note only) |
 | flask `stream-template-str` | Consistent. | No |
 
-## Decisions
+## Decisions and fixes (team, Nov 2)
 
-**A. get-encoding-from-headers: the checker contradicts the task text.**
-1. Documented checker fix: drop `test_log_param_in_function_call_false`, or relax it to "test calls are unchanged or pass log=False". Keep the other two tests. Record the patched checker's hash next to the original's.
-2. Change our prompt instead: append "and pass log=False in the tests" to the base text (and the lazy-plus-names text). The checker stays upstream's, but the prompt departs from the published wording.
-3. Drop the task: 15 tasks remain (9 requests, 6 flask). It's in the dev split, so dev would have 9 tasks.
+Rule for all three: a minimal fix, documented here with its reason. The **original checkers stay untouched** in the pinned RefactorBench checkout. Fixed copies live in `benchmark/checkers_fixed/`, with every changed line marked `# CS238 FIX A/B/C`, so `diff` against the original shows exactly what changed. The grader (`harness/grade.py: heldout`) records pass/fail under **both** the original and the fixed checker, so the paper can report success rates under each.
 
-*Analysis:* option 1 keeps the published prompt and changes only an assertion the text doesn't support. Option 3 is the cleanest but loses a task.
+| | Decision | Fix | Files |
+|---|---|---|---|
+| **A** | Documented checker fix; the prompt stays verbatim | `get-encoding-from-headers`: `test_log_param_in_function_call_false` no longer requires a `log=False` call in `tests/test_utils.py`. It now requires only what the text implies: test calls don't pass `log=True`. The other two tests are unchanged. | `checkers_fixed/get-encoding-from-headers.py` |
+| **B** | Documented fix: also accept keyword-only `log` | The parameter checks read `node.args.args + node.args.kwonlyargs`. The default checks also read keyword-only defaults, and the default value must be the same as before (False). | `checkers_fixed/{resolve-proxies, select-proxy, get-encoding-from-headers}.py`, `checkers_fixed/add-log-parameter-{get-debug-flag, get-flashed-messages}-test.py` |
+| **C** | Replace the exact-import-string test with a parse/behavior-based check; keep the other tests | `debughelpers-to-helpers.py`: `test_helpers_py_imports` now checks (1) helpers.py defines the three moved functions at module level and (2) in a fresh interpreter `import flask` succeeds and `flask.helpers` exposes them. The other four tests are unchanged, including "not in debughelpers". | `checkers_fixed/debughelpers-to-helpers.py-test.py` |
 
-**B. Five add-log checkers only look at positional parameters** (`node.args.args`). A keyword-only `def f(..., *, log=False)` is a correct reading of every one of these task texts, and it fails.
-1. Leave as is and document it: the base texts don't suggest keyword-only, and Mohammed's probe saw agents add positional `log=False`.
-2. Documented fix: also accept `node.args.kwonlyargs` (and `kw_defaults`) in all five.
+Reasons are in the summary table above and phase 2 below. Tasks without a fixed copy use the original checker for both columns (`checker_fixed_is_original: true`).
 
-**C. debughelpers-to-helpers: exact import strings.**
-1. Documented fix: replace `test_helpers_py_imports` with a parse-based check: helpers.py imports `DebugFilesKeyError` from `.debughelpers`, and the module imports cleanly. Our behavioral tests already require the moved functions to work.
-2. Leave as is and document it: the task will have checker-induced false failures, which the false-acceptance and visible-vs-held-out analysis must account for.
-3. Drop the task.
+**Evidence that the fixes do what they're for** (`benchmark/validation.json`, "alternatives"): a keyword-only `log` (resolve-proxies, get-debug-flag) and differently written imports (debughelpers) are correct solutions. Each one passes the behavioral tests and the fixed checker, and fails the original checker.
 
-*Phase 2 adds evidence here:* whether a reference that satisfies all 25 strings can import at all (`from .blueprints import Blueprint` at the top of helpers.py may be circular).
+**Every task's held-out behavioral tests start with a fresh-interpreter import** of the package and the modules the task touches, one process per module. That's the check that catches both checker-passing mutants found in phase 2.
 
 ## Phase 2: checkers vs. reference solutions
 
