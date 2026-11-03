@@ -2,7 +2,7 @@
 
 **Short version:** we ran a cheap model on 5 real RefactorBench tasks. Running it is cheap (about 13 cents in total). Most tasks were solved in the first round, so with the base prompts we're below the 30–70% failure-rate target in the scope decisions. 2 of the 5 "failures" were problems with the evaluation, not with the model.
 
-> **AI disclosure.** Claude Code wrote, ran and analyzed this probe, including `harness.py`, at Mohammed's request. It is exploration to inform the kickoff decisions, not course submission code. Don't build on `harness.py` directly: the README says the real harness is mini-SWE-agent (#6), and the course requires hand-typed code.
+> **AI disclosure.** Claude Code wrote, ran and analyzed this probe, including `harness.py`, at Mohammed's request. It is exploration to inform the kickoff decisions, not course submission code. Don't build on `harness.py` directly: the real harness is mini-SWE-agent (#6). (Course policy, checked Nov 2 on aa228.stanford.edu: for the final project, AI-generated code may be used directly as long as we review it, test it and understand it. The hand-typing rule applies only to Projects 0–3. Written work must be in our own words, and the report needs an AI disclosure statement.)
 
 ## Why we ran it
 
