@@ -48,6 +48,12 @@ class Task:
         return f"problems/{variant}_problems/{self.problem_dir}/{self.id}-task.txt"
 
     def prompt(self, variant: str = "base") -> str:
+        """Prompt text for "base", "descriptive", "lazy", or our "lazy_names" variant."""
+        if variant == "lazy_names":
+            lazy = self.prompt("lazy")
+            with open(BENCH_DIR / "prompts_lazy_names.toml", "rb") as f:
+                required = tomllib.load(f)[self.id]["required"]
+            return f"{lazy}\n\nRequired: {required}" if required else lazy
         return (refactorbench_dir() / self.problem_path(variant)).read_text().strip()
 
 
@@ -62,3 +68,30 @@ def load() -> dict:
         for t in data["tasks"]
     ]
     return data
+
+
+TESTS_PATH = BENCH_DIR / "tests.toml"
+
+
+def behavioral_file(task_id: str) -> str:
+    """benchmark/behavioral/test_<task id with - and . as _>.py"""
+    return "test_" + task_id.replace("-", "_").replace(".", "_") + ".py"
+
+
+def test_spec(task: Task) -> dict:
+    """Everything a grader needs for one task, with paths resolved (see tests.toml)."""
+    with open(TESTS_PATH, "rb") as f:
+        data = tomllib.load(f)
+    spec = data["tasks"][task.id]
+    fixed = spec.get("checker_fixed")
+    return {
+        "visible": spec["visible"],
+        "deselect": data["repos"][task.repo]["deselect"],
+        "checker_original": refactorbench_dir() / task.checker,
+        "checker_fixed": BENCH_DIR / fixed if fixed else None,
+        "behavioral_dir": BENCH_DIR / "behavioral",
+        "behavioral_file": behavioral_file(task.id),
+        "reference_patch": BENCH_DIR / "references" / f"{task.id}.patch",
+        "mutants": spec.get("mutants", []),
+        "alternatives": spec.get("alternatives", []),
+    }

@@ -31,7 +31,7 @@ Real model calls are refused unless all of these hold: the API key is in the env
 | `agent.py` | `BranchAgent`: mini-SWE-agent's `DefaultAgent`, resumable from any history, step cap enforced by us |
 | `models.py` | `WorkerModel` (litellm, key from env only) and `ScriptedModel` (fake, same message shapes) |
 | `ledger.py` | one JSON line per call (uncached / cache-write / cache-read / output tokens, cost); per-run and cumulative caps |
-| `grade.py` | visible tests and the RefactorBench checker, each on a fresh export of a commit |
+| `grade.py` | visible test groups, and held-out grading (original checker, fixed checker, behavioral tests, recorded separately), each on a fresh export of a commit |
 | `run.py` | one task: base trajectory → checkpoints → all branches → graded outcomes |
 | `config/pilot.toml` | worker, schedule, caps, prices, prompt notes |
 

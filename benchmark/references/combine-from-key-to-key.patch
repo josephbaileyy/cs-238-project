@@ -1,0 +1,177 @@
+diff --git a/src/requests/models.py b/src/requests/models.py
+index 8f56ca7..ee89a2a 100644
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -59,11 +59,11 @@ from .utils import (
+     guess_filename,
+     guess_json_utf,
+     iter_slices,
++    key_val_convert,
+     parse_header_links,
+     requote_uri,
+     stream_decode_response_unicode,
+     super_len,
+-    to_key_val_list,
+ )
+ 
+ #: The set of HTTP status codes that indicate an automatically
+@@ -118,7 +118,7 @@ class RequestEncodingMixin:
+             return data
+         elif hasattr(data, "__iter__"):
+             result = []
+-            for k, vs in to_key_val_list(data):
++            for k, vs in key_val_convert(data, to_dict=False):
+                 if isinstance(vs, basestring) or not hasattr(vs, "__iter__"):
+                     vs = [vs]
+                 for v in vs:
+@@ -149,8 +149,8 @@ class RequestEncodingMixin:
+             raise ValueError("Data must not be a string.")
+ 
+         new_fields = []
+-        fields = to_key_val_list(data or {})
+-        files = to_key_val_list(files or {})
++        fields = key_val_convert(data or {}, to_dict=False)
++        files = key_val_convert(files or {}, to_dict=False)
+ 
+         for field, val in fields:
+             if isinstance(val, basestring) or not hasattr(val, "__iter__"):
+diff --git a/src/requests/sessions.py b/src/requests/sessions.py
+index b387bc3..b3b895b 100644
+--- a/src/requests/sessions.py
++++ b/src/requests/sessions.py
+@@ -39,16 +39,16 @@ from .models import (  # noqa: F401
+ from .status_codes import codes
+ from .structures import CaseInsensitiveDict
+ from .utils import (  # noqa: F401
+-    DEFAULT_PORTS,
+     default_headers,
++    DEFAULT_PORTS,
+     get_auth_from_url,
+     get_environ_proxies,
+     get_netrc_auth,
++    key_val_convert,
+     requote_uri,
+     resolve_proxies,
+     rewind_body,
+     should_bypass_proxies,
+-    to_key_val_list,
+ )
+ 
+ # Preferred clock, based on which one is more accurate on a given system.
+@@ -76,8 +76,8 @@ def merge_setting(request_setting, session_setting, dict_class=OrderedDict):
+     ):
+         return request_setting
+ 
+-    merged_setting = dict_class(to_key_val_list(session_setting))
+-    merged_setting.update(to_key_val_list(request_setting))
++    merged_setting = dict_class(key_val_convert(session_setting, to_dict=False))
++    merged_setting.update(key_val_convert(request_setting, to_dict=False))
+ 
+     # Remove keys that are set to None. Extract keys first to avoid altering
+     # the dictionary during iteration.
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..1332d8b 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -318,49 +318,24 @@ def atomic_open(filename):
+         raise
+ 
+ 
+-def from_key_val_list(value):
++def key_val_convert(value, to_dict=True):
+     """Take an object and test to see if it can be represented as a
+-    dictionary. Unless it can not be represented as such, return an
+-    OrderedDict, e.g.,
++    dictionary. If ``to_dict`` is true, return an OrderedDict (the former
++    ``from_key_val_list``); otherwise return a list of tuples (the former
++    ``to_key_val_list``), e.g.,
+ 
+     ::
+ 
+-        >>> from_key_val_list([('key', 'val')])
++        >>> key_val_convert([('key', 'val')])
+         OrderedDict([('key', 'val')])
+-        >>> from_key_val_list('string')
+-        Traceback (most recent call last):
+-        ...
+-        ValueError: cannot encode objects that are not 2-tuples
+-        >>> from_key_val_list({'key': 'val'})
+-        OrderedDict([('key', 'val')])
+-
+-    :rtype: OrderedDict
+-    """
+-    if value is None:
+-        return None
+-
+-    if isinstance(value, (str, bytes, bool, int)):
+-        raise ValueError("cannot encode objects that are not 2-tuples")
+-
+-    return OrderedDict(value)
+-
+-
+-def to_key_val_list(value):
+-    """Take an object and test to see if it can be represented as a
+-    dictionary. If it can be, return a list of tuples, e.g.,
+-
+-    ::
+-
+-        >>> to_key_val_list([('key', 'val')])
+-        [('key', 'val')]
+-        >>> to_key_val_list({'key': 'val'})
++        >>> key_val_convert({'key': 'val'}, to_dict=False)
+         [('key', 'val')]
+-        >>> to_key_val_list('string')
++        >>> key_val_convert('string')
+         Traceback (most recent call last):
+         ...
+         ValueError: cannot encode objects that are not 2-tuples
+ 
+-    :rtype: list
++    :rtype: OrderedDict or list
+     """
+     if value is None:
+         return None
+@@ -368,6 +343,9 @@ def to_key_val_list(value):
+     if isinstance(value, (str, bytes, bool, int)):
+         raise ValueError("cannot encode objects that are not 2-tuples")
+ 
++    if to_dict:
++        return OrderedDict(value)
++
+     if isinstance(value, Mapping):
+         value = value.items()
+ 
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 5e9b56e..d6ba0d3 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -28,6 +28,7 @@ from requests.utils import (
+     is_ipv4_address,
+     is_valid_cidr,
+     iter_slices,
++    key_val_convert,
+     parse_dict_header,
+     parse_header_links,
+     prepend_scheme_if_needed,
+@@ -36,7 +37,6 @@ from requests.utils import (
+     set_environ,
+     should_bypass_proxies,
+     super_len,
+-    to_key_val_list,
+     to_native_string,
+     unquote_header_value,
+     unquote_unreserved,
+@@ -163,11 +163,11 @@ class TestToKeyValList:
+         ),
+     )
+     def test_valid(self, value, expected):
+-        assert to_key_val_list(value) == expected
++        assert key_val_convert(value, to_dict=False) == expected
+ 
+     def test_invalid(self):
+         with pytest.raises(ValueError):
+-            to_key_val_list("string")
++            key_val_convert("string", to_dict=False)
+ 
+ 
+ class TestUnquoteHeaderValue:

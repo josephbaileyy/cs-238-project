@@ -353,7 +353,11 @@ def test_end_to_end_fake_run(tmp_path, cfg, monkeypatch):
     assert marker(by[("cp4", "reset_context")])[-1] == "cp4-reset_context-r0"
     assert marker(by[("cp4", "rollback")]) == ["base1", "base2", "cp4-rollback-r0"]
     assert marker(by[("cp4", "restart")]) == ["cp4-restart-r0"]
-    assert all(r["heldout"]["checker"]["collected"] for r in rows if "heldout" in r)
+    graded = [r for r in rows if "heldout" in r]
+    for r in graded:   # both checkers and the behavioral tests are recorded for every graded state
+        h = r["heldout"]
+        assert h["checker_original"]["counts"]["failed"] > 0 and h["behavioral"]["counts"]["failed"] > 0
+        assert h["all_passed_original"] is False and h["all_passed_fixed"] is False
 
     for f in out.rglob("*"):   # the key is never written anywhere in the run's output
         if f.is_file() and "store.git" not in f.parts:

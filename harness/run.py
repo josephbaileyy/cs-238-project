@@ -76,14 +76,17 @@ class TaskRun:
         self.sched = dict(cfg["schedule"], **({"repeats": repeats} if repeats else {}))
         self.variant = variant
         self.prompt = task.prompt(variant)
-        self.visible_args = visible_args or ["tests"]
+        self.spec = bmanifest.test_spec(task)  # benchmark/tests.toml: visible groups, checkers, behavioral
+        self.visible_args = visible_args or self.spec["visible"]
         self.script_for = script_for          # branch name -> script (fake model only)
         data = bmanifest.load()
         self.base_commit = data["repos"][task.repo]["base_commit"]
         self.venv = bmanifest.venv_dir(task.repo)
-        self.checker_path = bmanifest.refactorbench_dir() / task.checker
         out_dir.mkdir(parents=True, exist_ok=True)
         self.store = hstore.CheckpointStore(out_dir / "store.git", bmanifest.snapshot_dir(task.repo), self.base_commit)
+        # Held-out grading re-runs the visible tests with the reference's test files.
+        self.reference_commit = grade.commit_from_patch(self.store, self.spec["reference_patch"],
+                                                        out_dir / "ws" / "_reference", "reference")
         w, b = cfg["worker"], cfg["budget"]
         rates = cfg["prices"].get(w["model"]) or {}
         paid = any(rates.get(k) for k in ("input", "cache_write", "cache_read", "output"))
@@ -106,12 +109,21 @@ class TaskRun:
                            task_id=self.task.id, branch=branch)
 
     def _visible(self, commit: str) -> dict:
-        return grade.visible(self.store, commit, self.venv, self.visible_args,
-                             timeout=1800, output_chars=self.out_chars)
+        return grade.visible(self.store, commit, self.venv, self.visible_args, timeout=1800,
+                             output_chars=self.out_chars, deselect=self.spec["deselect"])
 
     def _heldout(self, commit: str) -> dict:
-        r = grade.checker(self.store, commit, self.venv, self.checker_path, timeout=600)
-        return {"checker": r, "all_passed": r["all_passed"]}
+        """Original checker, fixed checker and behavioral tests, recorded separately
+        (team decision, Nov 2), so the paper can report success under both checkers."""
+        h = grade.heldout(self.store, commit, self.venv, checker_original=self.spec["checker_original"],
+                          checker_fixed=self.spec["checker_fixed"], behavioral_dir=self.spec["behavioral_dir"],
+                          behavioral_file=self.spec["behavioral_file"], groups=self.visible_args,
+                          reference_commit=self.reference_commit, deselect=self.spec["deselect"])
+        return {"checker_original": _summary(h["checker_original"]),
+                "checker_fixed": _summary(h["checker_fixed"]),
+                "checker_fixed_is_original": h["checker_fixed_is_original"],
+                "behavioral": _summary(h["behavioral"]) | {"failing": h["behavioral"]["failing"][:10]},
+                "all_passed_original": h["all_passed_original"], "all_passed_fixed": h["all_passed_fixed"]}
 
     def _write_manifest(self) -> None:
         cfg = {k: v for k, v in self.cfg.items() if not k.startswith("_")}
@@ -119,6 +131,7 @@ class TaskRun:
              "prompt_variant": self.variant, "prompt": self.prompt, "visible_args": self.visible_args,
              "schedule": self.sched, "config": cfg, "config_path": self.cfg["_path"],
              "code": code_revision(), "base_commit": self.base_commit,
+             "reference_commit": self.reference_commit, "test_spec": {k: str(v) for k, v in self.spec.items()},
              "refactorbench_commit": bmanifest.load()["source"]["commit"],
              "restore_semantics": RESTORE_SEMANTICS, "python": platform.python_version(),
              "mini_swe_agent": __import__("minisweagent").__version__, "started": time.time()}
@@ -245,7 +258,7 @@ def main() -> None:
     ap.add_argument("--variant", default="base")
     ap.add_argument("--run-id")
     ap.add_argument("--out", type=Path)
-    ap.add_argument("--visible", nargs="*", help="pytest args for visible tests (default: tests)")
+    ap.add_argument("--visible", nargs="*", help="one pytest invocation for visible tests (default: tests.toml)")
     ap.add_argument("--repeats", type=int)
     ap.add_argument("--fake-script", choices=["noop"], help="use the scripted model (no API)")
     ap.add_argument("--plan", action="store_true", help="print the call budget and exit")
