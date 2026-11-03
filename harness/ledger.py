@@ -36,9 +36,14 @@ class BudgetExceeded(RuntimeError):
 @dataclass
 class Usage:
     input: int = 0          # uncached input tokens
-    cache_write: int = 0
+    cache_write: int = 0    # all cache writes (5-minute + 1-hour)
     cache_read: int = 0
     output: int = 0
+    cache_write_1h: int = 0  # the 1-hour part of cache_write (should stay 0: we only send 5-minute markers)
+
+    @property
+    def prompt(self) -> int:
+        return self.input + self.cache_write + self.cache_read
 
     @property
     def total(self) -> int:
@@ -62,8 +67,12 @@ def usage_from_response(response: dict) -> Usage:
     uncached = prompt - cache_read - cache_write
     if uncached < 0:
         raise ValueError(f"inconsistent usage (prompt < cached): {u}")
+    # 5-minute vs 1-hour split: litellm puts it in prompt_tokens_details.cache_creation_token_details,
+    # Anthropic's raw usage in cache_creation. We only send 5-minute markers, so 1h should be 0.
+    split = details.get("cache_creation_token_details") or u.get("cache_creation") or {}
+    write_1h = split.get("ephemeral_1h_input_tokens") or 0
     return Usage(input=uncached, cache_write=cache_write, cache_read=cache_read,
-                 output=u.get("completion_tokens") or 0)
+                 output=u.get("completion_tokens") or 0, cache_write_1h=write_1h)
 
 
 RATE_KEYS = ("input", "cache_write", "cache_read", "output")
@@ -92,8 +101,13 @@ def rates_for(entry: dict, prompt_tokens: int) -> dict:
 
 
 def price(usage: Usage, entry: dict) -> float:
-    rates = rates_for(entry, usage.input + usage.cache_write + usage.cache_read)
-    per_m = (usage.input * rates["input"] + usage.cache_write * rates["cache_write"]
+    """cache_write is priced at the 5-minute rate, except its 1-hour part (cache_write_1h rate)."""
+    rates = rates_for(entry, usage.prompt)
+    if usage.cache_write_1h and "cache_write_1h" not in rates:
+        raise ValueError("1-hour cache writes were billed but the config has no cache_write_1h price")
+    write_5m = usage.cache_write - usage.cache_write_1h
+    per_m = (usage.input * rates["input"] + write_5m * rates["cache_write"]
+             + usage.cache_write_1h * rates.get("cache_write_1h", 0.0)
              + usage.cache_read * rates["cache_read"] + usage.output * rates["output"])
     return per_m / 1e6
 
@@ -219,7 +233,7 @@ class Ledger:
     def record(self, *, usage: Usage, run_id: str, task_id: str, branch: str, step: int,
                latency_s: float) -> dict:
         entry = {"ts": time.time(), "run_id": run_id, "task_id": task_id, "branch": branch,
-                 "step": step, "model": self.model, **asdict(usage),
+                 "step": step, "model": self.model, **asdict(usage), "prompt_tokens": usage.prompt,
                  "prompt_chars": getattr(self, "_pending_chars", 0),
                  "cost_usd": round(price(usage, self.rates), 8), "latency_s": round(latency_s, 3)}
         with self.path.open("a") as f:

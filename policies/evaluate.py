@@ -29,6 +29,7 @@ AI-assisted (Claude); see policies/README.md.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 from collections import defaultdict
 from dataclasses import dataclass
@@ -38,6 +39,13 @@ from statistics import mean
 from .baselines import Observation, Policy, baselines
 
 TOKEN_KEYS = ("input", "cache_write", "cache_read", "output")
+
+
+def _read_json(path: Path):
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt") as f:
+            return json.load(f)
+    return json.loads(path.read_text())
 
 
 def _tokens(entries) -> int:
@@ -72,8 +80,8 @@ class Episode:
         manifest = json.loads((run_dir / "manifest.json").read_text())
         ledger = [json.loads(l) for l in (run_dir / "ledger.jsonl").read_text().splitlines() if l] \
             if (run_dir / "ledger.jsonl").exists() else []
-        cps = sorted((json.loads(p.read_text()) for p in (run_dir / "checkpoints").glob("*.json")),
-                     key=lambda c: c["step"])
+        cps = sorted((_read_json(p) for p in (run_dir / "checkpoints").glob("*.json*")),
+                     key=lambda c: c["step"])   # plain (harness output) or gzipped (runs/ in the repo)
         rows = [json.loads(l) for l in (run_dir / "outcomes.jsonl").read_text().splitlines() if l]
         base = [e for e in ledger if e["branch"] == "base"]
         by_branch = defaultdict(list)
