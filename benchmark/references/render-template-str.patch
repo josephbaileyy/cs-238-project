@@ -1,0 +1,158 @@
+diff --git a/docs/api.rst b/docs/api.rst
+index 1aa8048..16b442d 100644
+--- a/docs/api.rst
++++ b/docs/api.rst
+@@ -276,7 +276,7 @@ Template Rendering
+ 
+ .. autofunction:: render_template
+ 
+-.. autofunction:: render_template_string
++.. autofunction:: render_template_str
+ 
+ .. autofunction:: stream_template
+ 
+diff --git a/docs/templating.rst b/docs/templating.rst
+index 23cfee4..9e7d903 100644
+--- a/docs/templating.rst
++++ b/docs/templating.rst
+@@ -21,7 +21,7 @@ Unless customized, Jinja2 is configured by Flask as follows:
+     ``.htm``, ``.xml``, ``.xhtml``, as well as ``.svg`` when using
+     :func:`~flask.templating.render_template`.
+ -   autoescaping is enabled for all strings when using
+-    :func:`~flask.templating.render_template_string`.
++    :func:`~flask.templating.render_template_str`.
+ -   a template has the ability to opt in/out autoescaping with the
+     ``{% autoescape %}`` tag.
+ -   Flask inserts a couple of global functions and helpers into the
+diff --git a/src/flask/__init__.py b/src/flask/__init__.py
+index e86eb43..3084717 100644
+--- a/src/flask/__init__.py
++++ b/src/flask/__init__.py
+@@ -36,7 +36,7 @@ from .signals import request_started as request_started
+ from .signals import request_tearing_down as request_tearing_down
+ from .signals import template_rendered as template_rendered
+ from .templating import render_template as render_template
+-from .templating import render_template_string as render_template_string
++from .templating import render_template_str as render_template_str
+ from .templating import stream_template as stream_template
+ from .templating import stream_template_string as stream_template_string
+ from .wrappers import Request as Request
+diff --git a/src/flask/templating.py b/src/flask/templating.py
+index 618a3b3..7c93804 100644
+--- a/src/flask/templating.py
++++ b/src/flask/templating.py
+@@ -150,7 +150,7 @@ def render_template(
+     return _render(app, template, context)
+ 
+ 
+-def render_template_string(source: str, **context: t.Any) -> str:
++def render_template_str(source: str, **context: t.Any) -> str:
+     """Render a template from the given source string with the given
+     context.
+ 
+diff --git a/tests/test_appctx.py b/tests/test_appctx.py
+index ca9e079..a5d201b 100644
+--- a/tests/test_appctx.py
++++ b/tests/test_appctx.py
+@@ -161,7 +161,7 @@ def test_custom_app_ctx_globals_class(app):
+ 
+     app.app_ctx_globals_class = CustomRequestGlobals
+     with app.app_context():
+-        assert flask.render_template_string("{{ g.spam }}") == "eggs"
++        assert flask.render_template_str("{{ g.spam }}") == "eggs"
+ 
+ 
+ def test_context_refcounts(app, client):
+diff --git a/tests/test_blueprints.py b/tests/test_blueprints.py
+index 69bc71a..836031b 100644
+--- a/tests/test_blueprints.py
++++ b/tests/test_blueprints.py
+@@ -635,7 +635,7 @@ def test_context_processing(app, client):
+     answer_bp = flask.Blueprint("answer_bp", __name__)
+ 
+     def template_string():
+-        return flask.render_template_string(
++        return flask.render_template_str(
+             "{% if notanswer %}{{ notanswer }} is not the answer. {% endif %}"
+             "{% if answer %}{{ answer }} is the answer.{% endif %}"
+         )
+@@ -689,7 +689,7 @@ def test_template_global(app):
+     assert app.jinja_env.globals["get_answer"]() == 42
+ 
+     with app.app_context():
+-        rv = flask.render_template_string("{{ get_answer() }}")
++        rv = flask.render_template_str("{{ get_answer() }}")
+         assert rv == "42"
+ 
+ 
+@@ -909,7 +909,7 @@ def test_nested_callback_order(app, client):
+ 
+     @child.route("/b")
+     def b():
+-        return flask.render_template_string("{{ key }}")
++        return flask.render_template_str("{{ key }}")
+ 
+     parent.register_blueprint(child)
+     app.register_blueprint(parent)
+diff --git a/tests/test_json.py b/tests/test_json.py
+index 1e2b27d..37bb203 100644
+--- a/tests/test_json.py
++++ b/tests/test_json.py
+@@ -210,7 +210,7 @@ def test_json_attr(app, client):
+ def test_tojson_filter(app, req_ctx):
+     # The tojson filter is tested in Jinja, this confirms that it's
+     # using Flask's dumps.
+-    rv = flask.render_template_string(
++    rv = flask.render_template_str(
+         "const data = {{ data|tojson }};",
+         data={"name": "</script>", "time": datetime.datetime(2021, 2, 1, 7, 15)},
+     )
+diff --git a/tests/test_templating.py b/tests/test_templating.py
+index c9fb375..104ab9a 100644
+--- a/tests/test_templating.py
++++ b/tests/test_templating.py
+@@ -24,7 +24,7 @@ def test_context_processing(app, client):
+ def test_original_win(app, client):
+     @app.route("/")
+     def index():
+-        return flask.render_template_string("{{ config }}", config=42)
++        return flask.render_template_str("{{ config }}", config=42)
+ 
+     rv = client.get("/")
+     assert rv.data == b"42"
+@@ -46,7 +46,7 @@ def test_request_less_rendering(app, app_ctx):
+     def context_processor():
+         return dict(foo=42)
+ 
+-    rv = flask.render_template_string("Hello {{ config.WORLD_NAME }} {{ foo }}")
++    rv = flask.render_template_str("Hello {{ config.WORLD_NAME }} {{ foo }}")
+     assert rv == "Hello Special World 42"
+ 
+ 
+@@ -55,7 +55,7 @@ def test_standard_context(app, client):
+     def index():
+         flask.g.foo = 23
+         flask.session["test"] = "aha"
+-        return flask.render_template_string(
++        return flask.render_template_str(
+             """
+             {{ request.args.foo }}
+             {{ g.foo }}
+@@ -111,7 +111,7 @@ def test_no_escaping(app, client):
+ 
+ 
+ def test_escaping_without_template_filename(app, client, req_ctx):
+-    assert flask.render_template_string("{{ foo }}", foo="<test>") == "&lt;test&gt;"
++    assert flask.render_template_str("{{ foo }}", foo="<test>") == "&lt;test&gt;"
+     assert flask.render_template("mail.txt", foo="<test>") == "<test> Mail"
+ 
+ 
+@@ -317,7 +317,7 @@ def test_add_template_global(app, app_ctx):
+     assert app.jinja_env.globals["get_stuff"] == get_stuff
+     assert app.jinja_env.globals["get_stuff"](), 42
+ 
+-    rv = flask.render_template_string("{{ get_stuff() }}")
++    rv = flask.render_template_str("{{ get_stuff() }}")
+     assert rv == "42"
+ 
+ 

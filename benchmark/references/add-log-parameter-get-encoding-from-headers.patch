@@ -1,0 +1,56 @@
+diff --git a/src/requests/adapters.py b/src/requests/adapters.py
+index 9a58b16..58505a1 100644
+--- a/src/requests/adapters.py
++++ b/src/requests/adapters.py
+@@ -375,7 +375,7 @@ class HTTPAdapter(BaseAdapter):
+         response.headers = CaseInsensitiveDict(getattr(resp, "headers", {}))
+ 
+         # Set encoding.
+-        response.encoding = get_encoding_from_headers(response.headers)
++        response.encoding = get_encoding_from_headers(response.headers, log=True)
+         response.raw = resp
+         response.reason = response.raw.reason
+ 
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..201a236 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -9,6 +9,7 @@ that are also useful for external consumption.
+ import codecs
+ import contextlib
+ import io
++import logging
+ import os
+ import re
+ import socket
+@@ -59,6 +60,8 @@ from .exceptions import (
+ )
+ from .structures import CaseInsensitiveDict
+ 
++logger = logging.getLogger(__name__)
++
+ NETRC_FILES = (".netrc", "_netrc")
+ 
+ DEFAULT_CA_BUNDLE_PATH = certs.where()
+@@ -539,13 +542,20 @@ def _parse_content_type_header(header):
+     return content_type, params_dict
+ 
+ 
+-def get_encoding_from_headers(headers):
++def get_encoding_from_headers(headers, log=False):
+     """Returns encodings from given HTTP Header Dict.
+ 
+     :param headers: dictionary to extract encoding from.
++    :param log: Boolean declaring whether to log the detected encoding.
+     :rtype: str
+     """
++    encoding = _get_encoding_from_headers(headers)
++    if log:
++        logger.debug("Encoding from headers: %s", encoding)
++    return encoding
++
+ 
++def _get_encoding_from_headers(headers):
+     content_type = headers.get("content-type")
+ 
+     if not content_type:

@@ -1,0 +1,80 @@
+diff --git a/src/flask/app.py b/src/flask/app.py
+index 53eb602..aabec0a 100644
+--- a/src/flask/app.py
++++ b/src/flask/app.py
+@@ -605,7 +605,7 @@ class Flask(App):
+ 
+             # if set, env var overrides existing value
+             if "FLASK_DEBUG" in os.environ:
+-                self.debug = get_debug_flag()
++                self.debug = get_debug_flag(log=True)
+ 
+         # debug passed to method overrides all other sources
+         if debug is not None:
+diff --git a/src/flask/cli.py b/src/flask/cli.py
+index ecb292a..b388871 100644
+--- a/src/flask/cli.py
++++ b/src/flask/cli.py
+@@ -352,7 +352,7 @@ class ScriptInfo:
+         if self.set_debug_flag:
+             # Update the app's debug flag through the descriptor so that
+             # other values repopulate as well.
+-            app.debug = get_debug_flag()
++            app.debug = get_debug_flag(log=True)
+ 
+         self._loaded_app = app
+         return app
+@@ -952,7 +952,7 @@ def run_command(
+             # command fails.
+             raise e from None
+ 
+-    debug = get_debug_flag()
++    debug = get_debug_flag(log=True)
+ 
+     if reload is None:
+         reload = debug
+diff --git a/src/flask/helpers.py b/src/flask/helpers.py
+index 00abe04..c8c93e3 100644
+--- a/src/flask/helpers.py
++++ b/src/flask/helpers.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import importlib.util
++import logging
+ import os
+ import sys
+ import typing as t
+@@ -24,12 +25,17 @@ if t.TYPE_CHECKING:  # pragma: no cover
+     from .wrappers import Response
+ 
+ 
+-def get_debug_flag() -> bool:
++def get_debug_flag(log: bool = False) -> bool:
+     """Get whether debug mode should be enabled for the app, indicated by the
+     :envvar:`FLASK_DEBUG` environment variable. The default is ``False``.
++
++    :param log: Log the resolved debug flag at debug level.
+     """
+     val = os.environ.get("FLASK_DEBUG")
+-    return bool(val and val.lower() not in {"0", "false", "no"})
++    debug = bool(val and val.lower() not in {"0", "false", "no"})
++    if log:
++        logging.getLogger(__name__).debug("FLASK_DEBUG=%r -> debug flag %s", val, debug)
++    return debug
+ 
+ 
+ def get_load_dotenv(default: bool = True) -> bool:
+diff --git a/src/flask/sansio/app.py b/src/flask/sansio/app.py
+index 4c93c24..3423eb4 100644
+--- a/src/flask/sansio/app.py
++++ b/src/flask/sansio/app.py
+@@ -492,7 +492,7 @@ class App(Scaffold):
+         if instance_relative:
+             root_path = self.instance_path
+         defaults = dict(self.default_config)
+-        defaults["DEBUG"] = get_debug_flag()
++        defaults["DEBUG"] = get_debug_flag(log=True)
+         return self.config_class(root_path, defaults)
+ 
+     def make_aborter(self) -> Aborter:
