@@ -1,0 +1,70 @@
+diff --git a/src/requests/sessions.py b/src/requests/sessions.py
+index b387bc3..b884d7f 100644
+--- a/src/requests/sessions.py
++++ b/src/requests/sessions.py
+@@ -313,7 +313,9 @@ class SessionRedirectMixin:
+         """
+         headers = prepared_request.headers
+         scheme = urlparse(prepared_request.url).scheme
+-        new_proxies = resolve_proxies(prepared_request, proxies, self.trust_env)
++        new_proxies = resolve_proxies(
++            prepared_request, proxies, self.trust_env, log=True
++        )
+ 
+         if "Proxy-Authorization" in headers:
+             del headers["Proxy-Authorization"]
+@@ -681,7 +683,9 @@ class Session(SessionRedirectMixin):
+         kwargs.setdefault("verify", self.verify)
+         kwargs.setdefault("cert", self.cert)
+         if "proxies" not in kwargs:
+-            kwargs["proxies"] = resolve_proxies(request, self.proxies, self.trust_env)
++            kwargs["proxies"] = resolve_proxies(
++                request, self.proxies, self.trust_env, log=True
++            )
+ 
+         # It's possible that users might accidentally send a Request object.
+         # Guard against that specific failure case.
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..9b92f04 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -9,6 +9,7 @@ that are also useful for external consumption.
+ import codecs
+ import contextlib
+ import io
++import logging
+ import os
+ import re
+ import socket
+@@ -864,7 +865,7 @@ def select_proxy(url, proxies):
+     return proxy
+ 
+ 
+-def resolve_proxies(request, proxies, trust_env=True):
++def resolve_proxies(request, proxies, trust_env=True, log=False):
+     """This method takes proxy information from a request and configuration
+     input to resolve a mapping of target proxies. This will consider settings
+     such as NO_PROXY to strip proxy configurations.
+@@ -872,6 +873,8 @@ def resolve_proxies(request, proxies, trust_env=True):
+     :param request: Request or PreparedRequest
+     :param proxies: A dictionary of schemes or schemes and hosts to proxy URLs
+     :param trust_env: Boolean declaring whether to trust environment configs
++    :param log: Boolean declaring whether to log the resolved proxy schemes
++        (credentials are never logged)
+ 
+     :rtype: dict
+     """
+@@ -888,6 +891,13 @@ def resolve_proxies(request, proxies, trust_env=True):
+ 
+         if proxy:
+             new_proxies.setdefault(scheme, proxy)
++
++    if log:
++        # Log only the proxy keys (schemes/hosts), never the proxy URLs,
++        # which may embed credentials.
++        logging.getLogger(__name__).debug(
++            "resolved proxies for %s: %s", url, sorted(new_proxies.keys())
++        )
+     return new_proxies
+ 
+ 

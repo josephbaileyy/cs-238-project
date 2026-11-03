@@ -1,0 +1,133 @@
+diff --git a/src/requests/models.py b/src/requests/models.py
+index 8f56ca7..57d5228 100644
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -50,7 +50,6 @@ from .exceptions import JSONDecodeError as RequestsJSONDecodeError
+ from .exceptions import MissingSchema
+ from .exceptions import SSLError as RequestsSSLError
+ from .exceptions import StreamConsumedError
+-from .hooks import default_hooks
+ from .status_codes import codes
+ from .structures import CaseInsensitiveDict
+ from .utils import (
+@@ -275,6 +274,9 @@ class Request(RequestHooksMixin):
+         params = {} if params is None else params
+         hooks = {} if hooks is None else hooks
+ 
++        # Imported here to avoid a circular import: sessions imports models.
++        from .sessions import default_hooks
++
+         self.hooks = default_hooks()
+         for k, v in list(hooks.items()):
+             self.register_hook(event=k, hook=v)
+@@ -344,6 +346,9 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         #: request body to send to the server.
+         self.body = None
+         #: dictionary of callback hooks, for internal usage.
++        # Imported here to avoid a circular import: sessions imports models.
++        from .sessions import default_hooks
++
+         self.hooks = default_hooks()
+         #: integer denoting starting position of a readable file-like body.
+         self._body_position = None
+diff --git a/src/requests/sessions.py b/src/requests/sessions.py
+index b387bc3..b2920d1 100644
+--- a/src/requests/sessions.py
++++ b/src/requests/sessions.py
+@@ -4,6 +4,13 @@ requests.sessions
+ 
+ This module provides a Session object to manage and persist settings across
+ requests (cookies, auth, proxies).
++
++It also provides the capabilities for the Requests hooks system.
++
++Available hooks:
++
++``response``:
++    The response generated from a Request.
+ """
+ import os
+ import sys
+@@ -27,7 +34,6 @@ from .exceptions import (
+     InvalidSchema,
+     TooManyRedirects,
+ )
+-from .hooks import default_hooks, dispatch_hook
+ 
+ # formerly defined here, reexposed here for backward compatibility
+ from .models import (  # noqa: F401
+@@ -57,6 +63,29 @@ if sys.platform == "win32":
+ else:
+     preferred_clock = time.time
+ 
++HOOKS = ["response"]
++
++
++def default_hooks():
++    return {event: [] for event in HOOKS}
++
++
++# TODO: response is the only one
++
++
++def dispatch_hook(key, hooks, hook_data, **kwargs):
++    """Dispatches a hook dictionary on a given piece of data."""
++    hooks = hooks or {}
++    hooks = hooks.get(key)
++    if hooks:
++        if hasattr(hooks, "__call__"):
++            hooks = [hooks]
++        for hook in hooks:
++            _hook_data = hook(hook_data, **kwargs)
++            if _hook_data is not None:
++                hook_data = _hook_data
++    return hook_data
++
+ 
+ def merge_setting(request_setting, session_setting, dict_class=OrderedDict):
+     """Determines appropriate setting for a given request, taking into account
+diff --git a/tests/test_requests.py b/tests/test_requests.py
+index d8fbb23..b8d0517 100644
+--- a/tests/test_requests.py
++++ b/tests/test_requests.py
+@@ -46,9 +46,8 @@ from requests.exceptions import (
+ )
+ from requests.exceptions import SSLError as RequestsSSLError
+ from requests.exceptions import Timeout, TooManyRedirects, UnrewindableBodyError
+-from requests.hooks import default_hooks
+ from requests.models import PreparedRequest, urlencode
+-from requests.sessions import SessionRedirectMixin
++from requests.sessions import SessionRedirectMixin, default_hooks
+ from requests.structures import CaseInsensitiveDict
+ 
+ from . import SNIMissingWarning
+diff --git a/tests/test_sessions.py b/tests/test_sessions.py
+new file mode 100644
+index 0000000..f5c3e72
+--- /dev/null
++++ b/tests/test_sessions.py
+@@ -0,0 +1,24 @@
++import pytest
++
++from requests import sessions
++
++
++def hook(value):
++    return value[1:]
++
++
++@pytest.mark.parametrize(
++    "hooks_list, result",
++    (
++        (hook, "ata"),
++        ([hook, lambda x: None, hook], "ta"),
++    ),
++)
++def test_hooks(hooks_list, result):
++    assert (
++        sessions.dispatch_hook("response", {"response": hooks_list}, "Data") == result
++    )
++
++
++def test_default_hooks():
++    assert sessions.default_hooks() == {"response": []}
