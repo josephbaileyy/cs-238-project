@@ -44,14 +44,27 @@ class AlwaysContinue(Policy):
         return "continue"
 
 
-class StopOnVisiblePass(Policy):
-    """Stop (submit the current state) as soon as visible tests pass; otherwise continue.
+class StopOnSubmitAndVisiblePass(Policy):
+    """PRIMARY stop baseline (team decision, Nov 3): stop when the agent has submitted
+    AND the visible tests pass; otherwise continue.
 
-    The toy pilot found this strong. Note that on refactoring tasks the repo's own tests
-    usually pass on the untouched code too, so this can stop on unfinished work; that is
-    exactly the false acceptance the evaluation reports.
+    The naive rule below is kept only as a labeled reference: on refactoring tasks the
+    untouched repo already passes its own visible tests, so "visible pass" alone stops
+    on unfinished work.
     """
-    name = "stop-on-visible-pass"
+    name = "stop-on-submit-and-visible-pass"
+
+    def act(self, obs):
+        return "stop" if obs.submitted and obs.visible_pass else "continue"
+
+
+class StopOnVisiblePass(Policy):
+    """REFERENCE ONLY (naive): stop as soon as visible tests pass; otherwise continue.
+
+    Shown for comparison with the pilot's finding. On these tasks it can stop at the
+    first checkpoint even when nothing was done, which the false-acceptance metric shows.
+    """
+    name = "reference:stop-on-visible-pass-naive"
 
     def act(self, obs):
         return "stop" if obs.visible_pass else "continue"
@@ -96,9 +109,10 @@ class FixedAction(Policy):
 
 
 def baselines(k_values=(1, 2)) -> list[Policy]:
-    """The README's baseline set: always continue, stop on visible pass,
-    restart after k failures, each single fixed action, plus scheduled reset."""
-    out: list[Policy] = [AlwaysContinue(), StopOnVisiblePass()]
+    """The README's baseline set: always continue, stop on submit + visible pass (the
+    naive visible-pass-only rule is included as a labeled reference), restart after k
+    failures, each single fixed action, plus scheduled reset."""
+    out: list[Policy] = [AlwaysContinue(), StopOnSubmitAndVisiblePass(), StopOnVisiblePass()]
     out += [RestartAfterKFailures(k) for k in k_values]
     out += [FixedAction(a) for a in ACTIONS if a != "continue"]
     out += [ResetOnSchedule()]

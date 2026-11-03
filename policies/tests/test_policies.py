@@ -16,7 +16,8 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from policies.baselines import (AlwaysContinue, FixedAction, Observation, ResetOnSchedule,  # noqa: E402
-                                RestartAfterKFailures, StopOnVisiblePass, baselines)
+                                RestartAfterKFailures, StopOnSubmitAndVisiblePass, StopOnVisiblePass,
+                                baselines)
 from policies.evaluate import Episode, evaluate, frontier, rollout  # noqa: E402
 
 
@@ -81,7 +82,8 @@ def episode(tmp_path):
 
 @pytest.mark.parametrize("policy, where, success, cost", [
     (AlwaysContinue(), "continue@cp20", 0.5, 0.020 + 0.010),
-    (StopOnVisiblePass(), "stop@cp20", 0.0, 0.020),          # cp10 fails visible, cp20 passes
+    (StopOnVisiblePass(), "stop@cp20", 0.0, 0.020),          # naive: cp10 fails visible, cp20 passes
+    (StopOnSubmitAndVisiblePass(), "continue@cp20", 0.5, 0.030),   # never submitted: runs to the cap
     (RestartAfterKFailures(1), "restart@cp10", 0.5, 0.010 + 0.003),
     (RestartAfterKFailures(2), "continue@cp20", 0.5, 0.030),  # only one failing checkpoint in a row
     (FixedAction("stop"), "stop@cp10", 0.0, 0.010),
@@ -159,8 +161,10 @@ def test_evaluates_a_real_fake_model_run(tmp_path):
     for r in res.values():
         assert r["summary"]["success_fixed"] == 0.0          # the script never does the task
     assert res["fixed-stop"]["choices"] == {"stop@cp2": 1}
-    assert res["stop-on-visible-pass"]["choices"] == {"stop@cp2": 1}    # untouched code passes visible tests
-    assert res["stop-on-visible-pass"]["summary"]["false_acceptance"] == 1.0
+    naive = res["reference:stop-on-visible-pass-naive"]
+    assert naive["choices"] == {"stop@cp2": 1}                     # untouched code passes visible tests
+    assert naive["summary"]["false_acceptance"] == 1.0
+    assert res["stop-on-submit-and-visible-pass"]["choices"] == {"continue@cp4": 1}   # agent never submitted
 
 
 def obs(visible_pass: bool, history=(), is_last=False, step=10) -> Observation:
@@ -181,3 +185,12 @@ def test_restart_after_k_counts_consecutive_failures():
 def test_reset_on_schedule_by_step():
     p = ResetOnSchedule(at_step=20)
     assert p.act(obs(False, step=10)) == "continue" and p.act(obs(False, step=20)) == "reset_context"
+
+
+def test_primary_stop_requires_submission():
+    p = StopOnSubmitAndVisiblePass()
+    sub = Observation(label="early-submit@7", kind="early_submit", step=7, steps_left=23, is_last=True,
+                      submitted=True, visible_pass=True, visible_failed=0, tokens_so_far=0)
+    assert p.act(sub) == "stop"
+    assert p.act(obs(True)) == "continue"                       # visible pass but not submitted
+    assert p.act(Observation(**{**sub.__dict__, "visible_pass": False, "visible_failed": 2})) == "continue"
