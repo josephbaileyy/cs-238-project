@@ -29,7 +29,7 @@ from pathlib import Path
 
 from . import actions, config as hconfig, grade, store as hstore
 from .agent import BranchAgent
-from .ledger import BudgetExceeded, Ledger, SpendLog
+from .ledger import RATE_KEYS, BudgetExceeded, Ledger, SpendLog, tiers
 from .models import FAKE_MODEL, make_model
 from .sandbox import SandboxEnvironment
 
@@ -49,7 +49,7 @@ def code_revision() -> dict:
     return {"commit": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain", "harness", "benchmark"))}
 
 
-def plan(cfg: dict, n_tasks: int = 1) -> dict:
+def plan(cfg: dict, n_tasks: int = 1, base_only: bool = False) -> dict:
     """Upper bound on model calls for n tasks, assuming every branch uses all its steps.
 
     At the first decision point rollback reuses restart, so it has three distinct
@@ -63,6 +63,8 @@ def plan(cfg: dict, n_tasks: int = 1) -> dict:
     n_branches -= reps                                 # rollback at the first decision point = restart
     if s["checkpoints"][1:] and s["checkpoints"][1] - s["checkpoints"][0] == s["branch_steps"]:
         n_branches -= n_cp - 1                         # continue repeat 0 = base segment
+    if base_only:
+        n_branches = 0
     per_task = base + n_branches * s["branch_steps"]
     return {"per_task_max_calls": per_task, "branches_per_task": n_branches,
             "tasks": n_tasks, "max_calls": per_task * n_tasks}
@@ -70,11 +72,13 @@ def plan(cfg: dict, n_tasks: int = 1) -> dict:
 
 class TaskRun:
     def __init__(self, task, cfg: dict, out_dir: Path, *, run_id: str, variant: str = "base",
-                 visible_args: list[str] | None = None, script_for=None, repeats: int | None = None):
+                 visible_args: list[str] | None = None, script_for=None, repeats: int | None = None,
+                 base_only: bool = False):
         self.task, self.cfg, self.out, self.run_id = task, cfg, out_dir, run_id
         self.templates = hconfig.templates(cfg)
         self.sched = dict(cfg["schedule"], **({"repeats": repeats} if repeats else {}))
         self.variant = variant
+        self.base_only = base_only   # #8 stage 1: base trajectory + graded checkpoints, no branches
         self.prompt = task.prompt(variant)
         self.spec = bmanifest.test_spec(task)  # benchmark/tests.toml: visible groups, checkers, behavioral
         self.visible_args = visible_args or self.spec["visible"]
@@ -89,7 +93,7 @@ class TaskRun:
                                                         out_dir / "ws" / "_reference", "reference")
         w, b = cfg["worker"], cfg["budget"]
         rates = cfg["prices"].get(w["model"]) or {}
-        paid = any(rates.get(k) for k in ("input", "cache_write", "cache_read", "output"))
+        paid = any(t[k] for t in tiers(rates) for k in RATE_KEYS) if rates else False
         # Paid calls also go through the repo-wide SpendLog (held locked while we run).
         self.spend = SpendLog(REPO_ROOT / b["cumulative_ledger"], max_total_calls=b["max_total_calls"],
                               max_total_cost_usd=b["max_total_cost_usd"]) if paid else None
@@ -129,6 +133,7 @@ class TaskRun:
         cfg = {k: v for k, v in self.cfg.items() if not k.startswith("_")}
         m = {"run_id": self.run_id, "task_id": self.task.id, "repo": self.task.repo,
              "prompt_variant": self.variant, "prompt": self.prompt, "visible_args": self.visible_args,
+             "base_only": self.base_only,
              "schedule": self.sched, "config": cfg, "config_path": self.cfg["_path"],
              "code": code_revision(), "base_commit": self.base_commit,
              "reference_commit": self.reference_commit, "test_spec": {k: str(v) for k, v in self.spec.items()},
@@ -180,6 +185,8 @@ class TaskRun:
                            "start_commit": cp.commit, "end_commit": cp.commit, "steps_taken": 0,
                            "exit_status": "Stopped", "submitted_at_checkpoint": cp.submitted,
                            "visible": _summary(cp.visible), "heldout": self._heldout(cp.commit)})
+            if self.base_only:
+                continue
             for action in actions.ROLLOUT_ACTIONS:
                 start = actions.build(action, cps, i, task_prompt=self.prompt, agent=template_agent,
                                       templates=self.templates, store=self.store, output_chars=self.out_chars)
@@ -260,6 +267,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--visible", nargs="*", help="one pytest invocation for visible tests (default: tests.toml)")
     ap.add_argument("--repeats", type=int)
+    ap.add_argument("--base-only", action="store_true", help="base trajectory and graded checkpoints only (#8 stage 1)")
     ap.add_argument("--fake-script", choices=["noop"], help="use the scripted model (no API)")
     ap.add_argument("--plan", action="store_true", help="print the call budget and exit")
     ap.add_argument("--approved-plan", action="store_true", help="required for real model calls")
@@ -267,7 +275,7 @@ def main() -> None:
 
     cfg = hconfig.load(args.config)
     if args.plan:
-        print(json.dumps(plan(cfg), indent=2))
+        print(json.dumps(plan(cfg, base_only=args.base_only), indent=2))
         return
     if args.fake_script:
         cfg["worker"]["model"] = FAKE_MODEL
@@ -281,7 +289,7 @@ def main() -> None:
     script_for = (lambda branch: ["git status --short", "python -m pytest -q -p no:cacheprovider tests -x -q 2>&1 | tail -3"]) \
         if args.fake_script else None
     summary = TaskRun(task, cfg, out, run_id=run_id, variant=args.variant, visible_args=args.visible,
-                      script_for=script_for, repeats=args.repeats).run()
+                      script_for=script_for, repeats=args.repeats, base_only=args.base_only).run()
     print(json.dumps(summary, indent=2))
     print(f"output: {out}")
 
