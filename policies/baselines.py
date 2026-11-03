@@ -1,0 +1,105 @@
+"""Baseline recovery policies (issue #7). AI-assisted (Claude); see policies/README.md.
+
+A policy maps the Observation at a decision point to one of the five actions. It sees
+only what a deployed controller could see (visible tests, steps, spend, whether the
+agent submitted, earlier checkpoints), never held-out results.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+ACTIONS = ("continue", "reset_context", "rollback", "restart", "stop")
+
+
+@dataclass(frozen=True)
+class Observation:
+    label: str                   # e.g. "cp10" or "early-submit@7"
+    kind: str                    # "fixed", "early_submit" or "early_exit"
+    step: int                    # steps used by the base trajectory so far
+    steps_left: int              # step cap minus step
+    is_last: bool                # no later decision point exists on the base path
+    submitted: bool              # the agent submitted at (or just before) this point
+    visible_pass: bool           # visible tests pass on the current files
+    visible_failed: int          # failed + errored visible tests
+    tokens_so_far: int           # raw tokens spent by the base trajectory so far
+    history: tuple = field(default_factory=tuple)   # visible_pass at earlier checkpoints, oldest first
+
+
+class Policy:
+    name = "policy"
+
+    def act(self, obs: Observation) -> str:
+        raise NotImplementedError
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+class AlwaysContinue(Policy):
+    """Never intervene: follow the trajectory to the step cap."""
+    name = "always-continue"
+
+    def act(self, obs):
+        return "continue"
+
+
+class StopOnVisiblePass(Policy):
+    """Stop (submit the current state) as soon as visible tests pass; otherwise continue.
+
+    The toy pilot found this strong. Note that on refactoring tasks the repo's own tests
+    usually pass on the untouched code too, so this can stop on unfinished work; that is
+    exactly the false acceptance the evaluation reports.
+    """
+    name = "stop-on-visible-pass"
+
+    def act(self, obs):
+        return "stop" if obs.visible_pass else "continue"
+
+
+class RestartAfterKFailures(Policy):
+    """Restart once the visible tests have failed at k consecutive checkpoints."""
+
+    def __init__(self, k: int):
+        self.k = k
+        self.name = f"restart-after-{k}-failures"
+
+    def act(self, obs):
+        run = 0
+        for passed in (*obs.history, obs.visible_pass):
+            run = 0 if passed else run + 1
+        return "restart" if run >= self.k else "continue"
+
+
+class ResetOnSchedule(Policy):
+    """Reset context at a fixed step (default: the last decision point); continue elsewhere."""
+
+    def __init__(self, at_step: int | None = None):
+        self.at_step = at_step
+        self.name = f"reset-at-{at_step}" if at_step is not None else "reset-at-last"
+
+    def act(self, obs):
+        due = obs.is_last if self.at_step is None else obs.step >= self.at_step
+        return "reset_context" if due else "continue"
+
+
+class FixedAction(Policy):
+    """Take one action at the first decision point it is offered (README: each single fixed action)."""
+
+    def __init__(self, action: str):
+        assert action in ACTIONS
+        self.action = action
+        self.name = f"fixed-{action}" if action != "continue" else "always-continue"
+
+    def act(self, obs):
+        return self.action
+
+
+def baselines(k_values=(1, 2)) -> list[Policy]:
+    """The README's baseline set: always continue, stop on visible pass,
+    restart after k failures, each single fixed action, plus scheduled reset."""
+    out: list[Policy] = [AlwaysContinue(), StopOnVisiblePass()]
+    out += [RestartAfterKFailures(k) for k in k_values]
+    out += [FixedAction(a) for a in ACTIONS if a != "continue"]
+    out += [ResetOnSchedule()]
+    return out
