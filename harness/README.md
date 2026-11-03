@@ -30,7 +30,7 @@ Real model calls are refused unless all of these hold: the API key is in the env
 | `actions.py` | `Checkpoint`, and the starting state for continue / reset_context / rollback / restart (stop = grade only) |
 | `agent.py` | `BranchAgent`: mini-SWE-agent's `DefaultAgent`, resumable from any history, step cap enforced by us |
 | `models.py` | `WorkerModel` (litellm, key from env only) and `ScriptedModel` (fake, same message shapes) |
-| `ledger.py` | one JSON line per call (uncached / cache-write / cache-read / output tokens, cost), prospective caps |
+| `ledger.py` | one JSON line per call (uncached / cache-write / cache-read / output tokens, cost); per-run and cumulative caps |
 | `grade.py` | visible tests and the RefactorBench checker, each on a fresh export of a commit |
 | `run.py` | one task: base trajectory → checkpoints → all branches → graded outcomes |
 | `config/pilot.toml` | worker, schedule, caps, prices, prompt notes |
@@ -48,11 +48,31 @@ Real model calls are refused unless all of these hold: the API key is in the env
 - **Step cap and budget are ours.** One step = one model call. Malformed replies count, because they're billed. Before every call the ledger checks the worst case (whole prompt at the dearer input rate plus a full-length reply) against the caps, so caps are never crossed.
 - **Published prompts.** The prompt is mini-SWE-agent's `mini.yaml` text verbatim, plus a short environment note: paths, how to run tests, no network, don't commit or stash. Reset context adds the current diff and the latest visible test output, with no summary of the failed attempt (README default).
 
-## Open questions for the team
+## Decisions (team, Nov 2)
 
-1. **Early submission.** If the agent submits before step 10, the runner checkpoints at that point (`submitted: true`), and that trajectory has no later decision points. Alternatives: keep the base going with the neutral nudge until step 20, or treat early submission as `stop` only.
-2. **Rollback at step 10 equals restart.** The previous checkpoint is step 0, which has the original files and the initial prompt. The runner reuses restart's samples (`reused_from`) instead of paying twice, which saves 30 calls per task. An alternative is a mid-point rollback target, but that's a different action definition.
-3. **The neutral continue message** after a submission (`continue_after_submit` in the config).
-4. **Possible saving.** The base trajectory's steps 11–20 are themselves a sample of "continue from step 10". Counting them as repeat 0 would save 10 calls per task.
-5. **Visible tests (#5).** The default is the whole `tests/` directory: requests takes ~80 s per grade, and a task grades ~26 states.
-6. **Token accounting.** On the first real call, check litellm's usage fields against Anthropic's raw usage (see `ledger.usage_from_response`).
+1. **Early submission.** If the agent submits before a scheduled step, the runner checkpoints there (label `early-submit@<step>`, `decision_kind: "early_submit"`), and that trajectory has no later decision points. Every outcome row carries `decision_kind` (`fixed`, `early_submit` or `early_exit`) and `decision_step`, so early decision points are analyzed separately from the fixed step-10/20 ones.
+2. **Rollback at step 10 equals restart.** At the first decision point the previous checkpoint is step 0, so rollback's starting state is identical to restart's. The runner reuses restart's samples (`reused_from: "restart repeat r"`). **So step 10 has 3 distinct rollout actions (continue, reset context, restart), and step 20 has 4.**
+3. **The neutral continue-after-submit message** stays as written in `config/pilot.toml`.
+4. **The base trajectory's steps 11–20 are continue repeat 0 at step 10.** They start from exactly continue's state (same files, history and model, with the format-error count reset per segment), so the outcome row is `repeat: 0, reused_from: "base steps 11-20"`, and repeats 1 and up are run fresh. This also applies when the base submits inside the window.
+5. **Visible tests:** a task-relevant subset per task, defined in #5 with its runtime recorded.
+
+With 3 repeats this gives at most **220 calls per task**: 20 base + (8 + 12) branches × 10. Run `python -m harness.run --task X --plan`.
+
+## Spend control
+
+Two layers of caps, both checked before every paid call against that call's worst case:
+
+| Layer | File | Config |
+|---|---|---|
+| Per invocation | `<run>/ledger.jsonl` | `max_calls`, `max_cost_usd` |
+| Across all invocations | `spend/ledger.jsonl` (**in the repo, commit it with run data**) | `max_total_calls`, `max_total_cost_usd` |
+
+- The cumulative log is in the repo, not the cache, because this cloud workspace can be reclaimed after inactivity.
+- A paid runner holds `spend/ledger.jsonl.lock` exclusively, so two runners can't both pass a check against the same remaining budget.
+- Fake-model runs never touch the cumulative log.
+- The worst-case estimate assumes at least 2.5 characters per token. After each call it compares characters sent with tokens billed, and if real content is denser it uses the worst ratio seen (+10%). One unusually dense first call could still overshoot by part of one call.
+- The API key's Console spend limit is the backstop, not the plan.
+
+## Still to verify on the first real call
+
+On the dry run's first call, check litellm's usage fields against Anthropic's raw usage (see `ledger.usage_from_response`).
