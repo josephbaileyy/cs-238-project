@@ -12,6 +12,7 @@ AA228/CS238 (Decision Making under Uncertainty), Fall 2026. Team: Andres Garcia,
 | `docs/PROJECT_PACKET.md`, `docs/CS238_Teammate_Brief.pdf` | Team brief: question, formulation, pilot summary, proposed split |
 | `docs/DECISION_MEMO.md` | Why this project was chosen and the planned recovery experiment |
 | `pilot/` | Exploratory pilot: harness, six synthetic fixtures, recorded runs and results |
+| `benchmark/` | Pinned RefactorBench subset, dev/held-out split, venvs and baseline test results (#4, #5) |
 | `research/` | Literature follow-up and research checks |
 
 ## Status
@@ -43,7 +44,7 @@ Decided Nov 2 (Jo and Mohammed). Items marked **OPEN** are still to be decided; 
 
 | Decision | Choice |
 |---|---|
-| Benchmark | RefactorBench `requests_refactor` (10 tasks) + `flask_refactor` (6 tasks). Use the **lazy** problem variant to avoid the pilot's ceiling (verify that the variant exists for these tasks). Dev/held-out split mixed across both repos. |
+| Benchmark | RefactorBench `requests_refactor` (10 tasks) + `flask_refactor` (6 tasks), pinned in `benchmark/tasks.toml`. Use the **base** problem variant (changed from lazy on Nov 2: 7 of the 16 lazy prompts omit identifiers that the checkers require, e.g. `complex_len`). If #8 hits a ceiling, the first difficulty knob is lazy prompts plus the required names. Dev/held-out split mixed across both repos (`benchmark/split.json`). |
 | Worker | One cheap model, temperature ~0.5–0.7 so repeats differ. The pilot checks that the base failure rate at checkpoints is roughly 30–70%. Provider and API key: **OPEN** |
 | Harness | mini-SWE-agent. A checkpoint is a git commit of the files plus the message-history prefix. |
 | Horizon and checkpoints | 30-step cap per task. Fixed decision points at steps 10 and 20, scheduled in advance, never selected using hidden test results. Each recovery action gets 10 steps. Event-triggered checkpoints are an optional later comparison. |
