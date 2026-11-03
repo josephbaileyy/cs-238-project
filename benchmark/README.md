@@ -69,26 +69,27 @@ Visible sets are the task-relevant files, with `test_requests.py` narrowed by `-
 
 | Task | Visible pytest groups | Visible tests | Visible (s) | Held-out (s) | Mutants |
 |---|---|---:|---:|---:|---:|
-| `add-log-parameter-get-encoding-from-headers` | tests/test_utils.py; tests/test_requests.py -k encoding | 206 | 6.4 | 10.9 | 2 |
-| `add-log-parameter-resolve-proxies` | tests/test_utils.py; tests/test_requests.py -k proxy or Proxy | 220 | 6.7 | 11.5 | 2 |
-| `add-log-parameter-select-proxy` | tests/test_utils.py; tests/test_requests.py -k proxy or Proxy | 220 | 6.1 | 11.7 | 2 |
-| `combine-from-key-to-key` | tests/test_utils.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 517 | 13.9 | 21.1 | 2 |
-| `combine-internal-utils-utils` | tests/test_utils.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 517 | 17.4 | 17.9 | 3 |
-| `move-hooks-sessions` | tests/test_hooks.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 317 | 16.0 | 18.5 | 2 |
-| `new-cookie-utils-class` | tests/test_utils.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 517 | 12.0 | 16.3 | 2 |
-| `rename-lookup-dict-dict-lookup` | tests/test_structures.py; tests/test_requests.py -k status or codes | 24 | 5.1 | 5.1 | 2 |
-| `rename-super-len-complex-len` | tests/test_utils.py; tests/test_requests.py -k len or Len or length | 222 | 5.7 | 8.0 | 2 |
-| `split-warnings-exceptions` | tests/test_utils.py; tests/test_requests.py -k warn or Warn | 203 | 4.6 | 8.7 | 2 |
-| `add-log-parameter-get-debug-flag` | tests/test_helpers.py; tests/test_cli.py; tests/test_basic.py | 218 | 4.4 | 7.6 | 2 |
-| `add-log-parameter-get-flashed-messages` | tests/test_basic.py; tests/test_templating.py | 159 | 3.8 | 5.6 | 2 |
-| `debughelpers-to-helpers.py` | tests/test_basic.py; tests/test_templating.py; tests/test_helpers.py | 193 | 5.0 | 6.9 | 2 |
-| `rename-send-from-directory` | tests/test_helpers.py; tests/test_blueprints.py; tests/test_basic.py | 221 | 5.0 | 6.9 | 2 |
-| `render-template-str` | tests/test_templating.py; tests/test_appctx.py; tests/test_blueprints.py; tests/test_json.py | 137 | 4.9 | 6.1 | 2 |
-| `stream-template-str` | tests/test_templating.py | 32 | 1.4 | 3.6 | 2 |
+| `add-log-parameter-get-encoding-from-headers` | tests/test_utils.py; tests/test_requests.py -k encoding | 206 | 5.9 | 9.4 | 2 |
+| `add-log-parameter-resolve-proxies` | tests/test_utils.py; tests/test_requests.py -k proxy or Proxy | 220 | 6.2 | 8.0 | 2 |
+| `add-log-parameter-select-proxy` | tests/test_utils.py; tests/test_requests.py -k proxy or Proxy | 220 | 6.1 | 9.0 | 2 |
+| `combine-from-key-to-key` | tests/test_utils.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 517 | 15.6 | 17.7 | 2 |
+| `combine-internal-utils-utils` | tests/test_utils.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 517 | 13.3 | 17.9 | 3 |
+| `move-hooks-sessions` | tests/test_hooks.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 317 | 13.3 | 16.3 | 2 |
+| `new-cookie-utils-class` | tests/test_utils.py; tests/test_requests.py -k not TestTimeout and not test_encoded_methods | 517 | 12.4 | 14.3 | 2 |
+| `rename-lookup-dict-dict-lookup` | tests/test_structures.py; tests/test_requests.py -k status or codes | 24 | 3.0 | 9.5 | 2 |
+| `rename-super-len-complex-len` | tests/test_utils.py; tests/test_requests.py -k len or Len or length | 222 | 6.4 | 10.0 | 2 |
+| `split-warnings-exceptions` | tests/test_utils.py; tests/test_requests.py -k warn or Warn | 203 | 6.1 | 10.8 | 2 |
+| `add-log-parameter-get-debug-flag` | tests/test_helpers.py; tests/test_cli.py; tests/test_basic.py | 218 | 5.8 | 8.7 | 2 |
+| `add-log-parameter-get-flashed-messages` | tests/test_basic.py; tests/test_templating.py | 159 | 4.1 | 5.5 | 2 |
+| `debughelpers-to-helpers.py` | tests/test_basic.py; tests/test_templating.py; tests/test_helpers.py | 193 | 4.7 | 7.5 | 2 |
+| `rename-send-from-directory` | tests/test_helpers.py; tests/test_blueprints.py; tests/test_basic.py | 221 | 5.3 | 7.2 | 2 |
+| `render-template-str` | tests/test_templating.py; tests/test_appctx.py; tests/test_blueprints.py; tests/test_json.py | 137 | 5.6 | 6.8 | 2 |
+| `stream-template-str` | tests/test_templating.py | 32 | 1.6 | 3.4 | 2 |
 
-## Validation summary (`validation.json`, 2026-11-02)
+## Validation summary (`validation.json`, 2026-11-03, code 40ff3a3)
 
 - **References:** 16/16 pass the visible tests, the behavioral tests and the fixed checker. 15/16 pass the original checker; the exception is get-encoding (audit decision A).
 - **Mutants:** 33/33 are rejected by the behavioral tests. **9 pass the original checker** and 9 pass the fixed one; with a checker as the only held-out test, these would count as successes. **9 pass the visible tests.** They're mostly add-log mutants, because the repos' own tests never check the call sites. These are the "visible pass, held-out fail" states the false-acceptance metric is for.
 - **Alternatives:** 3/3 alternative correct solutions are accepted by the fixed checkers; all 3 are rejected by the original ones (the evidence for fixes B and C).
 - **Original snapshots:** every one fails its behavioral tests and both checkers.
+- **Problems:** none.
