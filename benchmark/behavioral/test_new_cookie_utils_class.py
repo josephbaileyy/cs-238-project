@@ -1,6 +1,4 @@
 """Held-out behavioral tests: new-cookie-utils-class."""
-import inspect
-
 from cs238_common import assert_fresh_imports
 
 NAMES = ["extract_cookies_to_jar", "get_cookie_header", "remove_cookie_by_name", "cookiejar_from_dict",
@@ -14,10 +12,8 @@ def test_package_imports_fresh():
 def test_functions_are_callable_on_the_class():
     from requests.cookies import CookieUtils
 
-    for name in NAMES:
+    for name in NAMES:   # called through the class, as the callers do (static or not is not required)
         assert callable(getattr(CookieUtils, name)), name
-        assert isinstance(inspect.getattr_static(CookieUtils, name), (staticmethod, classmethod)), \
-            f"CookieUtils.{name} must be callable without an instance"
 
 
 def test_cookie_functions_behave():

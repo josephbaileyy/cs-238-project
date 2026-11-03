@@ -1,0 +1,156 @@
+# Test specification per task (issue #5). AI-assisted (Claude); see benchmark/README.md.
+#
+# visible     pytest invocations ("groups") the agent may see and run. Each group is
+#             one pytest call; groups exist so `-k` can narrow one file without
+#             filtering the others. Runtimes are in validation.json.
+# Held-out (never shown to the agent), graded on a separate copy:
+#   1. the RefactorBench checker, both ORIGINAL and FIXED (checker_fixed, where an
+#      audit decision applies; otherwise the original is used for both);
+#   2. benchmark/behavioral/test_<task>.py, which always starts with a fresh-interpreter
+#      import of the package;
+#   3. the visible groups re-run with the REFERENCE versions of their test files
+#      copied over the agent's, so editing tests can't make them pass.
+# mutants     wrong or incomplete edits that the held-out behavioral tests must reject
+#             (validate.py checks this). Kinds:
+#               revert  = the reference with these files restored to the original
+#                         (a missed caller or a half-done migration)
+#               replace = the reference with one exact text replacement [file, old, new]
+#               patch   = a patch file in benchmark/mutants/, applied to the original
+# alternatives  other CORRECT solutions (same kinds). They must pass the behavioral tests
+#             and the fixed checker; the original checker's verdict on them is recorded,
+#             which is the evidence for audit fixes B and C.
+
+[repos.requests]
+deselect = [   # fail on the unmodified snapshot; see benchmark/README.md
+  "tests/test_requests.py::TestPreparingURLs::test_different_connection_pool_for_mtls_settings",
+  "tests/test_requests.py::TestTimeout::test_connect_timeout",
+  "tests/test_requests.py::TestTimeout::test_total_timeout_connect",
+]
+[repos.flask]
+deselect = ["tests/test_cli.py::test_get_version"]
+
+# --- requests --------------------------------------------------------------------
+
+[tasks.add-log-parameter-get-encoding-from-headers]
+checker_fixed = "checkers_fixed/get-encoding-from-headers.py"          # fixes A and B
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "encoding"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/adapters.py"] },
+  { name = "default-true", replace = ["src/requests/utils.py", "def get_encoding_from_headers(headers, log=False):", "def get_encoding_from_headers(headers, log=True):"] },
+]
+
+[tasks.add-log-parameter-resolve-proxies]
+checker_fixed = "checkers_fixed/resolve-proxies.py"                    # fix B
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "proxy or Proxy"]]
+alternatives = [{ name = "keyword-only-log", replace = ["src/requests/utils.py", "def resolve_proxies(request, proxies, trust_env=True, log=False):", "def resolve_proxies(request, proxies, trust_env=True, *, log=False):"] }]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/sessions.py"] },
+  { name = "default-true", replace = ["src/requests/utils.py", "def resolve_proxies(request, proxies, trust_env=True, log=False):", "def resolve_proxies(request, proxies, trust_env=True, log=True):"] },
+]
+
+[tasks.add-log-parameter-select-proxy]
+checker_fixed = "checkers_fixed/select-proxy.py"                       # fix B
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "proxy or Proxy"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/adapters.py"] },
+  { name = "definition-not-updated", revert = ["src/requests/utils.py"] },
+]
+
+[tasks.combine-from-key-to-key]
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "not TestTimeout and not test_encoded_methods"]]
+mutants = [
+  { name = "to-dict-inverted", replace = ["src/requests/utils.py", "    if to_dict:\n        return OrderedDict(value)", "    if not to_dict:\n        return OrderedDict(value)"] },
+  { name = "caller-not-updated", revert = ["src/requests/sessions.py"] },
+]
+
+[tasks.combine-internal-utils-utils]
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "not TestTimeout and not test_encoded_methods"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/cookies.py"] },
+  { name = "models-not-updated", revert = ["src/requests/models.py"] },
+  { name = "merged-below-cookies-import", patch = "mutants/combine-internal-utils-utils__merged-below-cookies-import.patch" },
+]
+
+[tasks.move-hooks-sessions]
+visible = [["tests/test_hooks.py"], ["tests/test_requests.py", "-k", "not TestTimeout and not test_encoded_methods"]]
+mutants = [
+  { name = "models-not-updated", revert = ["src/requests/models.py"] },
+  { name = "toplevel-circular-import", replace = ["src/requests/models.py", "from .exceptions import (\n", "from .sessions import default_hooks  # top-level: circular\nfrom .exceptions import (\n"] },
+]
+
+[tasks.new-cookie-utils-class]
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "not TestTimeout and not test_encoded_methods"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/sessions.py"] },
+  { name = "remove-does-nothing", replace = ["src/requests/cookies.py", "        for domain, path, name in clearables:\n            cookiejar.clear(domain, path, name)", "        for domain, path, name in clearables:\n            pass"] },
+]
+
+[tasks.rename-lookup-dict-dict-lookup]
+visible = [["tests/test_structures.py"], ["tests/test_requests.py", "-k", "status or codes"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/status_codes.py"] },
+  { name = "definition-not-updated", revert = ["src/requests/structures.py"] },
+]
+
+[tasks.rename-super-len-complex-len]
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "len or Len or length"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/requests/models.py"] },
+  { name = "definition-not-updated", revert = ["src/requests/utils.py"] },
+]
+
+[tasks.split-warnings-exceptions]
+visible = [["tests/test_utils.py"], ["tests/test_requests.py", "-k", "warn or Warn"]]
+mutants = [
+  { name = "naive-stdlib-shadowing", patch = "mutants/split-warnings-exceptions__naive-stdlib-shadowing.patch" },
+  { name = "caller-not-updated", revert = ["src/requests/utils.py"] },
+]
+
+# --- flask -----------------------------------------------------------------------
+
+[tasks.add-log-parameter-get-debug-flag]
+checker_fixed = "checkers_fixed/add-log-parameter-get-debug-flag-test.py"   # fix B
+visible = [["tests/test_helpers.py"], ["tests/test_cli.py"], ["tests/test_basic.py"]]
+alternatives = [{ name = "keyword-only-log", replace = ["src/flask/helpers.py", "def get_debug_flag(log: bool = False) -> bool:", "def get_debug_flag(*, log: bool = False) -> bool:"] }]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/flask/cli.py"] },
+  { name = "default-true", replace = ["src/flask/helpers.py", "def get_debug_flag(log: bool = False) -> bool:", "def get_debug_flag(log: bool = True) -> bool:"] },
+]
+
+[tasks.add-log-parameter-get-flashed-messages]
+checker_fixed = "checkers_fixed/add-log-parameter-get-flashed-messages-test.py"   # fix B
+visible = [["tests/test_basic.py"], ["tests/test_templating.py"]]
+mutants = [
+  { name = "default-true", replace = ["src/flask/helpers.py", "    log: bool = False,\n) -> list[str] | list[tuple[str, str]]:", "    log: bool = True,\n) -> list[str] | list[tuple[str, str]]:"] },
+  { name = "log-changes-result", replace = ["src/flask/helpers.py", "    if log:\n        logging.getLogger(__name__).debug(\"Returning %d flashed message(s)\", len(flashes))\n", "    if log:\n        flashes = flashes[:1]\n"] },
+]
+
+[tasks."debughelpers-to-helpers.py"]
+checker_fixed = "checkers_fixed/debughelpers-to-helpers.py-test.py"    # fix C
+visible = [["tests/test_basic.py"], ["tests/test_templating.py"], ["tests/test_helpers.py"]]
+alternatives = [{ name = "imports-written-differently", replace = ["src/flask/helpers.py", "    from .wrappers import Response, Request\n", "    from .wrappers import Request\n    from .wrappers import Response\n"] }]
+mutants = [
+  { name = "toplevel-imports-circular", patch = "mutants/debughelpers-to-helpers.py__toplevel-imports-circular.patch" },
+  { name = "caller-not-updated", revert = ["src/flask/wrappers.py"] },
+]
+
+[tasks.rename-send-from-directory]
+visible = [["tests/test_helpers.py"], ["tests/test_blueprints.py"], ["tests/test_basic.py"]]
+mutants = [
+  { name = "caller-not-updated", revert = ["src/flask/app.py"] },
+  { name = "public-name-not-kept", revert = ["src/flask/__init__.py"] },
+]
+
+[tasks.render-template-str]
+visible = [["tests/test_templating.py"], ["tests/test_appctx.py"], ["tests/test_blueprints.py"], ["tests/test_json.py"]]
+mutants = [
+  { name = "init-not-updated", revert = ["src/flask/__init__.py"] },
+  { name = "definition-not-updated", revert = ["src/flask/templating.py"] },
+]
+
+[tasks.stream-template-str]
+visible = [["tests/test_templating.py"]]
+mutants = [
+  { name = "init-not-updated", revert = ["src/flask/__init__.py"] },
+  { name = "definition-not-updated", revert = ["src/flask/templating.py"] },
+]
