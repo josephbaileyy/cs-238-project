@@ -1,0 +1,699 @@
+diff --git a/docs/api.rst b/docs/api.rst
+index 34959dd..ffab149 100644
+--- a/docs/api.rst
++++ b/docs/api.rst
+@@ -95,7 +95,8 @@ Cookies
+ 
+ .. autofunction:: requests.utils.dict_from_cookiejar
+ .. autofunction:: requests.utils.add_dict_to_cookiejar
+-.. autofunction:: requests.cookies.cookiejar_from_dict
++.. autoclass:: requests.cookies.CookieUtils
++   :members: cookiejar_from_dict
+ 
+ .. autoclass:: requests.cookies.RequestsCookieJar
+    :inherited-members:
+diff --git a/src/requests/adapters.py b/src/requests/adapters.py
+index 9a58b16..4ef2bb5 100644
+--- a/src/requests/adapters.py
++++ b/src/requests/adapters.py
+@@ -31,7 +31,7 @@ from urllib3.util.ssl_ import create_urllib3_context
+ 
+ from .auth import _basic_auth_str
+ from .compat import basestring, urlparse
+-from .cookies import extract_cookies_to_jar
++from .cookies import CookieUtils
+ from .exceptions import (
+     ConnectionError,
+     ConnectTimeout,
+@@ -385,7 +385,7 @@ class HTTPAdapter(BaseAdapter):
+             response.url = req.url
+ 
+         # Add new cookies from the server.
+-        extract_cookies_to_jar(response.cookies, req, resp)
++        CookieUtils.extract_cookies_to_jar(response.cookies, req, resp)
+ 
+         # Give the Response some context.
+         response.request = req
+diff --git a/src/requests/auth.py b/src/requests/auth.py
+index 4a7ce6d..78311dc 100644
+--- a/src/requests/auth.py
++++ b/src/requests/auth.py
+@@ -15,7 +15,7 @@ from base64 import b64encode
+ 
+ from ._internal_utils import to_native_string
+ from .compat import basestring, str, urlparse
+-from .cookies import extract_cookies_to_jar
++from .cookies import CookieUtils
+ from .utils import parse_dict_header
+ 
+ CONTENT_TYPE_FORM_URLENCODED = "application/x-www-form-urlencoded"
+@@ -267,7 +267,7 @@ class HTTPDigestAuth(AuthBase):
+             r.content
+             r.close()
+             prep = r.request.copy()
+-            extract_cookies_to_jar(prep._cookies, r.request, r.raw)
++            CookieUtils.extract_cookies_to_jar(prep._cookies, r.request, r.raw)
+             prep.prepare_cookies(prep._cookies)
+ 
+             prep.headers["Authorization"] = self.build_digest_header(
+diff --git a/src/requests/cookies.py b/src/requests/cookies.py
+index f69d0cd..e02181c 100644
+--- a/src/requests/cookies.py
++++ b/src/requests/cookies.py
+@@ -29,7 +29,7 @@ class MockRequest:
+ 
+     The original request object is read-only. The client is responsible for collecting
+     the new headers via `get_new_headers()` and interpreting them appropriately. You
+-    probably want `get_cookie_header`, defined below.
++    probably want `CookieUtils.get_cookie_header`, defined below.
+     """
+ 
+     def __init__(self, request):
+@@ -121,52 +121,6 @@ class MockResponse:
+         self._headers.getheaders(name)
+ 
+ 
+-def extract_cookies_to_jar(jar, request, response):
+-    """Extract the cookies from the response into a CookieJar.
+-
+-    :param jar: http.cookiejar.CookieJar (not necessarily a RequestsCookieJar)
+-    :param request: our own requests.Request object
+-    :param response: urllib3.HTTPResponse object
+-    """
+-    if not (hasattr(response, "_original_response") and response._original_response):
+-        return
+-    # the _original_response field is the wrapped httplib.HTTPResponse object,
+-    req = MockRequest(request)
+-    # pull out the HTTPMessage with the headers and put it in the mock:
+-    res = MockResponse(response._original_response.msg)
+-    jar.extract_cookies(res, req)
+-
+-
+-def get_cookie_header(jar, request):
+-    """
+-    Produce an appropriate Cookie header string to be sent with `request`, or None.
+-
+-    :rtype: str
+-    """
+-    r = MockRequest(request)
+-    jar.add_cookie_header(r)
+-    return r.get_new_headers().get("Cookie")
+-
+-
+-def remove_cookie_by_name(cookiejar, name, domain=None, path=None):
+-    """Unsets a cookie by name, by default over all domains and paths.
+-
+-    Wraps CookieJar.clear(), is O(n).
+-    """
+-    clearables = []
+-    for cookie in cookiejar:
+-        if cookie.name != name:
+-            continue
+-        if domain is not None and domain != cookie.domain:
+-            continue
+-        if path is not None and path != cookie.path:
+-            continue
+-        clearables.append((cookie.domain, cookie.path, cookie.name))
+-
+-    for domain, path, name in clearables:
+-        cookiejar.clear(domain, path, name)
+-
+-
+ class CookieConflictError(RuntimeError):
+     """There are two cookies that meet the criteria specified in the cookie jar.
+     Use .get and .set and include domain and path args in order to be more specific.
+@@ -210,15 +164,15 @@ class RequestsCookieJar(cookielib.CookieJar, MutableMapping):
+         """
+         # support client code that unsets cookies by assignment of a None value:
+         if value is None:
+-            remove_cookie_by_name(
++            CookieUtils.remove_cookie_by_name(
+                 self, name, domain=kwargs.get("domain"), path=kwargs.get("path")
+             )
+             return
+ 
+         if isinstance(value, Morsel):
+-            c = morsel_to_cookie(value)
++            c = CookieUtils.morsel_to_cookie(value)
+         else:
+-            c = create_cookie(name, value, **kwargs)
++            c = CookieUtils.create_cookie(name, value, **kwargs)
+         self.set_cookie(c)
+         return c
+ 
+@@ -342,9 +296,9 @@ class RequestsCookieJar(cookielib.CookieJar, MutableMapping):
+ 
+     def __delitem__(self, name):
+         """Deletes a cookie given a name. Wraps ``http.cookiejar.CookieJar``'s
+-        ``remove_cookie_by_name()``.
++        ``CookieUtils.remove_cookie_by_name()``.
+         """
+-        remove_cookie_by_name(self, name)
++        CookieUtils.remove_cookie_by_name(self, name)
+ 
+     def set_cookie(self, cookie, *args, **kwargs):
+         if (
+@@ -437,125 +391,182 @@ class RequestsCookieJar(cookielib.CookieJar, MutableMapping):
+         return self._policy
+ 
+ 
+-def _copy_cookie_jar(jar):
+-    if jar is None:
+-        return None
+-
+-    if hasattr(jar, "copy"):
+-        # We're dealing with an instance of RequestsCookieJar
+-        return jar.copy()
+-    # We're dealing with a generic CookieJar instance
+-    new_jar = copy.copy(jar)
+-    new_jar.clear()
+-    for cookie in jar:
+-        new_jar.set_cookie(copy.copy(cookie))
+-    return new_jar
+-
+-
+-def create_cookie(name, value, **kwargs):
+-    """Make a cookie from underspecified parameters.
+-
+-    By default, the pair of `name` and `value` will be set for the domain ''
+-    and sent on every request (this is sometimes called a "supercookie").
+-    """
+-    result = {
+-        "version": 0,
+-        "name": name,
+-        "value": value,
+-        "port": None,
+-        "domain": "",
+-        "path": "/",
+-        "secure": False,
+-        "expires": None,
+-        "discard": True,
+-        "comment": None,
+-        "comment_url": None,
+-        "rest": {"HttpOnly": None},
+-        "rfc2109": False,
+-    }
+-
+-    badargs = set(kwargs) - set(result)
+-    if badargs:
+-        raise TypeError(
+-            f"create_cookie() got unexpected keyword arguments: {list(badargs)}"
+-        )
+-
+-    result.update(kwargs)
+-    result["port_specified"] = bool(result["port"])
+-    result["domain_specified"] = bool(result["domain"])
+-    result["domain_initial_dot"] = result["domain"].startswith(".")
+-    result["path_specified"] = bool(result["path"])
++class CookieUtils:
++    """Helper functions for extracting, building, copying and merging cookies
++    and cookie jars."""
+ 
+-    return cookielib.Cookie(**result)
++    @staticmethod
++    def extract_cookies_to_jar(jar, request, response):
++        """Extract the cookies from the response into a CookieJar.
+ 
++        :param jar: http.cookiejar.CookieJar (not necessarily a RequestsCookieJar)
++        :param request: our own requests.Request object
++        :param response: urllib3.HTTPResponse object
++        """
++        if not (
++            hasattr(response, "_original_response") and response._original_response
++        ):
++            return
++        # the _original_response field is the wrapped httplib.HTTPResponse object,
++        req = MockRequest(request)
++        # pull out the HTTPMessage with the headers and put it in the mock:
++        res = MockResponse(response._original_response.msg)
++        jar.extract_cookies(res, req)
++
++    @staticmethod
++    def get_cookie_header(jar, request):
++        """
++        Produce an appropriate Cookie header string to be sent with `request`, or None.
+ 
+-def morsel_to_cookie(morsel):
+-    """Convert a Morsel object into a Cookie containing the one k/v pair."""
+-
+-    expires = None
+-    if morsel["max-age"]:
+-        try:
+-            expires = int(time.time() + int(morsel["max-age"]))
+-        except ValueError:
+-            raise TypeError(f"max-age: {morsel['max-age']} must be integer")
+-    elif morsel["expires"]:
+-        time_template = "%a, %d-%b-%Y %H:%M:%S GMT"
+-        expires = calendar.timegm(time.strptime(morsel["expires"], time_template))
+-    return create_cookie(
+-        comment=morsel["comment"],
+-        comment_url=bool(morsel["comment"]),
+-        discard=False,
+-        domain=morsel["domain"],
+-        expires=expires,
+-        name=morsel.key,
+-        path=morsel["path"],
+-        port=None,
+-        rest={"HttpOnly": morsel["httponly"]},
+-        rfc2109=False,
+-        secure=bool(morsel["secure"]),
+-        value=morsel.value,
+-        version=morsel["version"] or 0,
+-    )
+-
+-
+-def cookiejar_from_dict(cookie_dict, cookiejar=None, overwrite=True):
+-    """Returns a CookieJar from a key/value dictionary.
+-
+-    :param cookie_dict: Dict of key/values to insert into CookieJar.
+-    :param cookiejar: (optional) A cookiejar to add the cookies to.
+-    :param overwrite: (optional) If False, will not replace cookies
+-        already in the jar with new ones.
+-    :rtype: CookieJar
+-    """
+-    if cookiejar is None:
+-        cookiejar = RequestsCookieJar()
+-
+-    if cookie_dict is not None:
+-        names_from_jar = [cookie.name for cookie in cookiejar]
+-        for name in cookie_dict:
+-            if overwrite or (name not in names_from_jar):
+-                cookiejar.set_cookie(create_cookie(name, cookie_dict[name]))
+-
+-    return cookiejar
+-
++        :rtype: str
++        """
++        r = MockRequest(request)
++        jar.add_cookie_header(r)
++        return r.get_new_headers().get("Cookie")
+ 
+-def merge_cookies(cookiejar, cookies):
+-    """Add cookies to cookiejar and returns a merged CookieJar.
++    @staticmethod
++    def remove_cookie_by_name(cookiejar, name, domain=None, path=None):
++        """Unsets a cookie by name, by default over all domains and paths.
+ 
+-    :param cookiejar: CookieJar object to add the cookies to.
+-    :param cookies: Dictionary or CookieJar object to be added.
+-    :rtype: CookieJar
+-    """
+-    if not isinstance(cookiejar, cookielib.CookieJar):
+-        raise ValueError("You can only merge into CookieJar")
++        Wraps CookieJar.clear(), is O(n).
++        """
++        clearables = []
++        for cookie in cookiejar:
++            if cookie.name != name:
++                continue
++            if domain is not None and domain != cookie.domain:
++                continue
++            if path is not None and path != cookie.path:
++                continue
++            clearables.append((cookie.domain, cookie.path, cookie.name))
++
++        for domain, path, name in clearables:
++            cookiejar.clear(domain, path, name)
++
++    @staticmethod
++    def cookiejar_from_dict(cookie_dict, cookiejar=None, overwrite=True):
++        """Returns a CookieJar from a key/value dictionary.
++
++        :param cookie_dict: Dict of key/values to insert into CookieJar.
++        :param cookiejar: (optional) A cookiejar to add the cookies to.
++        :param overwrite: (optional) If False, will not replace cookies
++            already in the jar with new ones.
++        :rtype: CookieJar
++        """
++        if cookiejar is None:
++            cookiejar = RequestsCookieJar()
++
++        if cookie_dict is not None:
++            names_from_jar = [cookie.name for cookie in cookiejar]
++            for name in cookie_dict:
++                if overwrite or (name not in names_from_jar):
++                    cookiejar.set_cookie(
++                        CookieUtils.create_cookie(name, cookie_dict[name])
++                    )
++
++        return cookiejar
++
++    @staticmethod
++    def merge_cookies(cookiejar, cookies):
++        """Add cookies to cookiejar and returns a merged CookieJar.
++
++        :param cookiejar: CookieJar object to add the cookies to.
++        :param cookies: Dictionary or CookieJar object to be added.
++        :rtype: CookieJar
++        """
++        if not isinstance(cookiejar, cookielib.CookieJar):
++            raise ValueError("You can only merge into CookieJar")
+ 
+-    if isinstance(cookies, dict):
+-        cookiejar = cookiejar_from_dict(cookies, cookiejar=cookiejar, overwrite=False)
+-    elif isinstance(cookies, cookielib.CookieJar):
+-        try:
+-            cookiejar.update(cookies)
+-        except AttributeError:
+-            for cookie_in_jar in cookies:
+-                cookiejar.set_cookie(cookie_in_jar)
++        if isinstance(cookies, dict):
++            cookiejar = CookieUtils.cookiejar_from_dict(
++                cookies, cookiejar=cookiejar, overwrite=False
++            )
++        elif isinstance(cookies, cookielib.CookieJar):
++            try:
++                cookiejar.update(cookies)
++            except AttributeError:
++                for cookie_in_jar in cookies:
++                    cookiejar.set_cookie(cookie_in_jar)
++
++        return cookiejar
++
++    @staticmethod
++    def _copy_cookie_jar(jar):
++        if jar is None:
++            return None
++
++        if hasattr(jar, "copy"):
++            # We're dealing with an instance of RequestsCookieJar
++            return jar.copy()
++        # We're dealing with a generic CookieJar instance
++        new_jar = copy.copy(jar)
++        new_jar.clear()
++        for cookie in jar:
++            new_jar.set_cookie(copy.copy(cookie))
++        return new_jar
++
++    @staticmethod
++    def create_cookie(name, value, **kwargs):
++        """Make a cookie from underspecified parameters.
++
++        By default, the pair of `name` and `value` will be set for the domain ''
++        and sent on every request (this is sometimes called a "supercookie").
++        """
++        result = {
++            "version": 0,
++            "name": name,
++            "value": value,
++            "port": None,
++            "domain": "",
++            "path": "/",
++            "secure": False,
++            "expires": None,
++            "discard": True,
++            "comment": None,
++            "comment_url": None,
++            "rest": {"HttpOnly": None},
++            "rfc2109": False,
++        }
++
++        badargs = set(kwargs) - set(result)
++        if badargs:
++            raise TypeError(
++                f"create_cookie() got unexpected keyword arguments: {list(badargs)}"
++            )
+ 
+-    return cookiejar
++        result.update(kwargs)
++        result["port_specified"] = bool(result["port"])
++        result["domain_specified"] = bool(result["domain"])
++        result["domain_initial_dot"] = result["domain"].startswith(".")
++        result["path_specified"] = bool(result["path"])
++
++        return cookielib.Cookie(**result)
++
++    @staticmethod
++    def morsel_to_cookie(morsel):
++        """Convert a Morsel object into a Cookie containing the one k/v pair."""
++
++        expires = None
++        if morsel["max-age"]:
++            try:
++                expires = int(time.time() + int(morsel["max-age"]))
++            except ValueError:
++                raise TypeError(f"max-age: {morsel['max-age']} must be integer")
++        elif morsel["expires"]:
++            time_template = "%a, %d-%b-%Y %H:%M:%S GMT"
++            expires = calendar.timegm(time.strptime(morsel["expires"], time_template))
++        return CookieUtils.create_cookie(
++            comment=morsel["comment"],
++            comment_url=bool(morsel["comment"]),
++            discard=False,
++            domain=morsel["domain"],
++            expires=expires,
++            name=morsel.key,
++            path=morsel["path"],
++            port=None,
++            rest={"HttpOnly": morsel["httponly"]},
++            rfc2109=False,
++            secure=bool(morsel["secure"]),
++            value=morsel.value,
++            version=morsel["version"] or 0,
++        )
+diff --git a/src/requests/models.py b/src/requests/models.py
+index 8f56ca7..d508957 100644
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -37,7 +37,7 @@ from .compat import (
+ )
+ from .compat import json as complexjson
+ from .compat import urlencode, urlsplit, urlunparse
+-from .cookies import _copy_cookie_jar, cookiejar_from_dict, get_cookie_header
++from .cookies import CookieUtils
+ from .exceptions import (
+     ChunkedEncodingError,
+     ConnectionError,
+@@ -384,7 +384,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         p.method = self.method
+         p.url = self.url
+         p.headers = self.headers.copy() if self.headers is not None else None
+-        p._cookies = _copy_cookie_jar(self._cookies)
++        p._cookies = CookieUtils._copy_cookie_jar(self._cookies)
+         p.body = self.body
+         p.hooks = self.hooks
+         p._body_position = self._body_position
+@@ -621,9 +621,9 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         if isinstance(cookies, cookielib.CookieJar):
+             self._cookies = cookies
+         else:
+-            self._cookies = cookiejar_from_dict(cookies)
++            self._cookies = CookieUtils.cookiejar_from_dict(cookies)
+ 
+-        cookie_header = get_cookie_header(self._cookies, self)
++        cookie_header = CookieUtils.get_cookie_header(self._cookies, self)
+         if cookie_header is not None:
+             self.headers["Cookie"] = cookie_header
+ 
+@@ -688,7 +688,7 @@ class Response:
+         self.reason = None
+ 
+         #: A CookieJar of Cookies the server sent back.
+-        self.cookies = cookiejar_from_dict({})
++        self.cookies = CookieUtils.cookiejar_from_dict({})
+ 
+         #: The amount of time elapsed between sending the request
+         #: and the arrival of the response (as a timedelta).
+diff --git a/src/requests/sessions.py b/src/requests/sessions.py
+index b387bc3..ca44341 100644
+--- a/src/requests/sessions.py
++++ b/src/requests/sessions.py
+@@ -15,12 +15,7 @@ from ._internal_utils import to_native_string
+ from .adapters import HTTPAdapter
+ from .auth import _basic_auth_str
+ from .compat import Mapping, cookielib, urljoin, urlparse
+-from .cookies import (
+-    RequestsCookieJar,
+-    cookiejar_from_dict,
+-    extract_cookies_to_jar,
+-    merge_cookies,
+-)
++from .cookies import CookieUtils, RequestsCookieJar
+ from .exceptions import (
+     ChunkedEncodingError,
+     ContentDecodingError,
+@@ -237,8 +232,10 @@ class SessionRedirectMixin:
+             # Extract any cookies sent on the response to the cookiejar
+             # in the new request. Because we've mutated our copied prepared
+             # request, use the old one that we haven't yet touched.
+-            extract_cookies_to_jar(prepared_request._cookies, req, resp.raw)
+-            merge_cookies(prepared_request._cookies, self.cookies)
++            CookieUtils.extract_cookies_to_jar(
++                prepared_request._cookies, req, resp.raw
++            )
++            CookieUtils.merge_cookies(prepared_request._cookies, self.cookies)
+             prepared_request.prepare_cookies(prepared_request._cookies)
+ 
+             # Rebuild auth and proxy information.
+@@ -273,7 +270,9 @@ class SessionRedirectMixin:
+                     **adapter_kwargs,
+                 )
+ 
+-                extract_cookies_to_jar(self.cookies, prepared_request, resp.raw)
++                CookieUtils.extract_cookies_to_jar(
++                    self.cookies, prepared_request, resp.raw
++                )
+ 
+                 # extract redirect url, if any, for the next loop
+                 url = self.get_redirect_target(resp)
+@@ -441,7 +440,7 @@ class Session(SessionRedirectMixin):
+         #: session. By default it is a
+         #: :class:`RequestsCookieJar <requests.cookies.RequestsCookieJar>`, but
+         #: may be any other ``cookielib.CookieJar`` compatible object.
+-        self.cookies = cookiejar_from_dict({})
++        self.cookies = CookieUtils.cookiejar_from_dict({})
+ 
+         # Default connection adapters.
+         self.adapters = OrderedDict()
+@@ -468,11 +467,11 @@ class Session(SessionRedirectMixin):
+ 
+         # Bootstrap CookieJar.
+         if not isinstance(cookies, cookielib.CookieJar):
+-            cookies = cookiejar_from_dict(cookies)
++            cookies = CookieUtils.cookiejar_from_dict(cookies)
+ 
+         # Merge with session cookies
+-        merged_cookies = merge_cookies(
+-            merge_cookies(RequestsCookieJar(), self.cookies), cookies
++        merged_cookies = CookieUtils.merge_cookies(
++            CookieUtils.merge_cookies(RequestsCookieJar(), self.cookies), cookies
+         )
+ 
+         # Set environment's basic authentication if not explicitly set.
+@@ -713,9 +712,11 @@ class Session(SessionRedirectMixin):
+         if r.history:
+             # If the hooks create history then we want those cookies too
+             for resp in r.history:
+-                extract_cookies_to_jar(self.cookies, resp.request, resp.raw)
++                CookieUtils.extract_cookies_to_jar(
++                    self.cookies, resp.request, resp.raw
++                )
+ 
+-        extract_cookies_to_jar(self.cookies, request, r.raw)
++        CookieUtils.extract_cookies_to_jar(self.cookies, request, r.raw)
+ 
+         # Resolve redirects if allowed.
+         if allow_redirects:
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..3ab93b4 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -50,7 +50,7 @@ from .compat import (
+     urlparse,
+     urlunparse,
+ )
+-from .cookies import cookiejar_from_dict
++from .cookies import CookieUtils
+ from .exceptions import (
+     FileModeWarning,
+     InvalidHeader,
+@@ -486,7 +486,7 @@ def add_dict_to_cookiejar(cj, cookie_dict):
+     :rtype: CookieJar
+     """
+ 
+-    return cookiejar_from_dict(cookie_dict, cj)
++    return CookieUtils.cookiejar_from_dict(cookie_dict, cj)
+ 
+ 
+ def get_encodings_from_content(content):
+diff --git a/tests/test_requests.py b/tests/test_requests.py
+index d8fbb23..b4743dc 100644
+--- a/tests/test_requests.py
++++ b/tests/test_requests.py
+@@ -28,7 +28,7 @@ from requests.compat import (
+     is_urllib3_1,
+     urlparse,
+ )
+-from requests.cookies import cookiejar_from_dict, morsel_to_cookie
++from requests.cookies import CookieUtils
+ from requests.exceptions import (
+     ChunkedEncodingError,
+     ConnectionError,
+@@ -419,7 +419,7 @@ class TestRequests:
+ 
+     def test_generic_cookiejar_works(self, httpbin):
+         cj = cookielib.CookieJar()
+-        cookiejar_from_dict({"foo": "bar"}, cj)
++        CookieUtils.cookiejar_from_dict({"foo": "bar"}, cj)
+         s = requests.session()
+         s.cookies = cj
+         r = s.get(httpbin("cookies"))
+@@ -430,7 +430,7 @@ class TestRequests:
+ 
+     def test_param_cookiejar_works(self, httpbin):
+         cj = cookielib.CookieJar()
+-        cookiejar_from_dict({"foo": "bar"}, cj)
++        CookieUtils.cookiejar_from_dict({"foo": "bar"}, cj)
+         s = requests.session()
+         r = s.get(httpbin("cookies"), cookies=cj)
+         # Make sure the cookie was sent
+@@ -442,9 +442,9 @@ class TestRequests:
+ 
+         See GH #3579
+         """
+-        cj = cookiejar_from_dict({"foo": "bar"}, cookielib.CookieJar())
++        cj = CookieUtils.cookiejar_from_dict({"foo": "bar"}, cookielib.CookieJar())
+         s = requests.Session()
+-        s.cookies = cookiejar_from_dict({"cookie": "tasty"})
++        s.cookies = CookieUtils.cookiejar_from_dict({"cookie": "tasty"})
+ 
+         # Prepare request without using Session
+         req = requests.Request("GET", httpbin("headers"), cookies=cj)
+@@ -2369,14 +2369,14 @@ class TestCaseInsensitiveDict:
+ 
+ 
+ class TestMorselToCookieExpires:
+-    """Tests for morsel_to_cookie when morsel contains expires."""
++    """Tests for CookieUtils.morsel_to_cookie when morsel contains expires."""
+ 
+     def test_expires_valid_str(self):
+         """Test case where we convert expires from string time."""
+ 
+         morsel = Morsel()
+         morsel["expires"] = "Thu, 01-Jan-1970 00:00:01 GMT"
+-        cookie = morsel_to_cookie(morsel)
++        cookie = CookieUtils.morsel_to_cookie(morsel)
+         assert cookie.expires == 1
+ 
+     @pytest.mark.parametrize(
+@@ -2391,27 +2391,27 @@ class TestMorselToCookieExpires:
+         morsel = Morsel()
+         morsel["expires"] = value
+         with pytest.raises(exception):
+-            morsel_to_cookie(morsel)
++            CookieUtils.morsel_to_cookie(morsel)
+ 
+     def test_expires_none(self):
+         """Test case where expires is None."""
+ 
+         morsel = Morsel()
+         morsel["expires"] = None
+-        cookie = morsel_to_cookie(morsel)
++        cookie = CookieUtils.morsel_to_cookie(morsel)
+         assert cookie.expires is None
+ 
+ 
+ class TestMorselToCookieMaxAge:
+ 
+-    """Tests for morsel_to_cookie when morsel contains max-age."""
++    """Tests for CookieUtils.morsel_to_cookie when morsel contains max-age."""
+ 
+     def test_max_age_valid_int(self):
+         """Test case where a valid max age in seconds is passed."""
+ 
+         morsel = Morsel()
+         morsel["max-age"] = 60
+-        cookie = morsel_to_cookie(morsel)
++        cookie = CookieUtils.morsel_to_cookie(morsel)
+         assert isinstance(cookie.expires, int)
+ 
+     def test_max_age_invalid_str(self):
+@@ -2420,7 +2420,7 @@ class TestMorselToCookieMaxAge:
+         morsel = Morsel()
+         morsel["max-age"] = "woops"
+         with pytest.raises(TypeError):
+-            morsel_to_cookie(morsel)
++            CookieUtils.morsel_to_cookie(morsel)
+ 
+ 
+ class TestTimeout:

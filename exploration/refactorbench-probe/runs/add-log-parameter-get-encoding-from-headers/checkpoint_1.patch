@@ -1,0 +1,89 @@
+diff --git a/src/requests/adapters.py b/src/requests/adapters.py
+index 9a58b16..58505a1 100644
+--- a/src/requests/adapters.py
++++ b/src/requests/adapters.py
+@@ -375,7 +375,7 @@ class HTTPAdapter(BaseAdapter):
+         response.headers = CaseInsensitiveDict(getattr(resp, "headers", {}))
+ 
+         # Set encoding.
+-        response.encoding = get_encoding_from_headers(response.headers)
++        response.encoding = get_encoding_from_headers(response.headers, log=True)
+         response.raw = resp
+         response.reason = response.raw.reason
+ 
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..8e8da58 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -9,6 +9,7 @@ that are also useful for external consumption.
+ import codecs
+ import contextlib
+ import io
++import logging
+ import os
+ import re
+ import socket
+@@ -59,6 +60,8 @@ from .exceptions import (
+ )
+ from .structures import CaseInsensitiveDict
+ 
++logger = logging.getLogger(__name__)
++
+ NETRC_FILES = (".netrc", "_netrc")
+ 
+ DEFAULT_CA_BUNDLE_PATH = certs.where()
+@@ -539,30 +542,43 @@ def _parse_content_type_header(header):
+     return content_type, params_dict
+ 
+ 
+-def get_encoding_from_headers(headers):
++def get_encoding_from_headers(headers, log=False):
+     """Returns encodings from given HTTP Header Dict.
+ 
+     :param headers: dictionary to extract encoding from.
++    :param log: if True, log the encoding determined from the headers.
+     :rtype: str
+     """
+ 
+     content_type = headers.get("content-type")
+ 
+     if not content_type:
++        if log:
++            logger.debug("No content-type header; cannot determine encoding")
+         return None
+ 
+     content_type, params = _parse_content_type_header(content_type)
+ 
+     if "charset" in params:
+-        return params["charset"].strip("'\"")
++        encoding = params["charset"].strip("'\"")
++        if log:
++            logger.debug("Encoding %r taken from charset parameter", encoding)
++        return encoding
+ 
+     if "text" in content_type:
++        if log:
++            logger.debug("Text content-type without charset; defaulting to ISO-8859-1")
+         return "ISO-8859-1"
+ 
+     if "application/json" in content_type:
+         # Assume UTF-8 based on RFC 4627: https://www.ietf.org/rfc/rfc4627.txt since the charset was unset
++        if log:
++            logger.debug("JSON content-type without charset; defaulting to utf-8")
+         return "utf-8"
+ 
++    if log:
++        logger.debug("No encoding could be determined from content-type %r", content_type)
++
+ 
+ def stream_decode_response_unicode(iterator, r):
+     """Stream decodes an iterator."""
+@@ -615,7 +631,7 @@ def get_unicode_from_response(r):
+     tried_encodings = []
+ 
+     # Try charset from content-type
+-    encoding = get_encoding_from_headers(r.headers)
++    encoding = get_encoding_from_headers(r.headers, log=True)
+ 
+     if encoding:
+         try:
