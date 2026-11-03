@@ -37,15 +37,44 @@ Labels mark the three work tracks (`benchmark`, `harness`, `decision-model`) plu
 
 ## Scope decisions
 
-Fill these in at kickoff (#2):
+Decided Nov 2 (Jo and Mohammed). Items marked **OPEN** are still to be decided; don't settle them without the team.
 
-- Benchmark subset:
-- Worker model and settings:
-- Token budget per task:
-- Action definitions and roll-back rule:
-- Checkpoint schedule:
-- Total compute budget and who pays:
-- Owners (benchmark / harness / decision model):
+**Contribution.** A head-to-head, cost-matched comparison of recovery actions (continue, reset context, roll back, restart, stop) from the same checkpoints on multi-file refactoring tasks. We then test whether a POMDP/belief-based controller beats the *best single fixed action* at equal cost. "Adaptive selection does not beat the best fixed action" is a valid, reportable outcome. Where possible, actions follow published definitions, so we compare published mechanisms rather than our own inventions (see [Related work](#related-work)).
+
+| Decision | Choice |
+|---|---|
+| Benchmark | RefactorBench `requests_refactor` (10 tasks) + `flask_refactor` (6 tasks). Use the **lazy** problem variant to avoid the pilot's ceiling (verify that the variant exists for these tasks). Dev/held-out split mixed across both repos. |
+| Worker | One cheap model, temperature ~0.5–0.7 so repeats differ. The pilot checks that the base failure rate at checkpoints is roughly 30–70%. Provider and API key: **OPEN** |
+| Harness | mini-SWE-agent. A checkpoint is a git commit of the files plus the message-history prefix. |
+| Horizon and checkpoints | 30-step cap per task. Fixed decision points at steps 10 and 20, scheduled in advance, never selected using hidden test results. Each recovery action gets 10 steps. Event-triggered checkpoints are an optional later comparison. |
+| Continue | Same files, same history. |
+| Reset context | Keep the files; fresh history with the task, current diff, and latest visible test output. No text summary of the prior attempt by default. |
+| Roll back | Restore files and history at the previous checkpoint. No added memory by default. |
+| Restart | Original files, fresh history (cold restart). |
+| Stop | Submit the current state; grade it with the held-out tests. No rollout cost. |
+| Carry-over ablation (optional, if budget allows) | Reset/rollback with vs. without a text summary of the failed attempt. Fail-Fast reports summary anchoring; AgentRewind and RIR carry memory. |
+| Cost | Log input, cached-input, and output tokens separately per call. Report both **raw tokens** and **price-weighted cost**. Sweep the success-vs-cost trade-off weight to trace a frontier instead of fixing one value. |
+| Metrics | Held-out success rate vs. cost per policy, plus **false acceptance** (visible tests pass, held-out fail) reported separately. |
+| Baselines | Always continue; stop on visible-test pass; restart after k failures; each single fixed action. |
+| Compute | ≈16 tasks × 2 checkpoints × 4 rollout actions × 3 repeats ≈ 384 branches, plus base trajectories. Tokens per branch are measured in the pilot first. Hard cap and who pays: **OPEN**. Fallback order if over budget: repeats 3→2, then one checkpoint, then fewer tasks. |
+| Where it runs | Whose machine, and isolation per branch (git worktree + venv likely sufficient): **OPEN** |
+| Owners | Benchmark (#4, #5) / harness (#6) / decision model (#3, #7): **OPEN** (leave one track for Andres) |
+| Go/no-go fallback (Nov 11) | If there are no natural failures or the actions don't differ: lazier prompts or a weaker worker, changing one at a time. If still flat, narrow to continue-vs-stop (when to stop), which needs far less compute. |
+| Comparability | We stay on RefactorBench rather than SWE-bench Verified or MettleBench. Note the limited direct comparability with prior numbers as a limitation. |
+
+## Related work
+
+Closest prior work, found Nov 2, 2026. These are abstract-level reads; check the full papers before citing details.
+
+- **Fail-Fast, Restart-Smart** (Wang et al., 2026, [arXiv:2608.03222](https://arxiv.org/abs/2608.03222)): predicts failure from a run's prefix, then restarts with the old diff offered as an optional overlay. SWE-bench Verified; beats cold restart; reports that verbose summaries anchor the agent.
+- **AgentRewind** (Zhuang et al., 2026, [arXiv:2608.14380](https://arxiv.org/abs/2608.14380)): aligned context and file checkpoints, rewind with memory. Compares continue, restart-with-experience, and rewind; uses mini-SWE-agent.
+- **Rollback-Induced Reflection** (Yu et al., 2026, [arXiv:2609.18304](https://arxiv.org/abs/2609.18304)): rollback as when / where / what-to-keep control.
+- **Value of Steering** (Li et al., 2026, [arXiv:2610.09115](https://arxiv.org/abs/2610.09115)): branches interventions at every step into an outcome table and learns when to intervene. A secondary summary says routing among mechanisms did not beat the best fixed one; verify this in the full paper.
+- **ARCHER** (He et al., 2026, [GitHub](https://github.com/Qijia-He/ARCHER)): reflect / replan / escalate routing with conformal budget calibration, on single-function problems.
+- **BAGEN** (Lin et al., 2026, [arXiv:2606.00198](https://arxiv.org/abs/2606.00198)): budget-aware continue / stop / alert; models are over-optimistic.
+- **Bayesian control for coding agents** (Papamarkou et al., 2026, [arXiv:2606.24453](https://arxiv.org/abs/2606.24453)): evidence / refine / verify / stop for a single candidate.
+
+**Gap we target:** each paper evaluates one mechanism against its own baselines. None compares the full action menu from the same checkpoints at matched cost on multi-file refactors, or uses a belief-based model to choose among them.
 
 ## Re-checking the pilot without model calls
 
