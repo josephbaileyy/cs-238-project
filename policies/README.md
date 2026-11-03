@@ -12,7 +12,8 @@ python -m policies.evaluate RUN_DIR [RUN_DIR ...] --lambdas 0 1 10 100 --json re
 | Policy | Rule |
 |---|---|
 | `always-continue` | never intervene; run to the step cap |
-| `stop-on-visible-pass` | stop as soon as the visible tests pass, else continue |
+| `stop-on-submit-and-visible-pass` | **primary stop baseline:** stop when the agent has submitted and the visible tests pass, else continue |
+| `reference:stop-on-visible-pass-naive` | reference only: stop as soon as the visible tests pass (the untouched repo already passes them) |
 | `restart-after-{k}-failures` | restart once visible tests have failed at k consecutive checkpoints (k = 1, 2) |
 | `fixed-{reset_context, rollback, restart, stop}` | that action at the first decision point (README: "each single fixed action") |
 | `reset-at-last` | continue, then reset context at the last decision point (the optional scheduled reset) |
@@ -32,4 +33,4 @@ Policies are scored on the outcome tables the harness collects, without new mode
   - raw tokens and price-weighted cost
   - reward = success − λ·cost, swept over λ, with the best policy per λ (`frontier`)
 
-**Caveat for the analysis.** On refactoring tasks the repo's own tests usually pass on the untouched code, so `stop-on-visible-pass` can stop on unfinished work at the first checkpoint. The fake-model test shows this: it stops at once, with false acceptance 1.0. That's what the false-acceptance metric is for. It also means "visible pass" alone is a weak signal of being done, which matters for the observation model in #11.
+**Caveat for the analysis.** On refactoring tasks the repo's own tests usually pass on the untouched code, so the naive `reference:stop-on-visible-pass-naive` can stop on unfinished work at the first checkpoint. The fake-model test shows this: it stops at once, with false acceptance 1.0. That's what the false-acceptance metric is for, and why the primary stop baseline also requires the agent to have submitted (team decision, Nov 3). It also means "visible pass" alone is a weak signal of being done, which matters for the observation model in #11.
