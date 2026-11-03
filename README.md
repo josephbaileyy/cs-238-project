@@ -12,6 +12,7 @@ AA228/CS238 (Decision Making under Uncertainty), Fall 2026. Team: Andres Garcia,
 | `docs/PROJECT_PACKET.md`, `docs/CS238_Teammate_Brief.pdf` | Team brief: question, formulation, pilot summary, proposed split |
 | `docs/DECISION_MEMO.md` | Why this project was chosen and the planned recovery experiment |
 | `pilot/` | Exploratory pilot: harness, six synthetic fixtures, recorded runs and results |
+| `benchmark/` | Pinned RefactorBench subset, dev/held-out split, venvs and baseline test results (#4, #5) |
 | `research/` | Literature follow-up and research checks |
 
 ## Status
@@ -43,8 +44,8 @@ Decided Nov 2 (Jo and Mohammed). Items marked **OPEN** are still to be decided; 
 
 | Decision | Choice |
 |---|---|
-| Benchmark | RefactorBench `requests_refactor` (10 tasks) + `flask_refactor` (6 tasks). Use the **lazy** problem variant to avoid the pilot's ceiling (verify that the variant exists for these tasks). Dev/held-out split mixed across both repos. |
-| Worker | One cheap model, temperature ~0.5–0.7 so repeats differ. The pilot checks that the base failure rate at checkpoints is roughly 30–70%. Provider and API key: **OPEN** |
+| Benchmark | RefactorBench `requests_refactor` (10 tasks) + `flask_refactor` (6 tasks), pinned in `benchmark/tasks.toml`. Use the **base** problem variant (changed from lazy on Nov 2: 7 of the 16 lazy prompts omit identifiers that the checkers require, e.g. `complex_len`). If #8 hits a ceiling, the first difficulty knob is lazy prompts plus the required names. Dev/held-out split mixed across both repos (`benchmark/split.json`). |
+| Worker | **Provisional:** Claude Haiku (`claude-haiku-5-5`) via the Anthropic API. It's the only provider reachable from the cloud workspace, it's cheap (the Nov 2 probe cost ~$0.13 for 5 tasks), and it caches prompts. Temperature ~0.5–0.7 so repeats differ. The pilot checks that the base failure rate at checkpoints is roughly 30–70%. **OPEN:** final confirmation with Andres. The API key comes from Andres: a dedicated key with a Console spend limit, passed as an environment variable and never committed. |
 | Harness | mini-SWE-agent. A checkpoint is a git commit of the files plus the message-history prefix. |
 | Horizon and checkpoints | 30-step cap per task. Fixed decision points at steps 10 and 20, scheduled in advance, never selected using hidden test results. Each recovery action gets 10 steps. Event-triggered checkpoints are an optional later comparison. |
 | Continue | Same files, same history. |
@@ -56,8 +57,8 @@ Decided Nov 2 (Jo and Mohammed). Items marked **OPEN** are still to be decided; 
 | Cost | Log input, cached-input, and output tokens separately per call. Report both **raw tokens** and **price-weighted cost**. Sweep the success-vs-cost trade-off weight to trace a frontier instead of fixing one value. |
 | Metrics | Held-out success rate vs. cost per policy, plus **false acceptance** (visible tests pass, held-out fail) reported separately. |
 | Baselines | Always continue; stop on visible-test pass; restart after k failures; each single fixed action. |
-| Compute | ≈16 tasks × 2 checkpoints × 4 rollout actions × 3 repeats ≈ 384 branches, plus base trajectories. Tokens per branch are measured in the pilot first. Hard cap and who pays: **OPEN**. Fallback order if over budget: repeats 3→2, then one checkpoint, then fewer tasks. |
-| Where it runs | Whose machine, and isolation per branch (git worktree + venv likely sufficient): **OPEN** |
+| Compute | ≈16 tasks × 2 checkpoints × 4 rollout actions × 3 repeats ≈ 384 branches, plus base trajectories. Tokens per branch are measured in the pilot first. The Nov 2 probe suggests tens of dollars on Haiku. The dry run (#6) prices it before any spend. Hard cap: **OPEN** (set with Andres alongside the key's Console spend limit; the harness ledger cap stays below it). Fallback order if over budget: repeats 3→2, then one checkpoint, then fewer tasks. |
+| Where it runs | The cloud workspace, if the worker is Claude: only Anthropic's API is reachable from there. Any other provider means running on a laptop. Isolation: a git worktree per branch, with an optional Docker container (#6). |
 | Owners | Benchmark (#4, #5) / harness (#6) / decision model (#3, #7): **OPEN** (leave one track for Andres) |
 | Go/no-go fallback (Nov 11) | If there are no natural failures or the actions don't differ: lazier prompts or a weaker worker, changing one at a time. If still flat, narrow to continue-vs-stop (when to stop), which needs far less compute. |
 | Comparability | We stay on RefactorBench rather than SWE-bench Verified or MettleBench. Note the limited direct comparability with prior numbers as a limitation. |
