@@ -155,7 +155,7 @@ def main() -> None:
         "seconds": round(time.monotonic() - t0, 1),
     }
     code = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True).stdout.strip()
-    dirty = bool(subprocess.run(["git", "status", "--porcelain", "benchmark", "harness"], cwd=REPO_ROOT,
+    dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "benchmark", "harness"], cwd=REPO_ROOT,
                                 capture_output=True, text=True).stdout.strip())
     report = {"generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "code_commit": code, "code_dirty": dirty,
               "machine": {"platform": platform.platform(), "python": platform.python_version()},
