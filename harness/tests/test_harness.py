@@ -24,7 +24,7 @@ from minisweagent.exceptions import FormatError  # noqa: E402
 from harness import actions, config as hconfig, grade  # noqa: E402
 from harness import run as hrun  # noqa: E402
 from harness.agent import BranchAgent  # noqa: E402
-from harness.ledger import BudgetExceeded, Ledger, SpendLog, Usage, usage_from_response  # noqa: E402
+from harness.ledger import BudgetExceeded, Ledger, SpendLog, Usage, price, usage_from_response  # noqa: E402
 from harness.models import ScriptedModel, WorkerModel  # noqa: E402
 from harness.sandbox import WORKSPACE, SandboxEnvironment  # noqa: E402
 from harness.store import CheckpointStore  # noqa: E402
@@ -391,3 +391,42 @@ def test_early_submit_is_its_own_decision_point(tmp_path, cfg):
     assert len(nudges) == 1
     # base 2 steps + continue, reset, restart branches of up to 2 steps each
     assert summary["ledger"]["calls"] == 2 + 3 * 2
+
+
+def test_tiered_prices_charge_the_whole_request_at_its_tier(cfg, tmp_path):
+    entry = cfg["prices"]["anthropic/claude-haiku-5-5"]
+    small = Usage(input=0, cache_write=10_000, cache_read=90_000, output=1_000)      # prompt 100k: low tier
+    big = Usage(input=0, cache_write=10_000, cache_read=90_001, output=1_000)        # prompt 100,001: high tier
+    assert price(small, entry) == pytest.approx((10_000 * 0.125 + 90_000 * 0.01 + 1_000 * 0.50) / 1e6)
+    assert price(big, entry) == pytest.approx((10_000 * 0.625 + 90_001 * 0.05 + 1_000 * 2.50) / 1e6)
+    led = Ledger(tmp_path / "l", model="anthropic/claude-haiku-5-5", prices=cfg["prices"], max_calls=10,
+                 max_cost_usd=1.0, max_output_tokens=4096, spend=roomy_spend(tmp_path))
+    msgs = [{"role": "user", "content": "x" * 250_000}]
+    # worst case uses the top tier: (chars/2.5 + 2000) * $0.625/M + 4096 * $2.50/M
+    chars = led.prompt_chars(msgs)                   # includes JSON quoting
+    assert led.worst_case_cost(msgs) == pytest.approx(((chars / 2.5 + 2000) * 0.625 + 4096 * 2.50) / 1e6)
+    assert not led.is_free
+
+
+def test_real_runs_stay_blocked_by_default_caps(cfg, tmp_path):
+    led_cfg = hconfig.load()
+    assert led_cfg["budget"]["max_calls"] == 0 and led_cfg["budget"]["max_total_cost_usd"] == 0.0
+    spend = roomy_spend(tmp_path)
+    led = Ledger(tmp_path / "l", model="anthropic/claude-haiku-5-5", prices=led_cfg["prices"],
+                 max_calls=led_cfg["budget"]["max_calls"], max_cost_usd=led_cfg["budget"]["max_cost_usd"],
+                 max_output_tokens=4096, spend=spend)
+    with pytest.raises(BudgetExceeded):
+        led.check([{"role": "user", "content": "hi"}])
+
+
+def test_base_only_grades_checkpoints_without_branches(tmp_path, cfg):
+    cfg["schedule"].update(checkpoints=[2, 4], branch_steps=2, repeats=3)
+    task = next(t for t in DATA["task_objs"] if t.id == "stream-template-str")
+    out = tmp_path / "run"
+    summary = hrun.TaskRun(task, cfg, out, run_id="base", visible_args=[["tests/test_templating.py"]],
+                           script_for=lambda b: ["echo x >> m.txt"] * 4, base_only=True).run()
+    assert summary["ledger"]["calls"] == 4 == hrun.plan(cfg, base_only=True)["per_task_max_calls"]
+    rows = [json.loads(l) for l in (out / "outcomes.jsonl").read_text().splitlines()]
+    assert [(r["decision_point"], r["action"]) for r in rows] == [("cp2", "stop"), ("cp4", "stop")]
+    assert all("all_passed_fixed" in r["heldout"] for r in rows)
+    assert sorted(p.name for p in (out / "trajectories").iterdir()) == ["base.json"]

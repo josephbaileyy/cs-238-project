@@ -66,7 +66,33 @@ def usage_from_response(response: dict) -> Usage:
                  output=u.get("completion_tokens") or 0)
 
 
-def price(usage: Usage, rates: dict) -> float:
+RATE_KEYS = ("input", "cache_write", "cache_read", "output")
+
+
+def tiers(entry: dict) -> list[dict]:
+    """A price entry is either flat rates or {"tiers": [{up_to_prompt_tokens, rates...}, ...]}.
+
+    Some models price a whole request by its prompt size (Haiku 5.5 charges prompts over
+    100k tokens at higher rates, cache reads and writes included). Tiers are in ascending
+    order; the last one has no limit.
+    """
+    if "tiers" not in entry:
+        return [dict(entry, up_to_prompt_tokens=None)]
+    ts = entry["tiers"]
+    assert ts and all(t.get("up_to_prompt_tokens") for t in ts[:-1]) and not ts[-1].get("up_to_prompt_tokens"), \
+        "tiers need ascending limits and an unlimited last tier"
+    return ts
+
+
+def rates_for(entry: dict, prompt_tokens: int) -> dict:
+    for t in tiers(entry):
+        if t.get("up_to_prompt_tokens") is None or prompt_tokens <= t["up_to_prompt_tokens"]:
+            return t
+    raise AssertionError("unreachable")
+
+
+def price(usage: Usage, entry: dict) -> float:
+    rates = rates_for(entry, usage.input + usage.cache_write + usage.cache_read)
     per_m = (usage.input * rates["input"] + usage.cache_write * rates["cache_write"]
              + usage.cache_read * rates["cache_read"] + usage.output * rates["output"])
     return per_m / 1e6
@@ -140,7 +166,7 @@ class Ledger:
 
     @property
     def is_free(self) -> bool:
-        return all(self.rates[k] == 0 for k in ("input", "cache_write", "cache_read", "output"))
+        return all(t[k] == 0 for t in tiers(self.rates) for k in RATE_KEYS)
 
     @property
     def calls(self) -> int:
@@ -172,8 +198,9 @@ class Ledger:
 
     def worst_case_cost(self, messages: list[dict]) -> float:
         prompt_tokens = self.prompt_chars(messages) * self.tokens_per_char() + PROMPT_OVERHEAD_TOKENS
-        worst_rate = max(self.rates["input"], self.rates["cache_write"])
-        return (prompt_tokens * worst_rate + self.max_output_tokens * self.rates["output"]) / 1e6
+        top = tiers(self.rates)[-1]   # worst case: the most expensive tier
+        worst_rate = max(top["input"], top["cache_write"])
+        return (prompt_tokens * worst_rate + self.max_output_tokens * top["output"]) / 1e6
 
     def check(self, messages: list[dict]) -> None:
         """Raise BudgetExceeded if the next call could push us past a cap."""
