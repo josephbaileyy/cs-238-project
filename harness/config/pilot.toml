@@ -1,0 +1,69 @@
+# Harness settings for the real-task pilot (#8). Nothing in this file is secret.
+
+[worker]
+# PROVISIONAL (README "Worker"): Claude Haiku via the Anthropic API, pending
+# confirmation with Andres. Any litellm model string works here; "fake/scripted"
+# selects the scripted test model and never touches the network.
+model = "anthropic/claude-haiku-5-5"
+# The key is read from this environment variable at run time. It is never written
+# to the config, trajectories, ledger or repo, and never reaches the sandbox.
+api_key_env = "ANTHROPIC_API_KEY"
+temperature = 0.6            # README: ~0.5-0.7 so repeats differ
+max_output_tokens = 4096
+prompt_caching = true        # one cache marker on the last message (mini-SWE-agent "default_end")
+
+[schedule]
+step_cap = 30                # README: 30-step cap per task; one step = one model call
+checkpoints = [10, 20]       # fixed decision points, scheduled in advance
+branch_steps = 10            # steps each recovery action gets
+repeats = 3
+command_timeout_s = 120
+
+[budget]
+# Hard caps for ONE invocation of the runner, across all branches. The ledger
+# refuses any call whose worst-case cost could cross them. Keep max_cost_usd below
+# the API key's Console spend limit. Zero means "no real calls allowed": set these
+# only as part of an approved dry-run plan.
+max_calls = 0
+max_cost_usd = 0.0
+
+[prices]
+# USD per million tokens, per model, with the source and date. A real model with no
+# entry here is refused, so cost can never go unpriced. Fill in from the provider's
+# pricing page as part of the dry-run plan.
+"fake/scripted" = { input = 0.0, cache_write = 0.0, cache_read = 0.0, output = 0.0, source = "test model" }
+
+[prompts]
+# Appended to mini-SWE-agent 2.4.6's own mini.yaml instance template, which we use
+# verbatim so the agent prompt is the published one plus only these notes.
+environment_note = """
+## Environment
+
+- The repository is at /workspace. Its source is in /workspace/src and is already on PYTHONPATH.
+- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).
+- There is no network access, and nothing can be installed.
+- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.
+"""
+
+# Fresh history for "reset context": the task again plus the current state.
+# README: no text summary of the prior attempt by default.
+reset_note = """
+## Current state
+
+You have already worked on this task in an earlier session whose history is not available. The working tree at /workspace contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.
+
+<current_diff>
+{{ diff }}
+</current_diff>
+
+<latest_test_output>
+{{ test_output }}
+</latest_test_output>
+"""
+
+# Used only when an action continues a history whose last step was a submission.
+# Deliberately neutral: it must not reveal whether the submission was correct.
+continue_after_submit = "You still have steps available. If anything in the task remains, keep working; otherwise submit again."
+
+[grading]
+visible_output_chars = 6000  # tail of the visible test output kept for reset context
