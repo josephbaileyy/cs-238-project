@@ -1,0 +1,282 @@
+diff --git a/src/flask/debughelpers.py b/src/flask/debughelpers.py
+index 2c8c4c4..6919729 100644
+--- a/src/flask/debughelpers.py
++++ b/src/flask/debughelpers.py
+@@ -2,15 +2,10 @@ from __future__ import annotations
+ 
+ import typing as t
+ 
+-from jinja2.loaders import BaseLoader
+ from werkzeug.routing import RequestRedirect
+ 
+-from .blueprints import Blueprint
+-from .globals import request_ctx
+-from .sansio.app import App
+ 
+ if t.TYPE_CHECKING:
+-    from .sansio.scaffold import Scaffold
+     from .wrappers import Request
+ 
+ 
+@@ -76,103 +71,3 @@ class FormDataRoutingRedirect(AssertionError):
+             "This exception is only raised in debug mode."
+         )
+         super().__init__("".join(buf))
+-
+-
+-def attach_enctype_error_multidict(request: Request) -> None:
+-    """Patch ``request.files.__getitem__`` to raise a descriptive error
+-    about ``enctype=multipart/form-data``.
+-
+-    :param request: The request to patch.
+-    :meta private:
+-    """
+-    oldcls = request.files.__class__
+-
+-    class newcls(oldcls):  # type: ignore[valid-type, misc]
+-        def __getitem__(self, key: str) -> t.Any:
+-            try:
+-                return super().__getitem__(key)
+-            except KeyError as e:
+-                if key not in request.form:
+-                    raise
+-
+-                raise DebugFilesKeyError(request, key).with_traceback(
+-                    e.__traceback__
+-                ) from None
+-
+-    newcls.__name__ = oldcls.__name__
+-    newcls.__module__ = oldcls.__module__
+-    request.files.__class__ = newcls
+-
+-
+-def _dump_loader_info(loader: BaseLoader) -> t.Iterator[str]:
+-    yield f"class: {type(loader).__module__}.{type(loader).__name__}"
+-    for key, value in sorted(loader.__dict__.items()):
+-        if key.startswith("_"):
+-            continue
+-        if isinstance(value, (tuple, list)):
+-            if not all(isinstance(x, str) for x in value):
+-                continue
+-            yield f"{key}:"
+-            for item in value:
+-                yield f"  - {item}"
+-            continue
+-        elif not isinstance(value, (str, int, float, bool)):
+-            continue
+-        yield f"{key}: {value!r}"
+-
+-
+-def explain_template_loading_attempts(
+-    app: App,
+-    template: str,
+-    attempts: list[
+-        tuple[
+-            BaseLoader,
+-            Scaffold,
+-            tuple[str, str | None, t.Callable[[], bool] | None] | None,
+-        ]
+-    ],
+-) -> None:
+-    """This should help developers understand what failed"""
+-    info = [f"Locating template {template!r}:"]
+-    total_found = 0
+-    blueprint = None
+-    if request_ctx and request_ctx.request.blueprint is not None:
+-        blueprint = request_ctx.request.blueprint
+-
+-    for idx, (loader, srcobj, triple) in enumerate(attempts):
+-        if isinstance(srcobj, App):
+-            src_info = f"application {srcobj.import_name!r}"
+-        elif isinstance(srcobj, Blueprint):
+-            src_info = f"blueprint {srcobj.name!r} ({srcobj.import_name})"
+-        else:
+-            src_info = repr(srcobj)
+-
+-        info.append(f"{idx + 1:5}: trying loader of {src_info}")
+-
+-        for line in _dump_loader_info(loader):
+-            info.append(f"       {line}")
+-
+-        if triple is None:
+-            detail = "no match"
+-        else:
+-            detail = f"found ({triple[1] or '<string>'!r})"
+-            total_found += 1
+-        info.append(f"       -> {detail}")
+-
+-    seems_fishy = False
+-    if total_found == 0:
+-        info.append("Error: the template could not be found.")
+-        seems_fishy = True
+-    elif total_found > 1:
+-        info.append("Warning: multiple loaders returned a match for the template.")
+-        seems_fishy = True
+-
+-    if blueprint is not None and seems_fishy:
+-        info.append(
+-            "  The template was looked up from an endpoint that belongs"
+-            f" to the blueprint {blueprint!r}."
+-        )
+-        info.append("  Maybe you did not place a template in the right folder?")
+-        info.append("  See https://flask.palletsprojects.com/blueprints/#templates")
+-
+-    app.logger.info("\n".join(info))
+diff --git a/src/flask/helpers.py b/src/flask/helpers.py
+index 00abe04..1ee423c 100644
+--- a/src/flask/helpers.py
++++ b/src/flask/helpers.py
+@@ -11,17 +11,22 @@ from functools import update_wrapper
+ import werkzeug.utils
+ from werkzeug.exceptions import abort as _wz_abort
+ from werkzeug.utils import redirect as _wz_redirect
++from jinja2.loaders import BaseLoader
+ from werkzeug.wrappers import Response as BaseResponse
+ 
++from .blueprints import Blueprint
++from .debughelpers import DebugFilesKeyError
+ from .globals import _cv_request
+ from .globals import current_app
+ from .globals import request
+ from .globals import request_ctx
+ from .globals import session
++from .sansio.app import App
+ from .signals import message_flashed
+ 
+ if t.TYPE_CHECKING:  # pragma: no cover
+-    from .wrappers import Response
++    from .sansio.scaffold import Scaffold
++    from .wrappers import Response, Request
+ 
+ 
+ def get_debug_flag() -> bool:
+@@ -619,3 +624,103 @@ def _split_blueprint_path(name: str) -> list[str]:
+         out.extend(_split_blueprint_path(name.rpartition(".")[0]))
+ 
+     return out
++
++
++def attach_enctype_error_multidict(request: Request) -> None:
++    """Patch ``request.files.__getitem__`` to raise a descriptive error
++    about ``enctype=multipart/form-data``.
++
++    :param request: The request to patch.
++    :meta private:
++    """
++    oldcls = request.files.__class__
++
++    class newcls(oldcls):  # type: ignore[valid-type, misc]
++        def __getitem__(self, key: str) -> t.Any:
++            try:
++                return super().__getitem__(key)
++            except KeyError as e:
++                if key not in request.form:
++                    raise
++
++                raise DebugFilesKeyError(request, key).with_traceback(
++                    e.__traceback__
++                ) from None
++
++    newcls.__name__ = oldcls.__name__
++    newcls.__module__ = oldcls.__module__
++    request.files.__class__ = newcls
++
++
++def _dump_loader_info(loader: BaseLoader) -> t.Iterator[str]:
++    yield f"class: {type(loader).__module__}.{type(loader).__name__}"
++    for key, value in sorted(loader.__dict__.items()):
++        if key.startswith("_"):
++            continue
++        if isinstance(value, (tuple, list)):
++            if not all(isinstance(x, str) for x in value):
++                continue
++            yield f"{key}:"
++            for item in value:
++                yield f"  - {item}"
++            continue
++        elif not isinstance(value, (str, int, float, bool)):
++            continue
++        yield f"{key}: {value!r}"
++
++
++def explain_template_loading_attempts(
++    app: App,
++    template: str,
++    attempts: list[
++        tuple[
++            BaseLoader,
++            Scaffold,
++            tuple[str, str | None, t.Callable[[], bool] | None] | None,
++        ]
++    ],
++) -> None:
++    """This should help developers understand what failed"""
++    info = [f"Locating template {template!r}:"]
++    total_found = 0
++    blueprint = None
++    if request_ctx and request_ctx.request.blueprint is not None:
++        blueprint = request_ctx.request.blueprint
++
++    for idx, (loader, srcobj, triple) in enumerate(attempts):
++        if isinstance(srcobj, App):
++            src_info = f"application {srcobj.import_name!r}"
++        elif isinstance(srcobj, Blueprint):
++            src_info = f"blueprint {srcobj.name!r} ({srcobj.import_name})"
++        else:
++            src_info = repr(srcobj)
++
++        info.append(f"{idx + 1:5}: trying loader of {src_info}")
++
++        for line in _dump_loader_info(loader):
++            info.append(f"       {line}")
++
++        if triple is None:
++            detail = "no match"
++        else:
++            detail = f"found ({triple[1] or '<string>'!r})"
++            total_found += 1
++        info.append(f"       -> {detail}")
++
++    seems_fishy = False
++    if total_found == 0:
++        info.append("Error: the template could not be found.")
++        seems_fishy = True
++    elif total_found > 1:
++        info.append("Warning: multiple loaders returned a match for the template.")
++        seems_fishy = True
++
++    if blueprint is not None and seems_fishy:
++        info.append(
++            "  The template was looked up from an endpoint that belongs"
++            f" to the blueprint {blueprint!r}."
++        )
++        info.append("  Maybe you did not place a template in the right folder?")
++        info.append("  See https://flask.palletsprojects.com/blueprints/#templates")
++
++    app.logger.info("\n".join(info))
+diff --git a/src/flask/templating.py b/src/flask/templating.py
+index 618a3b3..0e1911a 100644
+--- a/src/flask/templating.py
++++ b/src/flask/templating.py
+@@ -80,7 +80,7 @@ class DispatchingJinjaLoader(BaseLoader):
+                 rv = None
+             attempts.append((loader, srcobj, rv))
+ 
+-        from .debughelpers import explain_template_loading_attempts
++        from .helpers import explain_template_loading_attempts
+ 
+         explain_template_loading_attempts(self.app, template, attempts)
+ 
+diff --git a/src/flask/wrappers.py b/src/flask/wrappers.py
+index db3118e..710c20c 100644
+--- a/src/flask/wrappers.py
++++ b/src/flask/wrappers.py
+@@ -122,7 +122,7 @@ class Request(RequestBase):
+             and self.mimetype != "multipart/form-data"
+             and not self.files
+         ):
+-            from .debughelpers import attach_enctype_error_multidict
++            from .helpers import attach_enctype_error_multidict
+ 
+             attach_enctype_error_multidict(self)
+ 
