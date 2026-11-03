@@ -14,6 +14,7 @@ AA228/CS238 (Decision Making under Uncertainty), Fall 2026. Team: Andres Garcia,
 | `pilot/` | Exploratory pilot: harness, six synthetic fixtures, recorded runs and results |
 | `benchmark/` | Pinned RefactorBench subset, dev/held-out split, venvs and baseline test results (#4, #5) |
 | `harness/` | Recovery-branch harness on mini-SWE-agent: sandbox, checkpoints, actions, token ledger, grading (#6) |
+| `policies/` | Baseline recovery policies and the offline evaluator over outcome tables (#7) |
 | `research/` | Literature follow-up and research checks |
 
 ## Status
