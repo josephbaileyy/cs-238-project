@@ -29,7 +29,7 @@ from pathlib import Path
 
 from . import actions, config as hconfig, grade, store as hstore
 from .agent import BranchAgent
-from .ledger import BudgetExceeded, Ledger
+from .ledger import BudgetExceeded, Ledger, SpendLog
 from .models import FAKE_MODEL, make_model
 from .sandbox import SandboxEnvironment
 
@@ -50,11 +50,19 @@ def code_revision() -> dict:
 
 
 def plan(cfg: dict, n_tasks: int = 1) -> dict:
-    """Upper bound on model calls for n tasks (every branch uses all its steps)."""
+    """Upper bound on model calls for n tasks, assuming every branch uses all its steps.
+
+    At the first decision point rollback reuses restart, so it has three distinct
+    rollout actions. At every decision point but the last, continue's repeat 0 is the
+    base trajectory's own next segment, so it costs nothing extra.
+    """
     s = cfg["schedule"]
+    n_cp, reps = len(s["checkpoints"]), s["repeats"]
     base = max(s["checkpoints"])                       # base trajectory runs to the last decision point
-    n_branches = len(s["checkpoints"]) * len(actions.ROLLOUT_ACTIONS) * s["repeats"]
-    n_branches -= s["repeats"]                         # rollback at the first decision point reuses restart
+    n_branches = n_cp * len(actions.ROLLOUT_ACTIONS) * reps
+    n_branches -= reps                                 # rollback at the first decision point = restart
+    if s["checkpoints"][1:] and s["checkpoints"][1] - s["checkpoints"][0] == s["branch_steps"]:
+        n_branches -= n_cp - 1                         # continue repeat 0 = base segment
     per_task = base + n_branches * s["branch_steps"]
     return {"per_task_max_calls": per_task, "branches_per_task": n_branches,
             "tasks": n_tasks, "max_calls": per_task * n_tasks}
@@ -76,10 +84,15 @@ class TaskRun:
         self.checker_path = bmanifest.refactorbench_dir() / task.checker
         out_dir.mkdir(parents=True, exist_ok=True)
         self.store = hstore.CheckpointStore(out_dir / "store.git", bmanifest.snapshot_dir(task.repo), self.base_commit)
-        w = cfg["worker"]
+        w, b = cfg["worker"], cfg["budget"]
+        rates = cfg["prices"].get(w["model"]) or {}
+        paid = any(rates.get(k) for k in ("input", "cache_write", "cache_read", "output"))
+        # Paid calls also go through the repo-wide SpendLog (held locked while we run).
+        self.spend = SpendLog(REPO_ROOT / b["cumulative_ledger"], max_total_calls=b["max_total_calls"],
+                              max_total_cost_usd=b["max_total_cost_usd"]) if paid else None
         self.ledger = Ledger(out_dir / "ledger.jsonl", model=w["model"], prices=cfg["prices"],
-                             max_calls=cfg["budget"]["max_calls"], max_cost_usd=cfg["budget"]["max_cost_usd"],
-                             max_output_tokens=w["max_output_tokens"])
+                             max_calls=b["max_calls"], max_cost_usd=b["max_cost_usd"],
+                             max_output_tokens=w["max_output_tokens"], spend=self.spend)
         self.timeout = self.sched["command_timeout_s"]
         self.out_chars = cfg["grading"]["visible_output_chars"]
 
@@ -121,7 +134,7 @@ class TaskRun:
         ws = self.store.new_workspace(self.out / "ws" / "base")
         agent = self._agent("base", ws)
         messages = agent.initial_messages(self.prompt)
-        start = actions.Checkpoint("start", 0, self.base_commit, messages)
+        start = actions.Checkpoint("start", 0, self.base_commit, messages, kind="start")
         start.visible = self._visible(self.base_commit)
         cps, step, parent = [start], 0, self.base_commit
         for target in self.sched["checkpoints"]:
@@ -129,8 +142,12 @@ class TaskRun:
             step += res["steps_taken"]
             messages = agent.messages
             commit = self.store.snapshot(ws, parent, f"base step {step}", ref=f"refs/cs238/base/step-{step}")
-            cp = actions.Checkpoint(f"cp{target}", step, commit, messages,
-                                    submitted=res["exit_status"] == "Submitted")
+            early = step < target   # the agent ended before the scheduled step
+            kind = "fixed" if not early else "early_submit" if res["exit_status"] == "Submitted" else "early_exit"
+            label = f"cp{target}" if not early else f"{kind.replace('_', '-')}@{step}"
+            cp = actions.Checkpoint(label, step, commit, messages,
+                                    submitted=res["exit_status"] == "Submitted", kind=kind,
+                                    base_exit_status=res["exit_status"])
             cp.visible = self._visible(commit)
             cp.visible["inner_git"] = self.store.inner_git_state(ws)
             cp.save(self.out / "checkpoints" / f"{cp.label}.json")
@@ -145,7 +162,8 @@ class TaskRun:
     def branches(self, cps: list[actions.Checkpoint]) -> None:
         template_agent = self._agent("templates", self.out)  # renders prompts; never queried
         for i, cp in enumerate(cps[1:], start=1):
-            self._outcome({"decision_point": cp.label, "action": "stop", "repeat": 0,
+            tag = {"decision_point": cp.label, "decision_kind": cp.kind, "decision_step": cp.step}
+            self._outcome({**tag, "action": "stop", "repeat": 0,
                            "start_commit": cp.commit, "end_commit": cp.commit, "steps_taken": 0,
                            "exit_status": "Stopped", "submitted_at_checkpoint": cp.submitted,
                            "visible": _summary(cp.visible), "heldout": self._heldout(cp.commit)})
@@ -154,19 +172,43 @@ class TaskRun:
                                       templates=self.templates, store=self.store, output_chars=self.out_chars)
                 for r in range(self.sched["repeats"]):
                     if start.equivalent_to:
-                        self._outcome({"decision_point": cp.label, "action": action, "repeat": r,
-                                       "reused_from": start.equivalent_to})
-                        continue
-                    self._run_branch(cp, start, r)
+                        self._outcome({**tag, "action": action, "repeat": r,
+                                       "reused_from": f"{start.equivalent_to} repeat {r}"})
+                    elif action == "continue" and r == 0 and self._base_segment_is_continue(cps, i):
+                        self._reuse_base_segment(cps, i, tag)
+                    else:
+                        self._run_branch(cp, start, r, tag)
 
-    def _run_branch(self, cp: actions.Checkpoint, start: actions.BranchStart, r: int) -> None:
+    def _base_segment_is_continue(self, cps: list[actions.Checkpoint], i: int) -> bool:
+        """Is the base trajectory from cps[i] to cps[i+1] an exact continue sample?
+
+        True when there is a next checkpoint and the base got there either in exactly
+        branch_steps steps or by ending early (a submission inside the window). It
+        starts from the same files and history as continue would, with the same model.
+        """
+        if i + 1 >= len(cps) or cps[i].submitted:
+            return False
+        gap = cps[i + 1].step - cps[i].step
+        return gap == self.sched["branch_steps"] or (gap < self.sched["branch_steps"] and cps[i + 1].kind != "fixed")
+
+    def _reuse_base_segment(self, cps: list[actions.Checkpoint], i: int, tag: dict) -> None:
+        cp, nxt = cps[i], cps[i + 1]
+        self._outcome({**tag, "action": "continue", "repeat": 0,
+                       "reused_from": f"base steps {cp.step + 1}-{nxt.step}",
+                       "source": cp.label, "start_commit": cp.commit, "end_commit": nxt.commit,
+                       "steps_taken": nxt.step - cp.step,
+                       "exit_status": nxt.base_exit_status,
+                       "inner_git": nxt.visible.get("inner_git"),
+                       "visible": _summary(nxt.visible), "heldout": self._heldout(nxt.commit)})
+
+    def _run_branch(self, cp: actions.Checkpoint, start: actions.BranchStart, r: int, tag: dict) -> None:
         name = f"{cp.label}-{start.action}-r{r}"
         ws = self.store.restore(start.commit, self.out / "ws" / name)
         agent = self._agent(name, ws)
         res = agent.run_steps(start.messages, self.sched["branch_steps"], first_step=start.first_step)
         end = self.store.snapshot(ws, start.commit, name, ref=f"refs/cs238/branch/{name}")
         agent.save(self.out / "trajectories" / f"{name}.json")
-        self._outcome({"decision_point": cp.label, "action": start.action, "repeat": r,
+        self._outcome({**tag, "action": start.action, "repeat": r,
                        "source": start.source, "start_commit": start.commit, "end_commit": end,
                        "steps_taken": res["steps_taken"], "exit_status": res["exit_status"],
                        "inner_git": self.store.inner_git_state(ws),
@@ -181,7 +223,13 @@ class TaskRun:
             status = "complete"
         except BudgetExceeded as e:
             status = f"stopped: {e}"     # partial data is kept; the ledger shows exactly what ran
+        finally:
+            if self.spend:
+                self.spend.close()
         summary = {"status": status, "ledger": self.ledger.totals()}
+        if self.spend:
+            summary["cumulative_spend"] = {"calls": self.spend.calls, "cost_usd": round(self.spend.cost, 6),
+                                           "file": str(self.spend.path), "reminder": "commit this file"}
         (self.out / "summary.json").write_text(json.dumps(summary, indent=2))
         return summary
 

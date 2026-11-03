@@ -15,10 +15,11 @@ Each action turns a decision point into a starting state for a 10-step branch:
 | restart       | original                      | fresh: task only                          |
 | stop          | current (graded, no rollout)  | -                                         |
 
-Two edge cases, implemented as below and flagged for the team:
+Edge cases (decided by the team, Nov 2):
 - Rollback at the first decision point goes back to checkpoint 0, which is exactly
-  restart's starting state. `equivalent_to = "restart"` lets the runner reuse
-  restart's samples instead of paying twice.
+  restart's starting state. `equivalent_to = "restart"` makes the runner reuse
+  restart's samples instead of paying twice, so that decision point has three
+  distinct rollout actions, not four.
 - If the history ends in a submission, a branch that keeps it (continue, or rollback
   to a submitted checkpoint) drops the exit marker and adds the fixed, neutral
   `continue_after_submit` user message. It does not say whether the submission was right.
@@ -37,12 +38,17 @@ ALL_ACTIONS = ROLLOUT_ACTIONS + ("stop",)
 
 @dataclass
 class Checkpoint:
-    label: str                 # "start", "cp10", "cp20"
+    label: str                 # "start", "cp10", "cp20", or e.g. "early-submit@7"
     step: int                  # steps taken in the base trajectory so far
     commit: str
     messages: list[dict]
     submitted: bool = False
     visible: dict = field(default_factory=dict)   # visible test result at this point
+    # "start" (step 0), "fixed" (a scheduled step), "early_submit" (the agent submitted
+    # before the next scheduled step), or "early_exit" (it stopped for another reason,
+    # e.g. repeated format errors). Analyze early decision points separately (team, Nov 2).
+    kind: str = "fixed"
+    base_exit_status: str = ""   # how the base segment ending here stopped (StepsExhausted, Submitted, ...)
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
