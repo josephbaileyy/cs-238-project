@@ -24,7 +24,7 @@ from minisweagent.exceptions import FormatError  # noqa: E402
 from harness import actions, config as hconfig, grade  # noqa: E402
 from harness import run as hrun  # noqa: E402
 from harness.agent import BranchAgent  # noqa: E402
-from harness.ledger import BudgetExceeded, Ledger, Usage, usage_from_response  # noqa: E402
+from harness.ledger import BudgetExceeded, Ledger, SpendLog, Usage, usage_from_response  # noqa: E402
 from harness.models import ScriptedModel, WorkerModel  # noqa: E402
 from harness.sandbox import WORKSPACE, SandboxEnvironment  # noqa: E402
 from harness.store import CheckpointStore  # noqa: E402
@@ -183,11 +183,18 @@ def test_usage_split():
         usage_from_response({"usage": {"prompt_tokens": 10, "cache_read_input_tokens": 20}})
 
 
+def roomy_spend(tmp_path):
+    return SpendLog(tmp_path / "spend.jsonl", max_total_calls=1000, max_total_cost_usd=1000)
+
+
 def test_ledger_refuses_unpriced_and_over_cap(tmp_path):
-    with pytest.raises(BudgetExceeded):
+    with pytest.raises(BudgetExceeded, match="no price"):
         Ledger(tmp_path / "l", model="anthropic/x", prices={}, max_calls=10, max_cost_usd=1, max_output_tokens=10)
+    with pytest.raises(BudgetExceeded, match="SpendLog"):
+        Ledger(tmp_path / "l", model="m", prices={"m": REALISH}, max_calls=10, max_cost_usd=1, max_output_tokens=10)
+    spend = roomy_spend(tmp_path)
     led = Ledger(tmp_path / "l", model="m", prices={"m": REALISH}, max_calls=2, max_cost_usd=0.05,
-                 max_output_tokens=1000)
+                 max_output_tokens=1000, spend=spend)
     msgs = [{"role": "user", "content": "x" * 1000}]
     led.check(msgs)                                  # worst case ~ $0.008: allowed
     led.record(usage=Usage(10_000, 0, 0, 100), run_id="r", task_id="t", branch="b", step=1, latency_s=0)
@@ -197,13 +204,57 @@ def test_ledger_refuses_unpriced_and_over_cap(tmp_path):
     with pytest.raises(BudgetExceeded, match="call cap"):
         led.check(msgs)
     reloaded = Ledger(tmp_path / "l", model="m", prices={"m": REALISH}, max_calls=2, max_cost_usd=0.05,
-                      max_output_tokens=1000)
+                      max_output_tokens=1000, spend=spend)
     assert reloaded.calls == 2 and reloaded.cost == pytest.approx(led.cost)
+    assert spend.calls == 2 and spend.cost == pytest.approx(led.cost)
+
+
+def test_cumulative_cap_spans_invocations(tmp_path):
+    """Each run has a fresh per-run ledger, but the shared SpendLog keeps the total."""
+    def invocation(n, run):
+        # Each call: worst case ~$0.0030 (2000-token floor at $1.25/M + 100 output at $5/M);
+        # actual $0.0025 (2000 input + 100 output). Per-run cap $0.01, cumulative $0.012.
+        spend = SpendLog(tmp_path / "spend.jsonl", max_total_calls=1000, max_total_cost_usd=0.012)
+        led = Ledger(tmp_path / f"{run}.jsonl", model="m", prices={"m": REALISH}, max_calls=1000,
+                     max_cost_usd=0.01, max_output_tokens=100, spend=spend)
+        try:
+            for i in range(n):
+                led.check([{"role": "user", "content": "x"}])
+                led.record(usage=Usage(2_000, 0, 0, 100), run_id=run, task_id="t", branch="b", step=i, latency_s=0)
+        finally:
+            spend.close()
+        return led
+    first = invocation(3, "run1")                    # $0.0075, under both caps
+    assert first.cost == pytest.approx(0.0075)
+    with pytest.raises(BudgetExceeded, match="cumulative cost cap"):
+        invocation(3, "run2")                        # per-run fine; cumulative stops it on its 2nd call
+    assert len((tmp_path / "spend.jsonl").read_text().splitlines()) == 4
+
+
+def test_estimate_learns_dense_content(tmp_path):
+    led = Ledger(tmp_path / "l", model="m", prices={"m": REALISH}, max_calls=100, max_cost_usd=100,
+                 max_output_tokens=100, spend=roomy_spend(tmp_path))
+    msgs = [{"role": "user", "content": "\u00e9" * 10_000}]
+    before = led.worst_case_cost(msgs)
+    led.check(msgs)
+    chars = led.prompt_chars(msgs)
+    led.record(usage=Usage(chars + 2000, 0, 0, 10), run_id="r", task_id="t", branch="b", step=1, latency_s=0)
+    assert led.tokens_per_char() == pytest.approx(1.1)          # 1 token/char seen -> bound raised
+    assert led.worst_case_cost(msgs) > before
+    assert led.worst_case_cost(msgs) * 1e6 >= (chars + 2000) * 1.25   # covers what was actually billed
+
+
+def test_only_one_paid_runner_at_a_time(tmp_path):
+    a = roomy_spend(tmp_path)
+    with pytest.raises(RuntimeError, match="lock"):
+        roomy_spend(tmp_path)
+    a.close()
+    roomy_spend(tmp_path).close()                    # free again once the first closes
 
 
 def test_budget_stops_before_spending(tmp_path, store, templates):
     led = Ledger(tmp_path / "l", model="fake/scripted", prices={"fake/scripted": REALISH},
-                 max_calls=2, max_cost_usd=10, max_output_tokens=10)
+                 max_calls=2, max_cost_usd=10, max_output_tokens=10, spend=roomy_spend(tmp_path))
     agent, _ = make_agent(tmp_path, store, templates, ["echo"] * 5, ledger=led)
     with pytest.raises(BudgetExceeded):
         agent.run_steps(agent.initial_messages("task"), 5, first_step=0)
@@ -279,7 +330,10 @@ def test_end_to_end_fake_run(tmp_path, cfg, monkeypatch):
     summary = hrun.TaskRun(task, cfg, out, run_id="e2e", visible_args=["tests/test_templating.py"],
                            script_for=script_for).run()
     assert summary["status"] == "complete"
-    assert summary["ledger"]["calls"] == hrun.plan(cfg)["per_task_max_calls"] == 4 + 7 * 2
+    # 4 base steps + 6 two-step branches: at cp2, rollback reuses restart and continue
+    # repeat 0 reuses base steps 3-4; cp4 runs all four rollout actions.
+    assert summary["ledger"]["calls"] == hrun.plan(cfg)["per_task_max_calls"] == 4 + 6 * 2
+    assert "cumulative_spend" not in summary            # fake runs never touch the spend log
 
     rows = [json.loads(l) for l in (out / "outcomes.jsonl").read_text().splitlines()]
     assert len(rows) == 2 * 5
@@ -290,7 +344,10 @@ def test_end_to_end_fake_run(tmp_path, cfg, monkeypatch):
                               capture_output=True, text=True).stdout.split()
 
     by = {(r["decision_point"], r["action"]): r for r in rows}
-    assert by[("cp2", "rollback")]["reused_from"] == "restart"
+    assert all(r["decision_kind"] == "fixed" for r in rows)
+    assert by[("cp2", "rollback")]["reused_from"] == "restart repeat 0"
+    assert by[("cp2", "continue")]["reused_from"] == "base steps 3-4"
+    assert by[("cp2", "continue")]["end_commit"] == by[("cp4", "stop")]["end_commit"]
     assert marker(by[("cp4", "stop")]) == ["base1", "base2", "base3", "base4"]
     assert marker(by[("cp4", "continue")]) == ["base1", "base2", "base3", "base4", "cp4-continue-r0"]
     assert marker(by[("cp4", "reset_context")])[-1] == "cp4-reset_context-r0"
@@ -301,3 +358,32 @@ def test_end_to_end_fake_run(tmp_path, cfg, monkeypatch):
     for f in out.rglob("*"):   # the key is never written anywhere in the run's output
         if f.is_file() and "store.git" not in f.parts:
             assert SENTINEL not in f.read_text(errors="ignore"), f
+
+
+def test_early_submit_is_its_own_decision_point(tmp_path, cfg):
+    # Decision points at steps 3 and 6; the base edits once and submits at step 2.
+    cfg["schedule"].update(checkpoints=[3, 6], branch_steps=2, repeats=1)
+    task = next(t for t in DATA["task_objs"] if t.id == "render-template-str")
+
+    def script_for(branch):
+        if branch == "base":
+            return ["echo base1 >> marker.txt", "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+        return [f"echo {branch} >> marker.txt", "true"]
+
+    out = tmp_path / "run"
+    summary = hrun.TaskRun(task, cfg, out, run_id="early", visible_args=["tests/test_templating.py"],
+                           script_for=script_for).run()
+    assert summary["status"] == "complete"
+    cps = sorted(p.name for p in (out / "checkpoints").iterdir())
+    assert cps == ["early-submit@2.json"]
+    rows = [json.loads(l) for l in (out / "outcomes.jsonl").read_text().splitlines()]
+    assert {r["decision_kind"] for r in rows} == {"early_submit"}
+    by = {r["action"]: r for r in rows}
+    assert by["stop"]["submitted_at_checkpoint"] is True
+    assert "reused_from" not in by["continue"]          # no next checkpoint: continue really runs
+    assert by["rollback"]["reused_from"] == "restart repeat 0"
+    traj = json.loads((out / "trajectories" / "early-submit@2-continue-r0.json").read_text())
+    nudges = [m for m in traj["messages"] if m["role"] == "user" and m["content"] == hconfig.templates(cfg).continue_after_submit]
+    assert len(nudges) == 1
+    # base 2 steps + continue, reset, restart branches of up to 2 steps each
+    assert summary["ledger"]["calls"] == 2 + 3 * 2

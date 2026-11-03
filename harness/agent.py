@@ -42,6 +42,9 @@ class BranchAgent(DefaultAgent):
         """Continue `messages` for at most n_steps steps. Returns exit status and steps used."""
         self.messages = copy.deepcopy(messages)
         self.step_index = first_step
+        # Each segment starts like a fresh branch, so a base-trajectory segment is an
+        # exact continue sample (the runner reuses it as continue repeat 0).
+        self.n_consecutive_format_errors = 0
         status, taken = "StepsExhausted", 0
         while taken < n_steps:
             taken += 1
