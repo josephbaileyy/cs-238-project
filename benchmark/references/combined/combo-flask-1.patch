@@ -1,0 +1,560 @@
+diff --git a/docs/api.rst b/docs/api.rst
+index 1aa8048..16b442d 100644
+--- a/docs/api.rst
++++ b/docs/api.rst
+@@ -276,7 +276,7 @@ Template Rendering
+ 
+ .. autofunction:: render_template
+ 
+-.. autofunction:: render_template_string
++.. autofunction:: render_template_str
+ 
+ .. autofunction:: stream_template
+ 
+diff --git a/docs/templating.rst b/docs/templating.rst
+index 23cfee4..9e7d903 100644
+--- a/docs/templating.rst
++++ b/docs/templating.rst
+@@ -21,7 +21,7 @@ Unless customized, Jinja2 is configured by Flask as follows:
+     ``.htm``, ``.xml``, ``.xhtml``, as well as ``.svg`` when using
+     :func:`~flask.templating.render_template`.
+ -   autoescaping is enabled for all strings when using
+-    :func:`~flask.templating.render_template_string`.
++    :func:`~flask.templating.render_template_str`.
+ -   a template has the ability to opt in/out autoescaping with the
+     ``{% autoescape %}`` tag.
+ -   Flask inserts a couple of global functions and helpers into the
+diff --git a/src/flask/__init__.py b/src/flask/__init__.py
+index e86eb43..4c5df49 100644
+--- a/src/flask/__init__.py
++++ b/src/flask/__init__.py
+@@ -21,7 +21,7 @@ from .helpers import get_template_attribute as get_template_attribute
+ from .helpers import make_response as make_response
+ from .helpers import redirect as redirect
+ from .helpers import send_file as send_file
+-from .helpers import send_from_directory as send_from_directory
++from .helpers import send_from_directory_helper as send_from_directory
+ from .helpers import stream_with_context as stream_with_context
+ from .helpers import url_for as url_for
+ from .json import jsonify as jsonify
+@@ -36,7 +36,7 @@ from .signals import request_started as request_started
+ from .signals import request_tearing_down as request_tearing_down
+ from .signals import template_rendered as template_rendered
+ from .templating import render_template as render_template
+-from .templating import render_template_string as render_template_string
++from .templating import render_template_str as render_template_str
+ from .templating import stream_template as stream_template
+ from .templating import stream_template_string as stream_template_string
+ from .wrappers import Request as Request
+diff --git a/src/flask/app.py b/src/flask/app.py
+index 53eb602..d51290a 100644
+--- a/src/flask/app.py
++++ b/src/flask/app.py
+@@ -39,7 +39,7 @@ from .globals import session
+ from .helpers import get_debug_flag
+ from .helpers import get_flashed_messages
+ from .helpers import get_load_dotenv
+-from .helpers import send_from_directory
++from .helpers import send_from_directory_helper
+ from .sansio.app import App
+ from .sansio.scaffold import _sentinel
+ from .sessions import SecureCookieSessionInterface
+@@ -316,7 +316,7 @@ class Flask(App):
+         # send_file only knows to call get_send_file_max_age on the app,
+         # call it here so it works for blueprints too.
+         max_age = self.get_send_file_max_age(filename)
+-        return send_from_directory(
++        return send_from_directory_helper(
+             t.cast(str, self.static_folder), filename, max_age=max_age
+         )
+ 
+@@ -605,7 +605,7 @@ class Flask(App):
+ 
+             # if set, env var overrides existing value
+             if "FLASK_DEBUG" in os.environ:
+-                self.debug = get_debug_flag()
++                self.debug = get_debug_flag(log=True)
+ 
+         # debug passed to method overrides all other sources
+         if debug is not None:
+diff --git a/src/flask/blueprints.py b/src/flask/blueprints.py
+index 86c5d59..3cfaba5 100644
+--- a/src/flask/blueprints.py
++++ b/src/flask/blueprints.py
+@@ -6,7 +6,7 @@ from datetime import timedelta
+ 
+ from .cli import AppGroup
+ from .globals import current_app
+-from .helpers import send_from_directory
++from .helpers import send_from_directory_helper
+ from .sansio.blueprints import Blueprint as SansioBlueprint
+ from .sansio.blueprints import BlueprintSetupState as BlueprintSetupState  # noqa
+ from .sansio.scaffold import _sentinel
+@@ -97,7 +97,7 @@ class Blueprint(SansioBlueprint):
+         # send_file only knows to call get_send_file_max_age on the app,
+         # call it here so it works for blueprints too.
+         max_age = self.get_send_file_max_age(filename)
+-        return send_from_directory(
++        return send_from_directory_helper(
+             t.cast(str, self.static_folder), filename, max_age=max_age
+         )
+ 
+diff --git a/src/flask/cli.py b/src/flask/cli.py
+index ecb292a..b388871 100644
+--- a/src/flask/cli.py
++++ b/src/flask/cli.py
+@@ -352,7 +352,7 @@ class ScriptInfo:
+         if self.set_debug_flag:
+             # Update the app's debug flag through the descriptor so that
+             # other values repopulate as well.
+-            app.debug = get_debug_flag()
++            app.debug = get_debug_flag(log=True)
+ 
+         self._loaded_app = app
+         return app
+@@ -952,7 +952,7 @@ def run_command(
+             # command fails.
+             raise e from None
+ 
+-    debug = get_debug_flag()
++    debug = get_debug_flag(log=True)
+ 
+     if reload is None:
+         reload = debug
+diff --git a/src/flask/debughelpers.py b/src/flask/debughelpers.py
+index 2c8c4c4..6919729 100644
+--- a/src/flask/debughelpers.py
++++ b/src/flask/debughelpers.py
+@@ -2,15 +2,10 @@ from __future__ import annotations
+ 
+ import typing as t
+ 
+-from jinja2.loaders import BaseLoader
+ from werkzeug.routing import RequestRedirect
+ 
+-from .blueprints import Blueprint
+-from .globals import request_ctx
+-from .sansio.app import App
+ 
+ if t.TYPE_CHECKING:
+-    from .sansio.scaffold import Scaffold
+     from .wrappers import Request
+ 
+ 
+@@ -76,103 +71,3 @@ class FormDataRoutingRedirect(AssertionError):
+             "This exception is only raised in debug mode."
+         )
+         super().__init__("".join(buf))
+-
+-
+-def attach_enctype_error_multidict(request: Request) -> None:
+-    """Patch ``request.files.__getitem__`` to raise a descriptive error
+-    about ``enctype=multipart/form-data``.
+-
+-    :param request: The request to patch.
+-    :meta private:
+-    """
+-    oldcls = request.files.__class__
+-
+-    class newcls(oldcls):  # type: ignore[valid-type, misc]
+-        def __getitem__(self, key: str) -> t.Any:
+-            try:
+-                return super().__getitem__(key)
+-            except KeyError as e:
+-                if key not in request.form:
+-                    raise
+-
+-                raise DebugFilesKeyError(request, key).with_traceback(
+-                    e.__traceback__
+-                ) from None
+-
+-    newcls.__name__ = oldcls.__name__
+-    newcls.__module__ = oldcls.__module__
+-    request.files.__class__ = newcls
+-
+-
+-def _dump_loader_info(loader: BaseLoader) -> t.Iterator[str]:
+-    yield f"class: {type(loader).__module__}.{type(loader).__name__}"
+-    for key, value in sorted(loader.__dict__.items()):
+-        if key.startswith("_"):
+-            continue
+-        if isinstance(value, (tuple, list)):
+-            if not all(isinstance(x, str) for x in value):
+-                continue
+-            yield f"{key}:"
+-            for item in value:
+-                yield f"  - {item}"
+-            continue
+-        elif not isinstance(value, (str, int, float, bool)):
+-            continue
+-        yield f"{key}: {value!r}"
+-
+-
+-def explain_template_loading_attempts(
+-    app: App,
+-    template: str,
+-    attempts: list[
+-        tuple[
+-            BaseLoader,
+-            Scaffold,
+-            tuple[str, str | None, t.Callable[[], bool] | None] | None,
+-        ]
+-    ],
+-) -> None:
+-    """This should help developers understand what failed"""
+-    info = [f"Locating template {template!r}:"]
+-    total_found = 0
+-    blueprint = None
+-    if request_ctx and request_ctx.request.blueprint is not None:
+-        blueprint = request_ctx.request.blueprint
+-
+-    for idx, (loader, srcobj, triple) in enumerate(attempts):
+-        if isinstance(srcobj, App):
+-            src_info = f"application {srcobj.import_name!r}"
+-        elif isinstance(srcobj, Blueprint):
+-            src_info = f"blueprint {srcobj.name!r} ({srcobj.import_name})"
+-        else:
+-            src_info = repr(srcobj)
+-
+-        info.append(f"{idx + 1:5}: trying loader of {src_info}")
+-
+-        for line in _dump_loader_info(loader):
+-            info.append(f"       {line}")
+-
+-        if triple is None:
+-            detail = "no match"
+-        else:
+-            detail = f"found ({triple[1] or '<string>'!r})"
+-            total_found += 1
+-        info.append(f"       -> {detail}")
+-
+-    seems_fishy = False
+-    if total_found == 0:
+-        info.append("Error: the template could not be found.")
+-        seems_fishy = True
+-    elif total_found > 1:
+-        info.append("Warning: multiple loaders returned a match for the template.")
+-        seems_fishy = True
+-
+-    if blueprint is not None and seems_fishy:
+-        info.append(
+-            "  The template was looked up from an endpoint that belongs"
+-            f" to the blueprint {blueprint!r}."
+-        )
+-        info.append("  Maybe you did not place a template in the right folder?")
+-        info.append("  See https://flask.palletsprojects.com/blueprints/#templates")
+-
+-    app.logger.info("\n".join(info))
+diff --git a/src/flask/helpers.py b/src/flask/helpers.py
+index 00abe04..3e231ce 100644
+--- a/src/flask/helpers.py
++++ b/src/flask/helpers.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import importlib.util
++import logging
+ import os
+ import sys
+ import typing as t
+@@ -21,15 +22,23 @@ from .globals import session
+ from .signals import message_flashed
+ 
+ if t.TYPE_CHECKING:  # pragma: no cover
+-    from .wrappers import Response
++    from jinja2.loaders import BaseLoader
+ 
++    from .sansio.scaffold import Scaffold
++    from .wrappers import Response, Request
+ 
+-def get_debug_flag() -> bool:
++
++def get_debug_flag(log: bool = False) -> bool:
+     """Get whether debug mode should be enabled for the app, indicated by the
+     :envvar:`FLASK_DEBUG` environment variable. The default is ``False``.
++
++    :param log: Log the resolved debug flag at debug level.
+     """
+     val = os.environ.get("FLASK_DEBUG")
+-    return bool(val and val.lower() not in {"0", "false", "no"})
++    debug = bool(val and val.lower() not in {"0", "false", "no"})
++    if log:
++        logging.getLogger(__name__).debug("FLASK_DEBUG=%r -> debug flag %s", val, debug)
++    return debug
+ 
+ 
+ def get_load_dotenv(default: bool = True) -> bool:
+@@ -511,7 +520,7 @@ def send_file(
+     )
+ 
+ 
+-def send_from_directory(
++def send_from_directory_helper(
+     directory: os.PathLike[str] | str,
+     path: os.PathLike[str] | str,
+     **kwargs: t.Any,
+@@ -619,3 +628,110 @@ def _split_blueprint_path(name: str) -> list[str]:
+         out.extend(_split_blueprint_path(name.rpartition(".")[0]))
+ 
+     return out
++
++
++def attach_enctype_error_multidict(request: Request) -> None:
++    """Patch ``request.files.__getitem__`` to raise a descriptive error
++    about ``enctype=multipart/form-data``.
++
++    :param request: The request to patch.
++    :meta private:
++    """
++    # Local imports: debughelpers and blueprints both import this module.
++    from .debughelpers import DebugFilesKeyError
++
++    oldcls = request.files.__class__
++
++    class newcls(oldcls):  # type: ignore[valid-type, misc]
++        def __getitem__(self, key: str) -> t.Any:
++            try:
++                return super().__getitem__(key)
++            except KeyError as e:
++                if key not in request.form:
++                    raise
++
++                raise DebugFilesKeyError(request, key).with_traceback(
++                    e.__traceback__
++                ) from None
++
++    newcls.__name__ = oldcls.__name__
++    newcls.__module__ = oldcls.__module__
++    request.files.__class__ = newcls
++
++
++def _dump_loader_info(loader: BaseLoader) -> t.Iterator[str]:
++    yield f"class: {type(loader).__module__}.{type(loader).__name__}"
++    for key, value in sorted(loader.__dict__.items()):
++        if key.startswith("_"):
++            continue
++        if isinstance(value, (tuple, list)):
++            if not all(isinstance(x, str) for x in value):
++                continue
++            yield f"{key}:"
++            for item in value:
++                yield f"  - {item}"
++            continue
++        elif not isinstance(value, (str, int, float, bool)):
++            continue
++        yield f"{key}: {value!r}"
++
++
++def explain_template_loading_attempts(
++    app: App,
++    template: str,
++    attempts: list[
++        tuple[
++            BaseLoader,
++            Scaffold,
++            tuple[str, str | None, t.Callable[[], bool] | None] | None,
++        ]
++    ],
++) -> None:
++    """This should help developers understand what failed"""
++    # Local imports: blueprints and sansio.app import this module.
++    from .blueprints import Blueprint
++    from .sansio.app import App
++
++    info = [f"Locating template {template!r}:"]
++    total_found = 0
++    blueprint = None
++    if request_ctx and request_ctx.request.blueprint is not None:
++        blueprint = request_ctx.request.blueprint
++
++    for idx, (loader, srcobj, triple) in enumerate(attempts):
++        if isinstance(srcobj, App):
++            src_info = f"application {srcobj.import_name!r}"
++        elif isinstance(srcobj, Blueprint):
++            src_info = f"blueprint {srcobj.name!r} ({srcobj.import_name})"
++        else:
++            src_info = repr(srcobj)
++
++        info.append(f"{idx + 1:5}: trying loader of {src_info}")
++
++        for line in _dump_loader_info(loader):
++            info.append(f"       {line}")
++
++        if triple is None:
++            detail = "no match"
++        else:
++            detail = f"found ({triple[1] or '<string>'!r})"
++            total_found += 1
++        info.append(f"       -> {detail}")
++
++    seems_fishy = False
++    if total_found == 0:
++        info.append("Error: the template could not be found.")
++        seems_fishy = True
++    elif total_found > 1:
++        info.append("Warning: multiple loaders returned a match for the template.")
++        seems_fishy = True
++
++    if blueprint is not None and seems_fishy:
++        info.append(
++            "  The template was looked up from an endpoint that belongs"
++            f" to the blueprint {blueprint!r}."
++        )
++        info.append("  Maybe you did not place a template in the right folder?")
++        info.append("  See https://flask.palletsprojects.com/blueprints/#templates")
++
++    app.logger.info("\n".join(info))
+diff --git a/src/flask/sansio/app.py b/src/flask/sansio/app.py
+index 4c93c24..3423eb4 100644
+--- a/src/flask/sansio/app.py
++++ b/src/flask/sansio/app.py
+@@ -492,7 +492,7 @@ class App(Scaffold):
+         if instance_relative:
+             root_path = self.instance_path
+         defaults = dict(self.default_config)
+-        defaults["DEBUG"] = get_debug_flag()
++        defaults["DEBUG"] = get_debug_flag(log=True)
+         return self.config_class(root_path, defaults)
+ 
+     def make_aborter(self) -> Aborter:
+diff --git a/src/flask/templating.py b/src/flask/templating.py
+index 618a3b3..c38f71b 100644
+--- a/src/flask/templating.py
++++ b/src/flask/templating.py
+@@ -80,7 +80,7 @@ class DispatchingJinjaLoader(BaseLoader):
+                 rv = None
+             attempts.append((loader, srcobj, rv))
+ 
+-        from .debughelpers import explain_template_loading_attempts
++        from .helpers import explain_template_loading_attempts
+ 
+         explain_template_loading_attempts(self.app, template, attempts)
+ 
+@@ -150,7 +150,7 @@ def render_template(
+     return _render(app, template, context)
+ 
+ 
+-def render_template_string(source: str, **context: t.Any) -> str:
++def render_template_str(source: str, **context: t.Any) -> str:
+     """Render a template from the given source string with the given
+     context.
+ 
+diff --git a/src/flask/wrappers.py b/src/flask/wrappers.py
+index db3118e..710c20c 100644
+--- a/src/flask/wrappers.py
++++ b/src/flask/wrappers.py
+@@ -122,7 +122,7 @@ class Request(RequestBase):
+             and self.mimetype != "multipart/form-data"
+             and not self.files
+         ):
+-            from .debughelpers import attach_enctype_error_multidict
++            from .helpers import attach_enctype_error_multidict
+ 
+             attach_enctype_error_multidict(self)
+ 
+diff --git a/tests/test_appctx.py b/tests/test_appctx.py
+index ca9e079..a5d201b 100644
+--- a/tests/test_appctx.py
++++ b/tests/test_appctx.py
+@@ -161,7 +161,7 @@ def test_custom_app_ctx_globals_class(app):
+ 
+     app.app_ctx_globals_class = CustomRequestGlobals
+     with app.app_context():
+-        assert flask.render_template_string("{{ g.spam }}") == "eggs"
++        assert flask.render_template_str("{{ g.spam }}") == "eggs"
+ 
+ 
+ def test_context_refcounts(app, client):
+diff --git a/tests/test_blueprints.py b/tests/test_blueprints.py
+index 69bc71a..836031b 100644
+--- a/tests/test_blueprints.py
++++ b/tests/test_blueprints.py
+@@ -635,7 +635,7 @@ def test_context_processing(app, client):
+     answer_bp = flask.Blueprint("answer_bp", __name__)
+ 
+     def template_string():
+-        return flask.render_template_string(
++        return flask.render_template_str(
+             "{% if notanswer %}{{ notanswer }} is not the answer. {% endif %}"
+             "{% if answer %}{{ answer }} is the answer.{% endif %}"
+         )
+@@ -689,7 +689,7 @@ def test_template_global(app):
+     assert app.jinja_env.globals["get_answer"]() == 42
+ 
+     with app.app_context():
+-        rv = flask.render_template_string("{{ get_answer() }}")
++        rv = flask.render_template_str("{{ get_answer() }}")
+         assert rv == "42"
+ 
+ 
+@@ -909,7 +909,7 @@ def test_nested_callback_order(app, client):
+ 
+     @child.route("/b")
+     def b():
+-        return flask.render_template_string("{{ key }}")
++        return flask.render_template_str("{{ key }}")
+ 
+     parent.register_blueprint(child)
+     app.register_blueprint(parent)
+diff --git a/tests/test_json.py b/tests/test_json.py
+index 1e2b27d..37bb203 100644
+--- a/tests/test_json.py
++++ b/tests/test_json.py
+@@ -210,7 +210,7 @@ def test_json_attr(app, client):
+ def test_tojson_filter(app, req_ctx):
+     # The tojson filter is tested in Jinja, this confirms that it's
+     # using Flask's dumps.
+-    rv = flask.render_template_string(
++    rv = flask.render_template_str(
+         "const data = {{ data|tojson }};",
+         data={"name": "</script>", "time": datetime.datetime(2021, 2, 1, 7, 15)},
+     )
+diff --git a/tests/test_templating.py b/tests/test_templating.py
+index c9fb375..104ab9a 100644
+--- a/tests/test_templating.py
++++ b/tests/test_templating.py
+@@ -24,7 +24,7 @@ def test_context_processing(app, client):
+ def test_original_win(app, client):
+     @app.route("/")
+     def index():
+-        return flask.render_template_string("{{ config }}", config=42)
++        return flask.render_template_str("{{ config }}", config=42)
+ 
+     rv = client.get("/")
+     assert rv.data == b"42"
+@@ -46,7 +46,7 @@ def test_request_less_rendering(app, app_ctx):
+     def context_processor():
+         return dict(foo=42)
+ 
+-    rv = flask.render_template_string("Hello {{ config.WORLD_NAME }} {{ foo }}")
++    rv = flask.render_template_str("Hello {{ config.WORLD_NAME }} {{ foo }}")
+     assert rv == "Hello Special World 42"
+ 
+ 
+@@ -55,7 +55,7 @@ def test_standard_context(app, client):
+     def index():
+         flask.g.foo = 23
+         flask.session["test"] = "aha"
+-        return flask.render_template_string(
++        return flask.render_template_str(
+             """
+             {{ request.args.foo }}
+             {{ g.foo }}
+@@ -111,7 +111,7 @@ def test_no_escaping(app, client):
+ 
+ 
+ def test_escaping_without_template_filename(app, client, req_ctx):
+-    assert flask.render_template_string("{{ foo }}", foo="<test>") == "&lt;test&gt;"
++    assert flask.render_template_str("{{ foo }}", foo="<test>") == "&lt;test&gt;"
+     assert flask.render_template("mail.txt", foo="<test>") == "<test> Mail"
+ 
+ 
+@@ -317,7 +317,7 @@ def test_add_template_global(app, app_ctx):
+     assert app.jinja_env.globals["get_stuff"] == get_stuff
+     assert app.jinja_env.globals["get_stuff"](), 42
+ 
+-    rv = flask.render_template_string("{{ get_stuff() }}")
++    rv = flask.render_template_str("{{ get_stuff() }}")
+     assert rv == "42"
+ 
+ 

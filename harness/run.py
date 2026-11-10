@@ -75,22 +75,27 @@ class TaskRun:
                  visible_args: list[str] | None = None, script_for=None, repeats: int | None = None,
                  base_only: bool = False):
         self.task, self.cfg, self.out, self.run_id = task, cfg, out_dir, run_id
+        self.kind = getattr(task, "kind", "refactorbench")   # refactorbench | combined | issue
+        if self.kind == "issue":   # the repo layout differs from RefactorBench's src/ layout
+            cfg = dict(cfg, prompts=dict(cfg["prompts"], environment_note=cfg["prompts"]["environment_note_issue"]))
+            self.cfg = cfg
         self.templates = hconfig.templates(cfg)
         self.sched = dict(cfg["schedule"], **({"repeats": repeats} if repeats else {}))
         self.variant = variant
         self.base_only = base_only   # #8 stage 1: base trajectory + graded checkpoints, no branches
         self.prompt = task.prompt(variant)
-        self.spec = bmanifest.test_spec(task)  # benchmark/tests.toml: visible groups, checkers, behavioral
+        self.spec = bmanifest.spec_for(task)   # tests.toml / combined.toml / issues.py
         self.visible_args = visible_args or self.spec["visible"]
         self.script_for = script_for          # branch name -> script (fake model only)
-        data = bmanifest.load()
-        self.base_commit = data["repos"][task.repo]["base_commit"]
-        self.venv = bmanifest.venv_dir(task.repo)
+        snapshot, self.venv, self.base_commit = bmanifest.task_env(task)
         out_dir.mkdir(parents=True, exist_ok=True)
-        self.store = hstore.CheckpointStore(out_dir / "store.git", bmanifest.snapshot_dir(task.repo), self.base_commit)
+        self.store = hstore.CheckpointStore(out_dir / "store.git", snapshot, self.base_commit)
         # Held-out grading re-runs the visible tests with the reference's test files.
         self.reference_commit = grade.commit_from_patch(self.store, self.spec["reference_patch"],
                                                         out_dir / "ws" / "_reference", "reference")
+        # Issue tasks: the upstream test patch, applied only in grading copies.
+        self.tests_commit = grade.commit_from_patch(self.store, self.spec["tests_patch"], out_dir / "ws" / "_tests",
+                                                    "tests") if self.kind == "issue" else None
         w, b = cfg["worker"], cfg["budget"]
         rates = cfg["prices"].get(w["model"]) or {}
         paid = any(t[k] for t in tiers(rates) for k in RATE_KEYS) if rates else False
@@ -118,7 +123,14 @@ class TaskRun:
 
     def _heldout(self, commit: str) -> dict:
         """Original checker, fixed checker and behavioral tests, recorded separately
-        (team decision, Nov 2), so the paper can report success under both checkers."""
+        (team decision, Nov 2), so the paper can report success under both checkers.
+        Combined tasks: every component graded on its own; solved = all components.
+        Issue tasks: upstream FAIL_TO_PASS + PASS_TO_PASS (benchmark/issues.py)."""
+        if self.kind == "issue":
+            import issues  # noqa: PLC0415
+            return issues.heldout(self.store, commit, self.venv, self.spec, self.tests_commit)
+        if self.kind == "combined":
+            return self._heldout_combined(commit)
         h = grade.heldout(self.store, commit, self.venv, checker_original=self.spec["checker_original"],
                           checker_fixed=self.spec["checker_fixed"], behavioral_dir=self.spec["behavioral_dir"],
                           behavioral_file=self.spec["behavioral_file"], groups=self.visible_args,
@@ -129,9 +141,24 @@ class TaskRun:
                 "behavioral": _summary(h["behavioral"]) | {"failing": h["behavioral"]["failing"][:10]},
                 "all_passed_original": h["all_passed_original"], "all_passed_fixed": h["all_passed_fixed"]}
 
+    def _heldout_combined(self, commit: str) -> dict:
+        parts = {}
+        for cid, sp in self.spec["components"].items():
+            h = grade.heldout(self.store, commit, self.venv, checker_original=sp["checker_original"],
+                              checker_fixed=sp["checker_fixed"], behavioral_dir=sp["behavioral_dir"],
+                              behavioral_file=sp["behavioral_file"], groups=sp["visible"],
+                              reference_commit=self.reference_commit, deselect=sp["deselect"])
+            parts[cid] = {"all_passed_original": h["all_passed_original"], "all_passed_fixed": h["all_passed_fixed"],
+                          "behavioral_failing": h["behavioral"]["failing"][:5]}
+        n_fixed = sum(p["all_passed_fixed"] for p in parts.values())
+        return {"components": parts, "parts_passed_fixed": n_fixed, "parts": len(parts),
+                "parts_passed_original": sum(p["all_passed_original"] for p in parts.values()),
+                "all_passed_original": all(p["all_passed_original"] for p in parts.values()),
+                "all_passed_fixed": n_fixed == len(parts)}
+
     def _write_manifest(self) -> None:
         cfg = {k: v for k, v in self.cfg.items() if not k.startswith("_")}
-        m = {"run_id": self.run_id, "task_id": self.task.id, "repo": self.task.repo,
+        m = {"run_id": self.run_id, "task_id": self.task.id, "repo": self.task.repo, "task_kind": self.kind,
              "prompt_variant": self.variant, "prompt": self.prompt, "visible_args": self.visible_args,
              "base_only": self.base_only,
              "schedule": self.sched, "config": cfg, "config_path": self.cfg["_path"],
@@ -281,7 +308,7 @@ def main() -> None:
         cfg["worker"]["model"] = FAKE_MODEL
     elif not args.approved_plan:
         sys.exit("real model calls need an approved dry-run plan: pass --approved-plan only once the team has approved it")
-    task = next((t for t in bmanifest.load()["task_objs"] if t.id == args.task), None)
+    task = next((t for t in bmanifest.all_tasks() if t.id == args.task), None)
     if task is None:
         sys.exit(f"unknown task {args.task}")
     run_id = args.run_id or time.strftime("%Y%m%d-%H%M%S") + f"-{task.id}"

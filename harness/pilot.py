@@ -4,6 +4,8 @@
     python -m harness.pilot stage1 --approved-plan
     python -m harness.pilot stage2 --approved-plan --variant {base|lazy_names}
     python -m harness.pilot stageN --fake ...         # scripted model: no API, no spend (tests, dry runs)
+    python -m harness.pilot probe-combined --approved-plan   # Nov 10 difficulty probes (base trajectories
+    python -m harness.pilot probe-issues --approved-plan     # only, dev tasks, 3 each; no gate)
 
 Gates (team decision, Nov 3) are enforced here, not just by convention:
 - Each stage runs its jobs, writes runs/<stage>/REPORT.md, and STOPS. Nothing chains.
@@ -36,7 +38,10 @@ from . import config as hconfig
 from .models import FAKE_MODEL
 from .run import REPO_ROOT, TaskRun, bmanifest
 
-STAGES = ("stage0", "stage1", "stage2")
+STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues")
+# Difficulty probes (Nov 10): combined RefactorBench tasks get a longer horizon, since each
+# part took about 8 steps in stage 1. Issue tasks keep the original schedule.
+PROBE_SCHEDULES = {"probe-combined": {"checkpoints": [20, 40], "branch_steps": 20}, "probe-issues": {}}
 VARIANTS = ("base", "lazy_names")                  # #8: base vs lazy-plus-required-names
 STAGE0_RUN_CAPS = {"max_calls": 21, "max_cost_usd": 0.25}   # approved: stage 0 per-run caps
 TRAILER = ("\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"
@@ -59,6 +64,15 @@ def jobs(stage: str, *, variant: str | None, repeats: int, task_ids: list[str] |
     if stage == "stage1":
         return [dict(run_id=f"stage1-{t.id}-{v}-r{r}", task=t, variant=v, base_only=True, checkpoints=None)
                 for t in tasks for v in VARIANTS for r in range(repeats)]
+    if stage == "probe-combined":
+        return [dict(run_id=f"{stage}-{t.id}-r{r}", task=t, variant="base", base_only=True, checkpoints=None)
+                for t in bmanifest.load_combined() if t.split == "dev" and (not task_ids or t.id in task_ids)
+                for r in range(repeats)]
+    if stage == "probe-issues":
+        import issues  # noqa: PLC0415
+        return [dict(run_id=f"{stage}-{t.id}-r{r}", task=t, variant="base", base_only=True, checkpoints=None)
+                for t in issues.load_tasks() if t.split == "dev" and (not task_ids or t.id in task_ids)
+                for r in range(repeats)]
     if stage == "stage2":
         return [dict(run_id=f"stage2-{t.id}-{variant}", task=t, variant=variant, base_only=False, checkpoints=None)
                 for t in tasks]
@@ -145,6 +159,7 @@ def run_stage(stage: str, *, cfg: dict, runs_dir: Path, variant: str | None, rep
         run_cfg["_path"] = cfg["_path"]
         if job["checkpoints"]:
             run_cfg["schedule"]["checkpoints"] = job["checkpoints"]
+        run_cfg["schedule"].update(PROBE_SCHEDULES.get(stage, {}))
         if stage == "stage0":
             for k, v in STAGE0_RUN_CAPS.items():
                 run_cfg["budget"][k] = min(run_cfg["budget"][k], v) if run_cfg["budget"][k] else v
