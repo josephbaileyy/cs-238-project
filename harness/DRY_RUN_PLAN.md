@@ -126,3 +126,8 @@ The driver enforces the gates: stage 1 needs the stage-0 report, and stage 2 nee
 3. Gates: run stage 0 only, report, and wait. Stage 1 runs on the team's go-ahead and reports base vs. lazy-plus-names failure rates per checkpoint, then waits for the variant choice. Stage 2 runs only after that.
 4. Caps approved: per run 230 calls / $1.50; cumulative 3,500 calls / $15. Andres's key will have a $20 Console limit. The caps go into the config only once the key is available, and `spend/ledger.jsonl` is committed after every run.
 5. Cache TTL confirmed as 5 minutes, matching the configured cache-write price (section above).
+
+## Deviation (Nov 9)
+
+Stage 0's first attempt stopped before any API call ($0 spent): litellm refused `temperature = 0.6` because Claude Haiku 5.5 accepts only `temperature = 1`. The team chose to keep Haiku 5.5 at temperature 1 rather than switch to Haiku 4.5 (about 10× the cost, which would need new caps and re-approval). Costs and caps are unchanged. Repeats will vary somewhat more than planned; the stage 1 failure rates show whether this matters.
+
