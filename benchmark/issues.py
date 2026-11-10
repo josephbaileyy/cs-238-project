@@ -97,9 +97,13 @@ def _test_files(patch: str) -> list[str]:
     return sorted(set(re.findall(r"^diff --git a/(\S+) b/", patch, flags=re.M)))
 
 
+def _collectable(node_id: str) -> bool:
+    return node_id.count("[") == node_id.count("]")
+
+
 def spec(task: IssueTask) -> dict:
     d = task.data()
-    touched = _test_files(d["test_patch"])
+    touched = _test_files((ISSUES_DIR / f"{task.id}.tests.patch").read_text())
     snap = snapshot_dir(task.id)
     existing = [f for f in touched if f.endswith(".py") and (snap / f).exists()]
     p2p_files = sorted({t.split("::")[0] for t in d["PASS_TO_PASS"]})
@@ -111,8 +115,10 @@ def spec(task: IssueTask) -> dict:
         "reference_patch": ISSUES_DIR / f"{task.id}.patch",
         "tests_patch": ISSUES_DIR / f"{task.id}.tests.patch",
         "tests_touched": touched,
-        "fail_to_pass": list(d["FAIL_TO_PASS"]),
-        "pass_to_pass": list(d["PASS_TO_PASS"]),
+        # SWE-rebench's log parser truncates some parametrized ids at a space
+        # ("test_x[no"); pytest can't collect those, so they are dropped.
+        "fail_to_pass": [i for i in d["FAIL_TO_PASS"] if _collectable(i)],
+        "pass_to_pass": [i for i in d["PASS_TO_PASS"] if _collectable(i)],
     }
 
 
@@ -157,7 +163,7 @@ def build_one(task_id: str, log) -> dict:
         _run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", f"https://github.com/{d['repo']}", str(src)])
     _run(["git", "checkout", "-q", "--force", d["base_commit"]], cwd=src)
     if (src / ".gitmodules").exists():
-        _run(["git", "submodule", "update", "--init", "--recursive", "-q"], cwd=src)
+        subprocess.run(["git", "submodule", "update", "--init", "--recursive", "-q"], cwd=src)  # best effort
     # one-commit snapshot, no upstream history
     snap = snapshot_dir(task_id)
     if snap.exists():
