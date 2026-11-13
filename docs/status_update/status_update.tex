@@ -1,5 +1,5 @@
 \documentclass[10pt]{article}
-\usepackage[letterpaper,margin=0.65in]{geometry}
+\usepackage[letterpaper,hmargin=0.6in,vmargin=0.5in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
@@ -8,42 +8,40 @@
 \usepackage[hidelinks]{hyperref}
 \titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
 \titlespacing*{\section}{0pt}{6pt}{2pt}
-\setlength{\parskip}{1pt}
+\setlength{\parskip}{0pt}
 \pagestyle{empty}
 
 \begin{document}
 
 \begin{center}
-{\scshape Decision Making Under Uncertainty}\\[4pt]
-{\Large\bfseries Status Update: Choosing Recovery Strategies for Coding Agents}\\[5pt]
+{\scshape Decision Making Under Uncertainty \textperiodcentered\ AA228/CS238, Stanford University \textperiodcentered\ November 13, 2026}\\[3pt]
+{\Large\bfseries Status Update: Choosing Recovery Strategies for Coding Agents}\\[4pt]
 \begin{tabular}{@{}l@{\hspace{3cm}}r@{}}
 \textbf{Andres Garcia} & \texttt{andg@stanford.edu}\\
 \textbf{Joseph Bailey} & \texttt{josephrb@stanford.edu}\\
-\textbf{Mohammed Uddin} & \texttt{uddin@stanford.edu}\\
-\multicolumn{2}{@{}l}{\emph{AA228/CS238, Stanford University \textperiodcentered\ November 13, 2026}}
+\textbf{Mohammed Uddin} & \texttt{uddin@stanford.edu}
 \end{tabular}
 \end{center}
+\vspace{-6pt}
 
-\section{The Problem}
+\section{Problem and POMDP Formulation}
 
-When a coding agent's work stalls or goes wrong, it can continue, clear its context but keep its code, roll back to a checkpoint, start over, or stop and submit. We study how to choose among these options when compute costs money and the agent cannot tell whether its code is correct, modelling the choice as a POMDP for a controller that watches a coding agent (Claude Haiku~5.5) and decides at a few points in each run.
+When a coding agent's work stalls or goes wrong, it can continue, clear its context but keep its code, roll back to a checkpoint, start over, or stop and submit. We study how to choose among these options when compute costs money and nobody can see whether the agent's code is actually correct. We model the choice as a POMDP for a controller that watches a coding agent (Claude Haiku~5.5 in mini-SWE-agent) and decides at a few points in each run.
 
-Building the experiment sharpened our proposal's formulation. Decisions now happen at fixed steps \emph{and} whenever the agent tries to submit, because most failures in our pilot were confident submissions of a wrong fix. The hidden state is the task's difficulty together with the status of the current attempt: already solved, on track, stuck because its conversation went wrong, or built on bad code. Each status corresponds to the option that would fix it. The controller sees visible test results, whether the agent has submitted, and tokens spent; visible tests are noisy evidence, since an agent can pass them with a wrong fix. We dropped the agent's self-reported confidence and the ``independent agent'' action. The reward is hidden-test success minus a cost per token, with the cost weight varied to trace the trade-off.
+\textbf{States, actions and observations.} A state $s=(x,h)$ has an observed part $x$ (the step, tokens spent $C$, and whether this decision point is a scheduled step or a submission attempt) and a hidden part $h=(d,q)$: the task's difficulty $d\in\{\text{easy},\text{hard}\}$ and the status of the current attempt $q$, which is either solved, on track, stuck in a bad conversation with code worth keeping, or built on bad code. The actions are $A=\{\textit{continue},\textit{reset context},\textit{roll back},\textit{restart},\textit{stop}\}$, and each status is the condition under which one action is best: stop if solved, continue if on track, reset if the conversation is the problem, and roll back or restart if the code is. Decisions happen at steps 10 and 20 and whenever the agent tries to submit, because most failures in our pilot were confident submissions of a wrong fix; there, \emph{stop} accepts the submission and \emph{continue} rejects it with a neutral message. Every action but continue runs a graded 10-step branch, so the controller makes at most one recovery per run. The controller observes the visible test results, whether the agent submitted, and $C$. The reward when the run ends is $R=\mathbf{1}[\text{hidden tests pass}]-\lambda C$, and we sweep $\lambda$ to trace the trade-off between success and cost.
+
+\textbf{Belief and solution.} The transition model $T(h'\mid h,a)$ and observation model $O(o\mid h)$ have no closed form, so we estimate them from rollouts, where hidden-test labels are available afterwards but are never shown to the controller. The controller keeps a belief over the eight hidden values, updated by Bayes' rule, $b'(h')\propto O(o'\mid h')\sum_h T(h'\mid h,a)\,b(h)$. At each decision point it compares the expected reward of stopping or of each recovery, $\sum_h b(h)\,[P(\text{success}\mid h,a)-\lambda\,\mathbb{E}[C\mid a]]$, with the value of continuing to the next point. With at most three decision points this can be solved exactly by backward induction, and QMDP serves as a cheaper comparison. Since the proposal we dropped the agent's self-reported confidence and the ``independent agent'' action. Unlike Papamarkou et al.\ (2026), who refine and verify a single candidate, we decide which parts of the agent's state to keep.
 
 \section{What We Have Done}
 
-\textbf{An experiment harness.} Our harness around mini-SWE-agent checkpoints both the code and the agent's conversation, so every option can be tried from the same starting point. Agent code runs in a sandbox without network access, every model call is logged against a hard spending cap, and solutions are graded on hidden tests the agent never sees. We also wrote baseline policies and a tool that scores any policy offline from recorded runs.
+\textbf{Harness and tasks.} Our harness checkpoints both the code and the agent's conversation, so every option starts from the same state. Agent code runs in a sandbox without network access, every call counts against a hard spending cap, and grading uses hidden tests the agent never sees. We also wrote baselines and an offline policy evaluator. RefactorBench, our first benchmark, needed fixed checkers and new tests, and even then Haiku found it too easy (55 of 60 runs submitted before the first decision point). On recent GitHub issues from SWE-rebench, 13 of 24 runs ended unsolved and 11 of 18 early submissions were wrong. Reading every failing run, we found one genuinely wrong fix that the agent hid by editing an existing test, and two tasks whose hidden tests demanded behaviour the issue never asked for, which we dropped. Our selection rule then gave 33 usable tasks: 24 for development and 9 held out.
 
-\textbf{Finding tasks that are hard enough.} Some RefactorBench checkers rejected correct solutions, so we audited all sixteen tasks, fixed the faulty checkers and added our own tests. Haiku still found the tasks too easy: in 60 runs it submitted before our first decision point 55 times, and chaining tasks together barely helped. On recent GitHub issues from SWE-rebench (February--March 2026), 13 of 24 runs ended unsolved, the range we need, and 11 of 18 early submissions were wrong.
-
-\textbf{Checking the failures by hand.} We read every failing run. On one task the agent's fix was genuinely wrong, and it hid this by editing an existing test until the visible tests passed, exactly the misleading evidence our observation model must handle. On two tasks the hidden tests demanded behaviour the issue never asked for, so we now drop tasks whose tests are buggy or stricter than their description. Applying our selection rule to all 167 issues from those months and checking each task's tests gave 33 usable tasks: 24 for development and 9 held out.
-
-\textbf{The first comparison of recovery options.} We then ran the core experiment on the first ten development tasks (a fixed order chosen before any results): one normal attempt per task, then every option three times from every decision point, each graded on the hidden tests. This took 1,262 model calls and \$0.67; everything so far has cost \$1.26. Three findings stand out. First, Haiku usually succeeds on these tasks without help: nine of the ten attempts ended correct, and only three decision points were caught in an unsolved state. Second, when an attempt is in trouble, the options really do differ. On one task that was still unsolved at step 10, continuing fixed it in three of three tries, resetting the context in two, and restarting in none. Third, some failures cannot be rescued: on the task where the agent hid its wrong fix, all 21 recovery branches failed as well. Restarting does poorly overall (46\% success at step 10, against 88\% for continuing), largely because a restart gets only ten steps to redo all the work. Among the baselines, stopping once the agent submits and its visible tests pass matched always continuing (90\% success) while using 16\% fewer tokens.
+\textbf{The first comparison of recovery options.} We ran the core experiment on the first ten development tasks (an order fixed before any results): one normal attempt per task, then every option three times from every decision point, each graded on the hidden tests. This took 1,262 calls and \$0.67 (\$1.26 for everything so far). Haiku usually succeeds without help: nine of ten attempts ended correct, and only three decision points were caught unsolved. When an attempt is in trouble, though, the options really differ. On one task unsolved at step 10, continuing fixed it in three of three tries, resetting in two, and restarting in none, while on the task with the hidden wrong fix all 21 recovery branches failed. Restarting does worst (46\% at step 10, against 88\% for continuing), mostly because it gets only ten steps to redo the work. Stopping once the agent submits and its visible tests pass matched always continuing (90\%) with 16\% fewer tokens. The runs also show why the problem is partially observable: across the 204 graded end states (which cluster by task), passing visible tests raised the chance of hidden success only from 69\% to 79\%.
 
 \section{Revised Timeline}
 
-Because few attempts get into trouble, the comparison needs more data: by November 20 we will run the remaining fourteen development tasks and give restarts a fairer step budget. By November 25 we will fit the observation and transition models and compare the POMDP policy with the baselines, fitting on all tasks but the one being tested. The final report is due December 4, with held-out tasks evaluated once at the end; peer reviews are due December 11. Our main risk is that results depend mostly on the task, so the number of tasks limits what we can conclude; we also use one model, and the issues predate its training cutoff. If adaptive choices are no better than the best single option, we will report that. We would welcome feedback on whether one recovery per run is a reasonable scope, and on defining the hidden attempt status by which option succeeds rather than fitting it as a latent variable.
+By November 20 we will run the remaining fourteen development tasks and give restarts a fairer step budget. By November 25 we will fit $T$ and $O$ and compare the POMDP policy with the baselines, fitting on all tasks but the one being tested. The final report is due December 4, with held-out tasks evaluated once at the end, and peer reviews on December 11. Our main risk is that outcomes depend mostly on the task, which limits what few tasks can show. If adaptive choices are no better than the best single option, we will report that. We would welcome feedback on whether one recovery per run is a reasonable scope, and on defining the attempt status by which option succeeds rather than fitting it as a latent variable.
 
-\textbf{AI disclosure.} We used Claude Code to write the harness, benchmark tooling, grading tests and analysis scripts, and to help draft this update and our POMDP formulation. We reviewed and edited all of it.
+\textbf{AI disclosure.} We used Claude Code to write the harness and analysis code and to help draft this update; we reviewed and edited all of it.
 
 \end{document}
