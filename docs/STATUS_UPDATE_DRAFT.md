@@ -43,7 +43,7 @@ Transitions and observation probabilities are estimated from rollouts. Because t
 **Decisions (Nov 12):**
 - We're switching the benchmark from RefactorBench, which is saturated for Haiku, to recent GitHub issues from SWE-rebench.
 - We drop tasks whose hidden tests are buggy or stricter than the issue.
-- We're growing the task set to tens of tasks. Applying our fixed selection rule to all 167 Feb–Mar 2026 tasks adds 44 candidates (33 dev, 11 held-out), with splits fixed before any model run. Tasks that fail validation are dropped.
+- We're growing the task set to tens of tasks. Applying our fixed selection rule to all 167 Feb–Mar 2026 tasks adds 44 candidates, with splits fixed before any model run. 24 passed validation, so **33 tasks are usable (24 dev, 9 held-out)**. The final PDF is in `docs/status_update/`.
 
 **What the pilot has and hasn't shown.** Every run so far was a base trajectory, used to calibrate difficulty. We haven't run any recovery action yet. Stage 2 is the first head-to-head comparison of the actions.
 
@@ -51,8 +51,7 @@ Transitions and observation probabilities are estimated from rollouts. Because t
 
 | By | What |
 |---|---|
-| Nov 16 | Build and validate the 44 new tasks; expect about 30 usable dev tasks |
-| Nov 20 | Stage 2: every recovery action from every decision point, 3 repeats each. Up to about 7,000 calls and about $7, within our $15 cap |
+| Nov 20 | Stage 2: every recovery action from every decision point, 3 repeats each. Up to about 5,000 calls and about $5, within our $15 cap |
 | Nov 25 | Fit the observation and transition models; evaluate the POMDP policy and baselines with leave-one-task-out |
 | Dec 4 | Final report |
 | Dec 11 | Peer review |

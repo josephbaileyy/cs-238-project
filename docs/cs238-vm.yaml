@@ -1,0 +1,32 @@
+# Lima VM for the CS238 harness (Ubuntu 24.04, arm64). Created by Claude Code, Nov 12.
+#   limactl start --name cs238 docs/cs238-vm.yaml   (edit the mount path first)
+#   limactl shell cs238          # open a shell in the VM
+#   limactl stop cs238           # stop it (limactl delete cs238 removes it)
+base: template://ubuntu-24.04
+cpus: 6
+memory: "12GiB"
+disk: "80GiB"
+# Only the repo is shared with the VM, and it is writable so run data lands in your
+# normal checkout. Your home folder is NOT mounted.
+mounts:
+  - location: "/Users/mu/Documents/CS 238 Project/cs-238-project"
+    mountPoint: "/home/mu.linux/cs-238-project"
+    writable: true
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y bubblewrap git curl build-essential python3 python3-venv
+      # Ubuntu 24.04 blocks unprivileged user namespaces by default; bubblewrap needs them.
+      echo 'kernel.apparmor_restrict_unprivileged_userns=0' > /etc/sysctl.d/60-cs238-userns.conf
+      sysctl --system
+      # The issue builder deletes and recreates /workspace, so builds run with sudo.
+  - mode: user
+    script: |
+      #!/bin/bash
+      set -eux
+      command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+      ~/.local/bin/uv python install 3.12

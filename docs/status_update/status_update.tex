@@ -1,0 +1,85 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.6in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=1.2em}
+\titleformat{\section}{\normalfont\bfseries}{\thesection.}{0.4em}{}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\pagestyle{empty}
+
+% Numbers filled in from benchmark/issues_build.json after validation (Nov 12).
+\newcommand{\NVALID}{33}      % valid issue tasks
+\newcommand{\NDEV}{24}        % of which dev (not excluded)
+\newcommand{\NHELD}{9}       % of which held-out
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Status Update: Choosing Recovery Strategies for Coding Agents}\\[2pt]
+Andres Garcia, Joseph Bailey, Mohammed Uddin \quad$\cdot$\quad AA228/CS238 \quad$\cdot$\quad November 13, 2026
+\end{center}
+
+\section{Problem, and how the formulation changed}
+A coding agent that has gone wrong can \emph{continue}, \emph{reset its context} (keep the code), \emph{roll back} to a checkpoint, \emph{restart} from scratch, or \emph{stop} and submit. We model the choice as a POMDP for a controller above the agent (Claude Haiku~5.5 in mini-SWE-agent). Building the experiment changed the proposal's formulation:
+\begin{itemize}
+\item \textbf{Decision points} are fixed steps (10, 20) \emph{and every submission attempt}: most failures were the agent submitting a wrong fix early. At a submission, \emph{stop} accepts it and \emph{continue} rejects it with a neutral message.
+\item \textbf{Hidden state} $h=(d,q)$: task difficulty $d$ and attempt status $q\in\{$solved, on track, stuck in context, bad code$\}$, each matching the action that fixes it. The proposal's self-reported confidence is dropped from the state, and so is the ``independent agent''.
+\item \textbf{Observations}: visible test results, whether the agent submitted, tokens spent. Visible tests are \emph{evidence, not truth}: the agent can pass them with a wrong fix, or by editing them.
+\item \textbf{Reward}: $\mathbf{1}[\text{held-out tests pass}]-\lambda\cdot\text{tokens}$ (tokens replace runtime), with $\lambda$ swept to trace a success--cost frontier.
+\item \textbf{Structure}: the agent follows its own trajectory, and the controller makes \emph{at most one} recovery choice: when to leave the trajectory, and with which action. The belief space is small (8 states, $\le 3$ decisions), so we can plan exactly, and compare against fixed-action baselines.
+\end{itemize}
+
+\section{What we have done since the proposal}
+\begin{itemize}
+\item \textbf{Harness.} Every recovery action branches from the \emph{same} checkpoint (code as a git commit plus message history). Agent code runs in a no-network sandbox. A per-call token ledger enforces spend caps. Grading uses held-out tests the agent never sees.
+\item \textbf{Benchmark audit (RefactorBench, 16 tasks).} Some checkers rejected correct solutions. We added minimal fixed checkers and our own behavioral tests. All 16 references pass, all 33 deliberately broken solutions are rejected (9 pass the original checker alone), and 3 alternative correct solutions are accepted.
+\item \textbf{Baselines and offline evaluator.} Always continue; stop on submission + visible pass; restart after $k$ failures; each fixed action; and an oracle upper bound. These are scored offline on the outcome tables, with no new model calls.
+\item \textbf{Pilot (difficulty calibration), \$0.52 total.} So far, base trajectories only. No recovery action has been run yet.
+\end{itemize}
+\vspace{-2pt}
+\begin{center}\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Stage & Runs & Unsolved & Finding \\
+\midrule
+RefactorBench, single tasks & 60 & 1 task & 55/60 submitted before step 10: too easy \\
+RefactorBench, 2--3 tasks chained & 9 & 2 & still too easy \\
+SWE-rebench issues, Feb--Mar 2026 & 24 & 13 (54\%) & in our 30--70\% target; 11 of 18 early submissions wrong \\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{-4pt}
+\begin{itemize}
+\item \textbf{Hand-check of every failure.} One task (click) is a genuine wrong fix, and the agent edited an existing test to hide the regression. This is the false acceptance our observation model must handle. Two tasks had hidden tests stricter than the issue, so we dropped them (7/18 unsolved, 39\%).
+\item \textbf{Decisions (Nov 12).} We switched the benchmark to recent GitHub issues (SWE-rebench), and we drop tasks with buggy or over-strict tests. We applied our fixed selection rule to all 167 Feb--Mar 2026 tasks: it added 44 candidates, with splits fixed before any model run. 24 of them passed validation, so in total \textbf{\NVALID{} tasks are usable (\NDEV{} dev, \NHELD{} held-out)}.
+\end{itemize}
+
+\section{Revised timeline}
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+By & Milestone \\
+\midrule
+Nov 20 & Stage 2: every recovery action from every decision point, 3 repeats, on the 24 dev tasks ($\le$\,$\sim$5{,}000 calls, $\sim$\$5) \\
+Nov 25 & Fit observation and transition models; evaluate the POMDP policy vs.\ baselines (leave-one-task-out) \\
+Dec 4 & Final report, with held-out tasks evaluated once at the end \\
+Dec 11 & Peer review \\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{-3pt}
+\textbf{Risks.} Outcomes cluster by task, so the effective sample size is the number of tasks. We use one model at temperature~1 (Haiku~5.5 accepts only that). The issues predate the model's training cutoff. If the adaptive policy does not beat the best fixed action, we will report that.
+
+\textbf{Feedback we would like.} (1) Is ``one recovery choice per trajectory'' a reasonable POMDP scope, or should we budget for sequential recoveries? (2) Is defining the hidden attempt status by which action succeeds acceptable, versus fitting it as a latent variable (EM)?
+
+\textbf{AI disclosure.} We used Claude Code to write the harness, benchmark tooling, grading fixtures and analysis scripts, and to draft this update and the POMDP formulation. We reviewed and edited all of it.
+
+\end{document}
