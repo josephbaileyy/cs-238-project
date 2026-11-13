@@ -38,16 +38,21 @@ Transitions and observation probabilities are estimated from rollouts. Because t
 
 - **Hand-check of the failures.** We read every failing run and compared it with the upstream fix:
   - **click:** a genuine wrong fix. The agent also edited an existing test so that its visible tests passed. This is exactly the false acceptance our observation model has to handle.
-  - **pyjanitor and wtforms:** the hidden tests require behaviour the issue never asks for. We are excluding them, which leaves 7 of 18 runs unsolved (39%).
+  - **pyjanitor and wtforms:** the hidden tests require behaviour the issue never asks for. We excluded both from the benchmark because their tests are too strict, which leaves 7 of 18 runs unsolved (39%).
 
-**Decision: we're switching the benchmark from RefactorBench to recent GitHub issues (SWE-rebench).**
+**Decisions (Nov 12):**
+- We're switching the benchmark from RefactorBench, which is saturated for Haiku, to recent GitHub issues from SWE-rebench.
+- We drop tasks whose hidden tests are buggy or stricter than the issue.
+- We're growing the task set to tens of tasks. Applying our fixed selection rule to all 167 Feb–Mar 2026 tasks adds 44 candidates (33 dev, 11 held-out), with splits fixed before any model run. Tasks that fail validation are dropped.
+
+**What the pilot has and hasn't shown.** Every run so far was a base trajectory, used to calibrate difficulty. We haven't run any recovery action yet. Stage 2 is the first head-to-head comparison of the actions.
 
 ## Next steps and revised timeline
 
 | By | What |
 |---|---|
-| Nov 16 | Add more issue tasks using the same selection rule (only about 6 usable dev tasks remain), approve the stage 2 cost plan (about 1,800 calls) |
-| Nov 20 | Stage 2: run every recovery action from every decision point, with repeats |
+| Nov 16 | Build and validate the 44 new tasks; expect about 30 usable dev tasks |
+| Nov 20 | Stage 2: every recovery action from every decision point, 3 repeats each. Up to about 7,000 calls and about $7, within our $15 cap |
 | Nov 25 | Fit the observation and transition models; evaluate the POMDP policy and baselines with leave-one-task-out |
 | Dec 4 | Final report |
 | Dec 11 | Peer review |

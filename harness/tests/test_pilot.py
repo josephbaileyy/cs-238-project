@@ -42,6 +42,25 @@ def test_gates(tmp_path):
     with pytest.raises(SystemExit, match="--variant"):
         pilot.check_gate("stage2", tmp_path, None)
     pilot.check_gate("stage2", tmp_path, "lazy_names")
+    with pytest.raises(SystemExit, match="stage2-issues needs runs/probe-issues/REPORT.md"):
+        pilot.check_gate("stage2-issues", tmp_path, None)
+    (tmp_path / "probe-issues").mkdir()
+    (tmp_path / "probe-issues" / "REPORT.md").write_text("x")
+    pilot.check_gate("stage2-issues", tmp_path, None)
+
+
+def test_stage2_issues_jobs_skip_excluded_and_unvalidated_tasks():
+    import issues
+    sel = {s["id"]: s for s in issues.selection()}
+    lock = json.loads(issues.BUILD_LOCK.read_text())
+    jobs = pilot.jobs("stage2-issues", variant=None, repeats=3, task_ids=None)
+    ids = {j["task"].id for j in jobs}
+    assert ids == {i for i, s in sel.items()
+                   if s["split"] == "dev" and not s.get("exclude") and lock.get(i, {}).get("valid")}
+    assert "pallets__click-3239" in ids                                  # real failure: kept
+    assert not ids & {"pyjanitor-devs__pyjanitor-1593", "pallets-eco__wtforms-892_interface"}
+    assert all(not j["base_only"] and j["variant"] == "base" for j in jobs)
+    assert len({j["run_id"] for j in jobs}) == len(jobs)
 
 
 def test_job_lists_match_the_plan():

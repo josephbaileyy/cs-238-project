@@ -3,6 +3,7 @@
     python -m harness.pilot stage0 --approved-plan
     python -m harness.pilot stage1 --approved-plan
     python -m harness.pilot stage2 --approved-plan --variant {base|lazy_names}
+    python -m harness.pilot stage2-issues --approved-plan      # stage 2 on SWE-rebench issues (Nov 12)
     python -m harness.pilot stageN --fake ...         # scripted model: no API, no spend (tests, dry runs)
     python -m harness.pilot probe-combined --approved-plan   # Nov 10 difficulty probes (base trajectories
     python -m harness.pilot probe-issues --approved-plan     # only, dev tasks, 3 each; no gate)
@@ -38,7 +39,7 @@ from . import config as hconfig
 from .models import FAKE_MODEL
 from .run import REPO_ROOT, TaskRun, bmanifest
 
-STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues")
+STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues", "stage2-issues")
 # Difficulty probes (Nov 10): combined RefactorBench tasks get a longer horizon, since each
 # part took about 8 steps in stage 1. Issue tasks keep the original schedule.
 PROBE_SCHEDULES = {"probe-combined": {"checkpoints": [20, 40], "branch_steps": 20}, "probe-issues": {}}
@@ -76,6 +77,14 @@ def jobs(stage: str, *, variant: str | None, repeats: int, task_ids: list[str] |
     if stage == "stage2":
         return [dict(run_id=f"stage2-{t.id}-{variant}", task=t, variant=variant, base_only=False, checkpoints=None)
                 for t in tasks]
+    if stage == "stage2-issues":
+        # Team vote, Nov 12: stage 2 runs on the SWE-rebench issue tasks (benchmark/issues.toml):
+        # dev split, valid, not excluded. One base trajectory per task with full branching from
+        # every decision point; the default schedule (30-step cap, checkpoints 10/20, 10-step
+        # branches, 3 repeats per action), as in probe-issues.
+        import issues  # noqa: PLC0415
+        return [dict(run_id=f"{stage}-{t.id}", task=t, variant="base", base_only=False, checkpoints=None)
+                for t in issues.load_tasks() if t.split == "dev" and (not task_ids or t.id in task_ids)]
     raise ValueError(stage)
 
 
@@ -87,6 +96,8 @@ def check_gate(stage: str, runs_dir: Path, variant: str | None) -> None:
             sys.exit("gate: stage2 needs runs/stage1/REPORT.md")
         if variant not in VARIANTS:
             sys.exit(f"gate: stage2 needs --variant {VARIANTS} as chosen by the team after stage 1")
+    if stage == "stage2-issues" and not (runs_dir / "probe-issues" / "REPORT.md").exists():
+        sys.exit("gate: stage2-issues needs runs/probe-issues/REPORT.md")
 
 
 def check_real_run_allowed(cfg: dict, approved: bool) -> None:
