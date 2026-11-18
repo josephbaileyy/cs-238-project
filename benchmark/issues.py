@@ -86,7 +86,7 @@ def load_tasks(only_valid: bool = True) -> list[IssueTask]:
     out = []
     for s in selection():
         b = lock.get(s["id"], {})
-        if only_valid and not b.get("valid"):
+        if only_valid and (not b.get("valid") or s.get("exclude")):
             continue
         out.append(IssueTask(id=s["id"], repo=json.loads((ISSUES_DIR / f"{s['id']}.json").read_text())["repo"],
                              split=s["split"], base_snapshot_commit=b.get("snapshot_commit", "")))

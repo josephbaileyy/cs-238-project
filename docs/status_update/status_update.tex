@@ -1,0 +1,48 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,hmargin=0.6in,vmargin=0.5in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\setlength{\parskip}{0pt}
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+{\scshape Decision Making Under Uncertainty \textperiodcentered\ AA228/CS238, Stanford University} \\[3pt]
+{\Large\bfseries Project Update: Choosing Recovery Strategies for Coding Agents}\\[4pt]
+\begin{tabular}{@{}l@{\hspace{3cm}}r@{}}
+\textbf{Andres Garcia} & \texttt{andg@stanford.edu}\\
+\textbf{Joseph Bailey} & \texttt{josephrb@stanford.edu}\\
+\textbf{Mohammed Uddin} & \texttt{uddin@stanford.edu}
+\end{tabular}
+\end{center}
+\vspace{-6pt}
+
+\section{Problem Review and POMDP Formulation}
+
+In this project, we study how to choose what a coding agent should do when its work stalls, when compute has a cost, and there is no verifier for whether the agent's code is actually correct. We model the choice as a POMDP for a controller that watches a coding agent (Claude Haiku~5.5 in mini-SWE-agent) and decides at a few points in each run.
+
+\textbf{States, actions and observations.} A state $s=(x,h)$ has an observed part $x$ (the step, tokens spent $C$, and whether this decision point is a scheduled step or a submission attempt) and a hidden part $h=(d,q)$: the task's difficulty $d\in\{\text{easy},\text{hard}\}$ and the status of the current attempt $q$, which is either solved, on track to be solved, stuck but with good code, or stuck with bad code. The actions are $A=\{\textit{continue},\textit{reset context},\textit{back to checkpoint},\textit{restart},\textit{stop}\}$, and each status is the condition under which one action is best: stop if solved, continue if on track, reset if the conversation is the problem, and go back to a checkpoint or restart if the code is degrading. Decisions happen at steps 10 and 20 and whenever the agent tries to submit; when submitted, the action \textit{stop} accepts the submission and \textit{continue} rejects it with a neutral message. The controller observes the visible test results, whether the agent submitted, and $C$. The reward when the run ends is $R=\mathbf{1}[\text{hidden tests pass}]-\lambda C$, and we iterate $\lambda$ within a range to figure out the trade-off between success and cost.
+
+\textbf{Belief and solution.} We estimate the transition model $T(h'\mid h,a)$ and observation model $O(o\mid h)$ from rollouts, where hidden-test labels are available afterwards but are never shown to the controller. The controller will keep a Bayesian belief over the eight hidden states, and with at most three decision points, we can solve for the optimal policy with backward induction, which we will compare to a solution using QMDP. Since the proposal, we have made changes such as dropping the agent's self-reported confidence and narrowing the observations to signals we can record exactly. We also compute cost in tokens rather than runtime, and limit the controller to one recovery per run rather than a sequence, following our proposal's plan of taking one action from an intermediate state.
+
+\section{Progress Since Proposal}
+
+\textbf{Harness and tasks.} We developed a harness that makes checkpoints in both the code and the agent's conversation, so every option starts from the same state. We have the code run in a sandbox without network access, and every call is counted against a spending cap. Our grading uses hidden tests that the agent never sees. We also wrote baselines and an offline policy evaluator. Our first benchmarks, using RefactorBench, needed fixed checkers and new tests, and even then Haiku found it too easy (with 55 of 60 runs submitted before the first decision point). We then chose to benchmark using recent GitHub issues on SWE-rebench, where 13 of 24 runs ended unsolved and 11 of 18 early submissions were wrong. Reading every failing run, we found one genuinely wrong fix that the agent hid by editing an existing test, and two tasks whose hidden tests demanded behavior the issue never asked for, which we dropped. We thus far have 33 usable tasks: 24 for development and 9 held out.
+
+\textbf{Initial comparison of recovery options.} We ran our experiment on the first ten development tasks. We first did one normal attempt per task, then every option three times from every decision point, each graded on the hidden tests. This took 1,262 calls and \$0.67. Again, Haiku usually succeeds without help, and nine of ten attempts ended correct. Only three decision points were caught unsolved. When an attempt is in trouble, though, we found that options differ quite starkly. As an example, on one task that was unsolved at step 10, continuing fixed it in three of three tries, resetting context in two of three tries, and restarting in none of them, while on the task with the hidden wrong fix, all 21 recovery branches failed. It seems that restarting does the worst (46\% success at step 10 vs.\ 88\% for continuing), mostly because it gets only ten steps to redo the work. We found that stopping once the agent submits and its visible tests pass had the same success as always continuing (90\%) but with 16\% fewer tokens. These runs also highlight why this problem is partially observable, as across the 204 graded end states, it turned out that passing visible tests raised the chance of hidden success only from 69\% to 79\%.
+
+\section{Revised Timeline}
+
+By November 20 we want to run the remaining fourteen development tasks. By November 25 we will fit $T$ and $O$ and compare the POMDP policy with the baselines, fitting on all tasks except the one being tested. From then on, we will prepare the final report, with held-out tasks evaluated once at the end. As of now, our main concern is that outcomes depend mostly on the task, and this is problematic since it limits what only a few tasks can show. We would especially like feedback on whether one recovery per run is a reasonable scope, and on defining the attempt status by which option succeeds rather than fitting it as a latent variable.
+
+\textbf{AI disclosure.} We used AI to generate the vast majority of the code for the project so far, as well as to conduct more research, but all write-ups and underlying methodologies have been ours. We did ask AI to make the template for this write-up, however, as one was not provided.
+
+\end{document}

@@ -74,7 +74,16 @@ def history_for_resume(messages: list[dict], continue_after_submit: str) -> list
     msgs = copy.deepcopy(messages)
     if msgs and msgs[-1].get("role") == "exit":
         msgs.pop()
-        msgs.append({"role": "user", "content": continue_after_submit})
+        # With tool calling, the submission is a tool call whose result the exit marker
+        # replaced. The API requires every tool call to be answered by a tool result, so
+        # the nudge goes there (fixed, neutral text either way). Found in the first real
+        # stage 2 branch, Nov 12; the fake model sends no tool calls.
+        last = msgs[-1] if msgs else {}
+        pending = [c["id"] for c in (last.get("tool_calls") or [])] if last.get("role") == "assistant" else []
+        if pending:
+            msgs += [{"role": "tool", "tool_call_id": i, "content": continue_after_submit} for i in pending]
+        else:
+            msgs.append({"role": "user", "content": continue_after_submit})
     return msgs
 
 
