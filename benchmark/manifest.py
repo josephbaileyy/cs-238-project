@@ -95,3 +95,86 @@ def test_spec(task: Task) -> dict:
         "mutants": spec.get("mutants", []),
         "alternatives": spec.get("alternatives", []),
     }
+
+
+# --- combined tasks (Nov 10 difficulty probe; benchmark/combined.toml) -----------------
+
+COMBINED_PATH = BENCH_DIR / "combined.toml"
+
+
+@dataclass(frozen=True)
+class CombinedTask:
+    """Several RefactorBench tasks on one repository, done in a single episode."""
+    id: str
+    repo: str
+    components: tuple          # Task objects, in prompt order
+    split: str = "dev"
+    kind: str = "combined"
+
+    def prompt(self, variant: str = "base") -> str:
+        parts = [f"Part {i}:\n{t.prompt(variant)}" for i, t in enumerate(self.components, start=1)]
+        return (f"This task has {len(parts)} parts. Complete all of them in this repository.\n\n"
+                + "\n\n".join(parts))
+
+
+def load_combined() -> list[CombinedTask]:
+    with open(COMBINED_PATH, "rb") as f:
+        data = tomllib.load(f)
+    tasks = {t.id: t for t in load()["task_objs"]}
+    out = []
+    for c in data["combined"]:
+        comps = tuple(tasks[i] for i in c["components"])
+        repos = {t.repo for t in comps}
+        if len(repos) != 1:
+            raise ValueError(f"{c['id']}: components span repos {repos}")
+        out.append(CombinedTask(id=c["id"], repo=repos.pop(), components=comps, split=c.get("split", "dev")))
+    return out
+
+
+def combined_reference_patch(task_id: str) -> Path:
+    return BENCH_DIR / "references" / "combined" / f"{task_id}.patch"
+
+
+def _dedupe_groups(groups: list[list[str]]) -> list[list[str]]:
+    out = []
+    for g in groups:
+        if list(g) not in out:
+            out.append(list(g))
+    return out
+
+
+def combined_spec(task: CombinedTask) -> dict:
+    comps = {t.id: test_spec(t) for t in task.components}
+    first = next(iter(comps.values()))
+    return {
+        "kind": "combined",
+        "visible": _dedupe_groups([g for s in comps.values() for g in s["visible"]]),
+        "deselect": first["deselect"],
+        "reference_patch": combined_reference_patch(task.id),
+        "components": comps,
+    }
+
+
+def spec_for(task) -> dict:
+    """Test spec for any task kind: a RefactorBench task, a combined task, or an issue task."""
+    kind = getattr(task, "kind", "refactorbench")
+    if kind == "combined":
+        return combined_spec(task)
+    if kind == "issue":
+        import issues  # noqa: PLC0415  (benchmark/issues.py)
+        return issues.spec(task)
+    return test_spec(task)
+
+
+def task_env(task) -> tuple[Path, Path, str]:
+    """(snapshot repo, venv, base commit) for any task kind."""
+    if getattr(task, "kind", "refactorbench") == "issue":
+        import issues  # noqa: PLC0415
+        return issues.snapshot_dir(task.id), issues.venv_dir(task.id), task.base_snapshot_commit
+    return snapshot_dir(task.repo), venv_dir(task.repo), load()["repos"][task.repo]["base_commit"]
+
+
+def all_tasks() -> list:
+    """Every runnable task: RefactorBench, combined, and validated issue tasks."""
+    import issues  # noqa: PLC0415
+    return load()["task_objs"] + load_combined() + issues.load_tasks()

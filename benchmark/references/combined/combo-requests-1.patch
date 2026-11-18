@@ -1,0 +1,393 @@
+diff --git a/src/requests/__init__.py b/src/requests/__init__.py
+index 051cda1..1b58e53 100644
+--- a/src/requests/__init__.py
++++ b/src/requests/__init__.py
+@@ -38,11 +38,11 @@ is at <https://requests.readthedocs.io>.
+ :license: Apache 2.0, see LICENSE for more details.
+ """
+ 
+-import warnings
++import warnings as _warnings
+ 
+ import urllib3
+ 
+-from .exceptions import RequestsDependencyWarning
++from .warnings import RequestsDependencyWarning
+ 
+ try:
+     from charset_normalizer import __version__ as charset_normalizer_version
+@@ -83,7 +83,7 @@ def check_compatibility(urllib3_version, chardet_version, charset_normalizer_ver
+         # charset_normalizer >= 2.0.0 < 4.0.0
+         assert (2, 0, 0) <= (major, minor, patch) < (4, 0, 0)
+     else:
+-        warnings.warn(
++        _warnings.warn(
+             "Unable to find acceptable character detection dependency "
+             "(chardet or charset_normalizer).",
+             RequestsDependencyWarning,
+@@ -101,7 +101,7 @@ def _check_cryptography(cryptography_version):
+         warning = "Old version of cryptography ({}) may cause slowdown.".format(
+             cryptography_version
+         )
+-        warnings.warn(warning, RequestsDependencyWarning)
++        _warnings.warn(warning, RequestsDependencyWarning)
+ 
+ 
+ # Check imported dependencies for compatibility.
+@@ -110,7 +110,7 @@ try:
+         urllib3.__version__, chardet_version, charset_normalizer_version
+     )
+ except (AssertionError, ValueError):
+-    warnings.warn(
++    _warnings.warn(
+         "urllib3 ({}) or chardet ({})/charset_normalizer ({}) doesn't match a supported "
+         "version!".format(
+             urllib3.__version__, chardet_version, charset_normalizer_version
+@@ -142,7 +142,7 @@ except ImportError:
+ # urllib3's DependencyWarnings should be silenced.
+ from urllib3.exceptions import DependencyWarning
+ 
+-warnings.simplefilter("ignore", DependencyWarning)
++_warnings.simplefilter("ignore", DependencyWarning)
+ 
+ # Set default logging handler to avoid "No handler found" warnings.
+ import logging
+@@ -165,7 +165,6 @@ from .api import delete, get, head, options, patch, post, put, request
+ from .exceptions import (
+     ConnectionError,
+     ConnectTimeout,
+-    FileModeWarning,
+     HTTPError,
+     JSONDecodeError,
+     ReadTimeout,
+@@ -177,8 +176,9 @@ from .exceptions import (
+ from .models import PreparedRequest, Request, Response
+ from .sessions import Session, session
+ from .status_codes import codes
++from .warnings import FileModeWarning
+ 
+ logging.getLogger(__name__).addHandler(NullHandler())
+ 
+ # FileModeWarnings go off per the default.
+-warnings.simplefilter("default", FileModeWarning, append=True)
++_warnings.simplefilter("default", FileModeWarning, append=True)
+diff --git a/src/requests/adapters.py b/src/requests/adapters.py
+index 9a58b16..cb04ee2 100644
+--- a/src/requests/adapters.py
++++ b/src/requests/adapters.py
+@@ -463,7 +463,7 @@ class HTTPAdapter(BaseAdapter):
+         :rtype:
+             urllib3.ConnectionPool
+         """
+-        proxy = select_proxy(request.url, proxies)
++        proxy = select_proxy(request.url, proxies, log=True)
+         try:
+             host_params, pool_kwargs = self.build_connection_pool_key_attributes(
+                 request,
+@@ -513,7 +513,7 @@ class HTTPAdapter(BaseAdapter):
+             ),
+             DeprecationWarning,
+         )
+-        proxy = select_proxy(url, proxies)
++        proxy = select_proxy(url, proxies, log=True)
+ 
+         if proxy:
+             proxy = prepend_scheme_if_needed(proxy, "http")
+@@ -557,7 +557,7 @@ class HTTPAdapter(BaseAdapter):
+         :param proxies: A dictionary of schemes or schemes and hosts to proxy URLs.
+         :rtype: str
+         """
+-        proxy = select_proxy(request.url, proxies)
++        proxy = select_proxy(request.url, proxies, log=True)
+         scheme = urlparse(request.url).scheme
+ 
+         is_proxied_http_request = proxy and scheme != "https"
+diff --git a/src/requests/exceptions.py b/src/requests/exceptions.py
+index 83986b4..aae7ab6 100644
+--- a/src/requests/exceptions.py
++++ b/src/requests/exceptions.py
+@@ -134,18 +134,3 @@ class RetryError(RequestException):
+ 
+ class UnrewindableBodyError(RequestException):
+     """Requests encountered an error when trying to rewind a body."""
+-
+-
+-# Warnings
+-
+-
+-class RequestsWarning(Warning):
+-    """Base warning for Requests."""
+-
+-
+-class FileModeWarning(RequestsWarning, DeprecationWarning):
+-    """A file was opened in text mode, but Requests determined its binary length."""
+-
+-
+-class RequestsDependencyWarning(RequestsWarning):
+-    """An imported dependency doesn't match the expected version range."""
+diff --git a/src/requests/models.py b/src/requests/models.py
+index 8f56ca7..ee89a2a 100644
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -59,11 +59,11 @@ from .utils import (
+     guess_filename,
+     guess_json_utf,
+     iter_slices,
++    key_val_convert,
+     parse_header_links,
+     requote_uri,
+     stream_decode_response_unicode,
+     super_len,
+-    to_key_val_list,
+ )
+ 
+ #: The set of HTTP status codes that indicate an automatically
+@@ -118,7 +118,7 @@ class RequestEncodingMixin:
+             return data
+         elif hasattr(data, "__iter__"):
+             result = []
+-            for k, vs in to_key_val_list(data):
++            for k, vs in key_val_convert(data, to_dict=False):
+                 if isinstance(vs, basestring) or not hasattr(vs, "__iter__"):
+                     vs = [vs]
+                 for v in vs:
+@@ -149,8 +149,8 @@ class RequestEncodingMixin:
+             raise ValueError("Data must not be a string.")
+ 
+         new_fields = []
+-        fields = to_key_val_list(data or {})
+-        files = to_key_val_list(files or {})
++        fields = key_val_convert(data or {}, to_dict=False)
++        files = key_val_convert(files or {}, to_dict=False)
+ 
+         for field, val in fields:
+             if isinstance(val, basestring) or not hasattr(val, "__iter__"):
+diff --git a/src/requests/sessions.py b/src/requests/sessions.py
+index b387bc3..b3b895b 100644
+--- a/src/requests/sessions.py
++++ b/src/requests/sessions.py
+@@ -39,16 +39,16 @@ from .models import (  # noqa: F401
+ from .status_codes import codes
+ from .structures import CaseInsensitiveDict
+ from .utils import (  # noqa: F401
+-    DEFAULT_PORTS,
+     default_headers,
++    DEFAULT_PORTS,
+     get_auth_from_url,
+     get_environ_proxies,
+     get_netrc_auth,
++    key_val_convert,
+     requote_uri,
+     resolve_proxies,
+     rewind_body,
+     should_bypass_proxies,
+-    to_key_val_list,
+ )
+ 
+ # Preferred clock, based on which one is more accurate on a given system.
+@@ -76,8 +76,8 @@ def merge_setting(request_setting, session_setting, dict_class=OrderedDict):
+     ):
+         return request_setting
+ 
+-    merged_setting = dict_class(to_key_val_list(session_setting))
+-    merged_setting.update(to_key_val_list(request_setting))
++    merged_setting = dict_class(key_val_convert(session_setting, to_dict=False))
++    merged_setting.update(key_val_convert(request_setting, to_dict=False))
+ 
+     # Remove keys that are set to None. Extract keys first to avoid altering
+     # the dictionary during iteration.
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 699683e..13b3fa0 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -9,6 +9,7 @@ that are also useful for external consumption.
+ import codecs
+ import contextlib
+ import io
++import logging
+ import os
+ import re
+ import socket
+@@ -52,12 +53,14 @@ from .compat import (
+ )
+ from .cookies import cookiejar_from_dict
+ from .exceptions import (
+-    FileModeWarning,
+     InvalidHeader,
+     InvalidURL,
+     UnrewindableBodyError,
+ )
+ from .structures import CaseInsensitiveDict
++from .warnings import FileModeWarning
++
++logger = logging.getLogger(__name__)
+ 
+ NETRC_FILES = (".netrc", "_netrc")
+ 
+@@ -318,49 +321,24 @@ def atomic_open(filename):
+         raise
+ 
+ 
+-def from_key_val_list(value):
++def key_val_convert(value, to_dict=True):
+     """Take an object and test to see if it can be represented as a
+-    dictionary. Unless it can not be represented as such, return an
+-    OrderedDict, e.g.,
++    dictionary. If ``to_dict`` is true, return an OrderedDict (the former
++    ``from_key_val_list``); otherwise return a list of tuples (the former
++    ``to_key_val_list``), e.g.,
+ 
+     ::
+ 
+-        >>> from_key_val_list([('key', 'val')])
+-        OrderedDict([('key', 'val')])
+-        >>> from_key_val_list('string')
+-        Traceback (most recent call last):
+-        ...
+-        ValueError: cannot encode objects that are not 2-tuples
+-        >>> from_key_val_list({'key': 'val'})
++        >>> key_val_convert([('key', 'val')])
+         OrderedDict([('key', 'val')])
+-
+-    :rtype: OrderedDict
+-    """
+-    if value is None:
+-        return None
+-
+-    if isinstance(value, (str, bytes, bool, int)):
+-        raise ValueError("cannot encode objects that are not 2-tuples")
+-
+-    return OrderedDict(value)
+-
+-
+-def to_key_val_list(value):
+-    """Take an object and test to see if it can be represented as a
+-    dictionary. If it can be, return a list of tuples, e.g.,
+-
+-    ::
+-
+-        >>> to_key_val_list([('key', 'val')])
+-        [('key', 'val')]
+-        >>> to_key_val_list({'key': 'val'})
++        >>> key_val_convert({'key': 'val'}, to_dict=False)
+         [('key', 'val')]
+-        >>> to_key_val_list('string')
++        >>> key_val_convert('string')
+         Traceback (most recent call last):
+         ...
+         ValueError: cannot encode objects that are not 2-tuples
+ 
+-    :rtype: list
++    :rtype: OrderedDict or list
+     """
+     if value is None:
+         return None
+@@ -368,6 +346,9 @@ def to_key_val_list(value):
+     if isinstance(value, (str, bytes, bool, int)):
+         raise ValueError("cannot encode objects that are not 2-tuples")
+ 
++    if to_dict:
++        return OrderedDict(value)
++
+     if isinstance(value, Mapping):
+         value = value.items()
+ 
+@@ -838,16 +819,20 @@ def get_environ_proxies(url, no_proxy=None):
+         return getproxies()
+ 
+ 
+-def select_proxy(url, proxies):
++def select_proxy(url, proxies, log=False):
+     """Select a proxy for the url, if applicable.
+ 
+     :param url: The url being for the request
+     :param proxies: A dictionary of schemes or schemes and hosts to proxy URLs
++    :param log: Boolean declaring whether to log the selected proxy
+     """
+     proxies = proxies or {}
+     urlparts = urlparse(url)
+     if urlparts.hostname is None:
+-        return proxies.get(urlparts.scheme, proxies.get("all"))
++        proxy = proxies.get(urlparts.scheme, proxies.get("all"))
++        if log:
++            logger.debug("Selected proxy for %s: %s", url, proxy)
++        return proxy
+ 
+     proxy_keys = [
+         urlparts.scheme + "://" + urlparts.hostname,
+@@ -861,6 +846,8 @@ def select_proxy(url, proxies):
+             proxy = proxies[proxy_key]
+             break
+ 
++    if log:
++        logger.debug("Selected proxy for %s: %s", url, proxy)
+     return proxy
+ 
+ 
+diff --git a/src/requests/warnings.py b/src/requests/warnings.py
+new file mode 100644
+index 0000000..17e717b
+--- /dev/null
++++ b/src/requests/warnings.py
+@@ -0,0 +1,18 @@
++"""
++requests.warnings
++~~~~~~~~~~~~~~~~~
++
++This module contains the set of Requests' warnings.
++"""
++
++
++class RequestsWarning(Warning):
++    """Base warning for Requests."""
++
++
++class FileModeWarning(RequestsWarning, DeprecationWarning):
++    """A file was opened in text mode, but Requests determined its binary length."""
++
++
++class RequestsDependencyWarning(RequestsWarning):
++    """An imported dependency doesn't match the expected version range."""
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 5e9b56e..a6d1e59 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -28,6 +28,7 @@ from requests.utils import (
+     is_ipv4_address,
+     is_valid_cidr,
+     iter_slices,
++    key_val_convert,
+     parse_dict_header,
+     parse_header_links,
+     prepend_scheme_if_needed,
+@@ -36,7 +37,6 @@ from requests.utils import (
+     set_environ,
+     should_bypass_proxies,
+     super_len,
+-    to_key_val_list,
+     to_native_string,
+     unquote_header_value,
+     unquote_unreserved,
+@@ -163,11 +163,11 @@ class TestToKeyValList:
+         ),
+     )
+     def test_valid(self, value, expected):
+-        assert to_key_val_list(value) == expected
++        assert key_val_convert(value, to_dict=False) == expected
+ 
+     def test_invalid(self):
+         with pytest.raises(ValueError):
+-            to_key_val_list("string")
++            key_val_convert("string", to_dict=False)
+ 
+ 
+ class TestUnquoteHeaderValue:
+@@ -530,7 +530,7 @@ mixed_proxies = {
+ )
+ def test_select_proxies(url, expected, proxies):
+     """Make sure we can select per-host proxies correctly."""
+-    assert select_proxy(url, proxies) == expected
++    assert select_proxy(url, proxies, log=True) == expected
+ 
+ 
+ @pytest.mark.parametrize(

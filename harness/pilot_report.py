@@ -163,6 +163,8 @@ def stage1(runs: list[dict]) -> dict:
             rec = {"fail_fixed": not h["all_passed_fixed"], "fail_original": not h["all_passed_original"],
                    "visible_pass": bool((row.get("visible") or {}).get("all_passed")),
                    "submitted": bool(row.get("submitted_at_checkpoint"))}
+            if "parts" in h:   # combined tasks: fraction of components solved (partial credit)
+                rec["parts_solved_fixed"] = h["parts_passed_fixed"] / h["parts"]
             cls = _point_class(row["decision_point"], kinds.get(row["decision_point"], "fixed"))
             cells[(variant, cls)].append(rec)
             per_task[(r["manifest"]["task_id"], variant, cls)].append(rec)
@@ -255,7 +257,7 @@ def to_markdown(stage: str, report: dict) -> str:
                       if m["growth_per_step"] is not None else "| growth per step | n/a | |",
                       f"| output per step (tokens) | {m['output_per_step']:.0f} | {estimate.SCENARIOS['central']['out']:,} / {estimate.SCENARIOS['high']['out']:,} |",
                       f"| cost ($) | {m['cost_usd']:.4f} | {m['estimate_central_cost_usd'] or 0:.4f} (central, same call count) |"]
-    if stage == "stage1":
+    if stage == "stage1" or stage.startswith("probe-"):
         s1 = report["stage1"]
         lines += ["## Held-out failure rate at each checkpoint, by prompt variant", "",
                   f"Target band ({s1['target_band']}).", "",
@@ -268,7 +270,7 @@ def to_markdown(stage: str, report: dict) -> str:
                   "|---|---:|---:|---:|"]
         lines += [f"| {k} | {v['n']} | {v.get('fail_fixed', '')} | {v.get('fail_original', '')} |" for k, v in s1["by_task"].items()]
         lines += ["", "</details>"]
-    if stage == "stage2":
+    if stage.startswith("stage2"):
         s2 = report["stage2"]
         lines += ["## Go/no-go inputs", "",
                   f"- Episodes: {s2['episodes']}. Natural unsolved checkpoints (held-out fail when stopping): "
@@ -295,9 +297,9 @@ def write(stage_dir: Path, cfg: dict | None = None) -> dict:
     report = {"stage": stage, "spend": spend(runs, cfg)}
     if stage == "stage0":
         report["stage0"] = stage0(runs)
-    elif stage == "stage1":
+    elif stage == "stage1" or stage.startswith("probe-"):
         report["stage1"] = stage1(runs)
-    elif stage == "stage2":
+    elif stage.startswith("stage2"):
         report["stage2"] = stage2(runs)
     (stage_dir / "report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")
     (stage_dir / "REPORT.md").write_text(to_markdown(stage, report))
