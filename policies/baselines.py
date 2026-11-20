@@ -10,6 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 ACTIONS = ("continue", "reset_context", "rollback", "restart", "stop")
+# Optional arms (harness/actions.py EXTRA_ARMS): restart with the rest of the step cap.
+# Offered only when every episode has data for them.
+EXTRA_ACTIONS = ("restart_full",)
 
 
 @dataclass(frozen=True)
@@ -100,7 +103,7 @@ class FixedAction(Policy):
     """Take one action at the first decision point it is offered (README: each single fixed action)."""
 
     def __init__(self, action: str):
-        assert action in ACTIONS
+        assert action in ACTIONS + EXTRA_ACTIONS
         self.action = action
         self.name = f"fixed-{action}" if action != "continue" else "always-continue"
 
@@ -108,12 +111,13 @@ class FixedAction(Policy):
         return self.action
 
 
-def baselines(k_values=(1, 2)) -> list[Policy]:
+def baselines(k_values=(1, 2), extra_actions=()) -> list[Policy]:
     """The README's baseline set: always continue, stop on submit + visible pass (the
     naive visible-pass-only rule is included as a labeled reference), restart after k
     failures, each single fixed action, plus scheduled reset."""
     out: list[Policy] = [AlwaysContinue(), StopOnSubmitAndVisiblePass(), StopOnVisiblePass()]
     out += [RestartAfterKFailures(k) for k in k_values]
     out += [FixedAction(a) for a in ACTIONS if a != "continue"]
+    out += [FixedAction(a) for a in extra_actions]
     out += [ResetOnSchedule()]
     return out

@@ -179,11 +179,14 @@ def stage1(runs: list[dict]) -> dict:
 
 # --- stage 2 ------------------------------------------------------------------------
 
-def stage2(runs: list[dict]) -> dict:
-    from policies.baselines import baselines
-    from policies.evaluate import Episode, evaluate
+def stage2(runs: list[dict], supplements: Path | None = None) -> dict:
+    """supplements: a directory of extra-arm-only runs (stage2-restart-full) merged into
+    the episodes they were made from."""
+    from policies.baselines import EXTRA_ACTIONS, baselines
+    from policies.evaluate import Episode, evaluate, has_action, supplements_for
 
-    episodes = [Episode.load(r["dir"]) for r in runs if r["summary"].get("status") == "complete"]
+    episodes = [Episode.load(r["dir"], supplements_for(r["dir"], supplements))
+                for r in runs if r["summary"].get("status") == "complete"]
     by_action = defaultdict(list)
     spreads = []
     unsolved = []
@@ -205,7 +208,8 @@ def stage2(runs: list[dict]) -> dict:
                 unsolved.append({"task": ep.task_id, "run": ep.run_dir.name, "decision_point": label,
                                  "step": cp["step"], "visible_pass": bool((cp.get("visible") or {}).get("all_passed")),
                                  "submitted": bool(cp.get("submitted"))})
-    results = evaluate(baselines(), episodes, lambdas=(0.0, 1.0, 10.0, 100.0)) if episodes else {}
+    extra = [a for a in EXTRA_ACTIONS if episodes and all(has_action(e, a) for e in episodes)]
+    results = evaluate(baselines(extra_actions=extra), episodes, lambdas=(0.0, 1.0, 10.0, 100.0)) if episodes else {}
     return {
         "episodes": len(episodes),
         "success_by_point_and_action": {f"{p} | {a}": {"tasks": len(v), "mean_success_fixed": round(mean(v), 3)}
@@ -295,12 +299,16 @@ def write(stage_dir: Path, cfg: dict | None = None) -> dict:
     stage = stage_dir.name
     runs = load_runs(stage_dir)
     report = {"stage": stage, "spend": spend(runs, cfg)}
+    # Extra-arm runs are analysed together with the stage2-issues runs they extend.
+    s2_runs, s2_sup = runs, stage_dir.parent / "stage2-restart-full"
+    if stage == "stage2-restart-full":
+        s2_runs, s2_sup = load_runs(stage_dir.parent / "stage2-issues"), stage_dir
     if stage == "stage0":
         report["stage0"] = stage0(runs)
     elif stage == "stage1" or stage.startswith("probe-"):
         report["stage1"] = stage1(runs)
     elif stage.startswith("stage2"):
-        report["stage2"] = stage2(runs)
+        report["stage2"] = stage2(s2_runs, s2_sup if stage.startswith("stage2-") else None)
     (stage_dir / "report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")
     (stage_dir / "REPORT.md").write_text(to_markdown(stage, report))
     return report

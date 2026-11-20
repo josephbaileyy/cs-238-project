@@ -5,6 +5,11 @@
 Each RUN_DIR is one harness run (one task, one base trajectory): outcomes.jsonl,
 ledger.jsonl and checkpoints/*.json as written by harness/run.py.
 
+--supplements DIR: a directory of extra-arm-only runs (harness/run.py checkpoints_from,
+e.g. runs/stage2-restart-full). Each one's outcomes and ledger are merged into the
+episode it was made from (matched by manifest "checkpoints_from" run name), so arms
+added later (restart_full) are evaluated on the same decision points.
+
 How a policy is played on an episode:
 - It is asked for an action at each decision point of the base trajectory, in order.
 - "continue" at a decision point that has a later one follows the base trajectory to it.
@@ -36,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
 
-from .baselines import Observation, Policy, baselines
+from .baselines import EXTRA_ACTIONS, Observation, Policy, baselines
 
 TOKEN_KEYS = ("input", "cache_write", "cache_read", "output")
 
@@ -46,6 +51,32 @@ def _read_json(path: Path):
         with gzip.open(path, "rt") as f:
             return json.load(f)
     return json.loads(path.read_text())
+
+
+def _rows(run_dir: Path) -> list[dict]:
+    return [json.loads(l) for l in (run_dir / "outcomes.jsonl").read_text().splitlines() if l]
+
+
+def _ledger(run_dir: Path) -> list[dict]:
+    f = run_dir / "ledger.jsonl"
+    return [json.loads(l) for l in f.read_text().splitlines() if l] if f.exists() else []
+
+
+def supplements_for(run_dir: Path, root: Path | None) -> list[Path]:
+    """Extra-arm-only runs under root that were made from run_dir's checkpoints."""
+    if not root or not Path(root).is_dir():
+        return []
+    out = []
+    for m in sorted(Path(root).glob("*/manifest.json")):
+        src = json.loads(m.read_text()).get("checkpoints_from")
+        if src and Path(src).name == Path(run_dir).name and (m.parent / "outcomes.jsonl").exists():
+            out.append(m.parent)
+    return out
+
+
+def has_action(ep: "Episode", action: str) -> bool:
+    """Every decision point of the episode has outcomes for action."""
+    return all((c["label"], action) in ep.outcomes for c in ep.checkpoints)
 
 
 def _tokens(entries) -> int:
@@ -75,14 +106,22 @@ class Episode:
     base_entries: list[dict]                      # ledger entries of the base trajectory
 
     @classmethod
-    def load(cls, run_dir: Path) -> "Episode":
+    def load(cls, run_dir: Path, supplements=()) -> "Episode":
         run_dir = Path(run_dir)
         manifest = json.loads((run_dir / "manifest.json").read_text())
-        ledger = [json.loads(l) for l in (run_dir / "ledger.jsonl").read_text().splitlines() if l] \
-            if (run_dir / "ledger.jsonl").exists() else []
+        ledger, rows = _ledger(run_dir), _rows(run_dir)
         cps = sorted((_read_json(p) for p in (run_dir / "checkpoints").glob("*.json*")),
                      key=lambda c: c["step"])   # plain (harness output) or gzipped (runs/ in the repo)
-        rows = [json.loads(l) for l in (run_dir / "outcomes.jsonl").read_text().splitlines() if l]
+        labels = {c["label"] for c in cps}
+        have = {(r["decision_point"], r["action"]) for r in rows}
+        for sup in supplements:   # extra-arm-only runs made from this run's checkpoints
+            sup_rows = _rows(Path(sup))
+            clash = {(r["decision_point"], r["action"]) for r in sup_rows} & have
+            if clash or not {r["decision_point"] for r in sup_rows} <= labels:
+                raise ValueError(f"{sup} does not fit {run_dir}: {sorted(clash) or 'unknown decision points'}")
+            rows += sup_rows
+            have |= {(r["decision_point"], r["action"]) for r in sup_rows}
+            ledger += [e for e in _ledger(Path(sup)) if e["branch"] != "base"]
         base = [e for e in ledger if e["branch"] == "base"]
         by_branch = defaultdict(list)
         for e in ledger:
@@ -180,9 +219,11 @@ def main() -> None:
     ap.add_argument("runs", nargs="+", type=Path)
     ap.add_argument("--lambdas", nargs="*", type=float, default=[0.0, 1.0, 10.0, 100.0])
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--supplements", type=Path, help="directory of extra-arm-only runs to merge")
     args = ap.parse_args()
-    episodes = [Episode.load(r) for r in args.runs]
-    results = evaluate(baselines(), episodes, args.lambdas)
+    episodes = [Episode.load(r, supplements_for(r, args.supplements)) for r in args.runs]
+    extra = [a for a in EXTRA_ACTIONS if episodes and all(has_action(e, a) for e in episodes)]
+    results = evaluate(baselines(extra_actions=extra), episodes, args.lambdas)
     print(f"{len(episodes)} episodes, {len({e.task_id for e in episodes})} tasks")
     print(f"{'policy':28} {'succ(fixed)':>11} {'succ(orig)':>10} {'false-acc':>9} {'tokens':>10} {'cost $':>8}")
     for name, r in results.items():

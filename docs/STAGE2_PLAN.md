@@ -83,3 +83,46 @@ python3 benchmark/issues.py build                                    # new tasks
 
 - Everything run so far (stage 1, probes A and B) was **base trajectories only**, i.e. difficulty calibration.
 - No recovery action (reset, rollback, restart, continue from a checkpoint) has been run yet. Stage 2 is the first real comparison.
+
+## Restart with the remaining step budget (Nov 18, branch `restart-full-budget`)
+
+Team decision (Jo, PR #28): keep the 10-step restart as the main, cost-matched comparison, and add a separate arm.
+
+- **`restart_full`**: original files and a fresh history, like restart, but it gets the rest of the 30-step cap (`step_cap − decision step`) instead of 10 steps.
+  - At step 10 that is 20 steps. At an early submission at step 6, it is 24 steps.
+  - At step 20 only 10 steps are left, so it is exactly restart, and the runner reuses restart's samples.
+- It is an extra arm, not a sixth action. It is on through `[schedule] extra_arms = ["restart_full"]` in `harness/config/pilot.toml`.
+- **New stage2-issues runs** (the remaining 14 dev tasks) include it automatically.
+- **The first 10 runs** get it from a new stage, `stage2-restart-full`.
+  - It reads each finished run's saved decision points and runs only `restart_full` there.
+  - It makes no new base trajectories and doesn't touch the committed runs.
+  - Its outcomes go to `runs/stage2-restart-full/` and are merged into the stage 2 report and the evaluator (`python -m policies.evaluate ... --supplements runs/stage2-restart-full`).
+- Baselines get `fixed-restart_full` once every episode has the arm.
+
+**Worst case calls** (each branch uses its whole budget):
+
+| | Calls |
+|---|---|
+| Remaining 14 dev tasks (full stage2-issues with the arm, ≤ 337 each) | ≤ 4,718 |
+| `restart_full` on the first 10 runs (from their actual decision points) | ≤ 936 |
+| Already spent | 2,364 |
+| **Total** | **≤ ~8,000** |
+
+That fits under the proposed 10,000-call cap, at about $0.0005 per call, so roughly $3–4.
+
+**Caps (approved by Andres, Nov 19, now set):**
+- Raise `max_total_calls` (proposed 10,000) and `max_total_cost_usd` (proposed $30).
+- Raise the per-run `max_calls` from 230 to **at least 340**. A full run can now need 337 calls.
+  - The driver now refuses to start a stage whose worst case exceeds the per-run cap, instead of stopping partway.
+
+**Run order (in the VM):**
+```sh
+python -m harness.pilot stage2-issues --approved-plan --no-push        # remaining 14 dev tasks, arm included
+python -m harness.pilot stage2-restart-full --approved-plan --no-push  # restart_full on the first 10
+```
+
+**Checks done on Nov 18:**
+- 49 of 49 harness and policy tests pass in the VM.
+- Fixed a stale test: the early-submit nudge is a tool result since the Nov 12 resume fix.
+- Fixed the zero-cap tests: they now zero the caps themselves.
+- A fake dry run of `stage2-restart-full` on sqlfluff worked: a 20-step budget at step 10, reuse at step 20, and `fixed-restart_full` in the merged report. It cost $0 and wrote nothing to the repo.
