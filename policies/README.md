@@ -1,9 +1,10 @@
-# Policies (issue #7; the belief-based controller comes in #12)
+# Policies (baselines #7; fitted POMDP controller #11, #12)
 
 AI-assisted code (Claude), reviewed by the team; disclose it in the report.
 
 ```sh
 python -m policies.evaluate RUN_DIR [RUN_DIR ...] --lambdas 0 1 10 100 --json results.json
+python -m policies.report_nov25        # fit + leave-one-task-out comparison + figures -> results/nov25/
 ~/.cache/cs238/venvs/harness/bin/python -m pytest policies/tests -q     # ~40 s, no model calls
 ```
 
@@ -34,3 +35,25 @@ Policies are scored on the outcome tables the harness collects, without new mode
   - reward = success − λ·cost, swept over λ, with the best policy per λ (`frontier`)
 
 **Caveat for the analysis.** On refactoring tasks the repo's own tests usually pass on the untouched code, so the naive `reference:stop-on-visible-pass-naive` can stop on unfinished work at the first checkpoint. The fake-model test shows this: it stops at once, with false acceptance 1.0. That's what the false-acceptance metric is for, and why the primary stop baseline also requires the agent to have submitted (team decision, Nov 3). It also means "visible pass" alone is a weak signal of being done, which matters for the observation model in #11.
+
+## Belief-based controller (`pomdp.py`, `report_nov25.py`)
+
+- **Model** (as in the status update):
+  - hidden h = (d, q), with 8 values;
+  - observation o = (submitted, visible pass);
+  - one recovery choice per episode.
+- **Labels** (team choice (a)):
+  - q at a training decision point is S if stopping passes. Otherwise it is the status whose action does best: C = continue, R = reset_context, X = rollback/restart/restart_full. Ties go to the least intervention, and a point where nothing works is X.
+  - d is hard if any point in the task is not S.
+- **Fitting:** the prior, O(o | h), T(h' | h, continue), P(success | h, a) and the branch costs are all estimated by counting. Sparse cells are shrunk toward the estimate pooled over d.
+- **Solving:**
+  - Exact backward induction over the belief. It is two levels deep, because every decision point after cp10 is the last one.
+  - QMDP as the comparison.
+  - The last decision point is detected from the step and whether the agent submitted, never from the evaluator's lookahead `is_last`.
+- **Evaluation:** leave-one-task-out through `evaluate.rollout`, with the same per-task averaging as the baselines.
+- **Report outputs:**
+  - 95% bootstrap intervals over tasks;
+  - a paired interval against the best baseline at each λ;
+  - an observation ablation (`ABLATIONS`, including `visible3`, which separates "visible tests fail" from "no visible test passed");
+  - an oracle upper bound that uses held-out results;
+  - three figures, made only if matplotlib is installed.
