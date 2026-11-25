@@ -54,12 +54,41 @@ python -m policies.report_nov25            # ~7 s; figures need matplotlib
 
 **Suggested framing for the report:** a valid negative result (issue #12: "if a simple rule matches it, that's a valid result"). On this benchmark Haiku either solves a task by itself or fails it whatever we do, so a recovery controller has almost nothing to gain over "continue, and stop on submit + visible pass". The data says this more than the method does.
 
+## Held-out evaluation (run Nov 24, once)
+
+Results are in `results/heldout/REPORT.md` (`python -m policies.heldout_eval`). The run data is in `runs/heldout-issues/`.
+
+- **The run:** 9 tasks, 2,141 calls, $1.57.
+- **Team ledger now:** 7,889 calls / $5.05 of the 10,000 / $30 caps.
+- **The policy:** fitted once on the 24 dev tasks and not changed after seeing held-out data.
+- **One rerun:** schemathesis-3933 crashed partway through a harness bug, not a result.
+  - Cause: a `git diff` with a non-UTF-8 byte while building the rollback prompt.
+  - Fix: `harness/store.py` now decodes with `errors="replace"`, with a regression test.
+  - Only that task was rerun from scratch; its crashed attempt (about 164 calls) is in the ledger. No other task was rerun.
+
+**Findings**
+
+1. **The held-out tasks are much harder than dev.**
+   - Every simple baseline solves 1 of 9 (11%), against about 79% on dev.
+   - The one task always solved is django-environ-592; the other 8 are stuck at cp10.
+   - So the POMDP, fitted on mostly easy tasks, is being tested on a different distribution.
+2. **restart_full is the only thing that helps.**
+   - Fixed-restart_full reaches 0.259 [0.04, 0.56]: it solves schemathesis-3933 on all 3 repeats and sqlglot-7187 on 1 of 3.
+   - It is the best policy at λ ≤ 10. At λ = 0 it equals the oracle.
+   - On dev it never won. This is the clearest held-out difference.
+3. **The POMDP matches the middle of the baselines, not the best.**
+   - λ ≤ 3: 0.111. The paired difference vs. restart_full is [−0.37, 0], so it trails.
+   - λ = 10: 0.011, close to stop-on-submit-and-visible-pass.
+   - λ = 30: worse than the best baseline. Exact picks reset at cp10 on 8 tasks and scores −0.291, against −0.072 for fixed-stop. QMDP scores −0.188.
+   - λ = 100: it stops at once, tying fixed-stop.
+   - Why: it rarely chooses restart_full, because on dev restart_full was expensive and seldom the best action.
+4. **False acceptance is high.** 0.63–0.89: Haiku submits wrong fixes on most held-out tasks. The visible tests don't catch this.
+
+**For the report:** the dev result (nothing to gain over simple rules) does not transfer cleanly. On harder tasks, a long restart helps and our fitted model does not see it. That is distribution shift between dev (mostly solved) and held-out (mostly stuck), with only 9 tasks: the intervals are wide.
+
 ## What's left (Dec 4 report)
 
-- **Held-out evaluation, once:** 9 tasks, at most about 3,000 calls, within the 4,252 left under the cap.
-  - The policy is now fixed: `pomdp.py` with the main observation.
-  - The baselines and the POMDP would be scored on them the same way.
-  - Needs a go from the team: it's API spend, and it can be run only once.
+- ~~Held-out evaluation, once~~: **done Nov 24**; see the section above.
 - **More stuck tasks would help more than anything else.** Options:
   - loosen the selection rule;
   - add a newer SWE-rebench month;

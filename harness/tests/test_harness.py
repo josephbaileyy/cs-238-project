@@ -131,6 +131,15 @@ def test_branches_are_isolated(tmp_path, store):
     assert store.snapshot(b2, cp, "b2") != store.snapshot(b1, cp, "b1")
 
 
+def test_diff_survives_non_utf8_bytes(tmp_path, store):
+    # held-out schemathesis-3933 crashed building a rollback prompt: the diff held a 0xc1 byte
+    ws = store.new_workspace(tmp_path / "ws")
+    cp = store.snapshot(ws, None, "cp")
+    (ws / "latin1.txt").write_bytes(b"caf\xc1 au lait\n")
+    later = store.snapshot(ws, cp, "later")
+    assert "latin1.txt" in store.diff(cp, later)
+
+
 def test_inner_git_violation_is_recorded(tmp_path, store):
     ws = store.new_workspace(tmp_path / "ws")
     env = SandboxEnvironment(workspace=ws, venv=FLASK_VENV)

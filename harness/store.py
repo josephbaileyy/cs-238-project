@@ -39,7 +39,8 @@ GIT_ENV = {
 def git(*args: str, cwd: Path | None = None, env: dict | None = None,
         stdout_bytes: bool = False) -> str | bytes:
     proc = subprocess.run(["git", *args], cwd=cwd, env={**os.environ, **GIT_ENV, **(env or {})},
-                          check=True, capture_output=True, text=not stdout_bytes)
+                          check=True, capture_output=True, text=not stdout_bytes,
+                          errors=None if stdout_bytes else "replace")   # diffs can hold binary bytes
     return proc.stdout if stdout_bytes else proc.stdout.strip()
 
 
