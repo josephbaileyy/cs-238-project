@@ -146,6 +146,9 @@ class TaskRun:
         return BranchAgent(model, env, self.ledger, self.templates, run_id=self.run_id,
                            task_id=self.task.id, branch=branch)
 
+    def _discard(self, workspace) -> None:
+        shutil.rmtree(workspace)
+
     def _visible(self, commit: str) -> dict:
         return grade.visible(self.store, commit, self.venv, self.visible_args, timeout=1800,
                              output_chars=self.out_chars, deselect=self.spec["deselect"])
@@ -231,7 +234,7 @@ class TaskRun:
             if res["exit_status"] != "StepsExhausted":
                 break   # submitted (or gave up) early: no later decision points
         agent.save(self.out / "trajectories" / "base.json")
-        shutil.rmtree(ws)
+        self._discard(ws)
         return cps
 
     def saved_checkpoints(self) -> list[actions.Checkpoint]:
@@ -321,7 +324,7 @@ class TaskRun:
                        "step_budget": steps or self.sched["branch_steps"], "steps_taken": res["steps_taken"], "exit_status": res["exit_status"],
                        "inner_git": self.store.inner_git_state(ws),
                        "visible": _summary(self._visible(end)), "heldout": self._heldout(end)})
-        shutil.rmtree(ws)
+        self._discard(ws)
 
     def run(self) -> dict:
         self._write_manifest()

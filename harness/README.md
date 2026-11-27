@@ -25,6 +25,31 @@ Real model calls are refused unless all of these hold: the API key is in the env
 
 `python -m harness.pilot stage0|stage1|stage2` runs the approved plan in `DRY_RUN_PLAN.md` one gated stage at a time. Each stage writes `runs/<stage>/REPORT.md` and stops. Every run's data and `spend/ledger.jsonl` are committed and pushed after the run. `python3 harness/estimate.py` reproduces the cost estimates. `--fake` runs any stage with the scripted model.
 
+## SWE-bench Pro on Docker (Nov 26)
+
+The 29 hard SWE-bench Pro tasks (`benchmark/swepro/`) run on a second backend: each branch is a container from the task's native arm64 image instead of a bubblewrap sandbox over a host checkout. Everything above the workspace is shared: `BranchAgent`, the actions, the schedule, the ledger and caps, and the outcome rows.
+
+```sh
+python3 -m venv ~/.cache/cs238/venvs/harness && ~/.cache/cs238/venvs/harness/bin/pip install mini-swe-agent==2.4.6 pytest==8.3.5
+~/.cache/cs238/venvs/harness/bin/python -m pytest harness/tests/test_docker.py -q     # ~2 min, fake model, needs Docker + one image
+~/.cache/cs238/venvs/harness/bin/python -m harness.swepro list
+~/.cache/cs238/venvs/harness/bin/python -m harness.swepro run --task openlibrary-53d376b1 --fake-script gold --checkpoints 2 4 --branch-steps 2 --step-cap 6 --repeats 1
+~/.cache/cs238/venvs/harness/bin/python -m harness.swepro batch --stage NAME --split dev --jobs 4 [--approved-plan]
+```
+
+| | bubblewrap backend | Docker backend |
+|---|---|---|
+| Workspace | host dir mounted at `/workspace` | container at `/app`, `--network none`, one per branch |
+| Commands | new process per command | `docker exec` per command (no shell state; files in `/tmp` and background processes last until the branch ends) |
+| Checkpoint | every file but `.git`, in a bare git store | overlay of `/app` against the image, as a tarball on the host (`docker_env.py` docstring lists what is kept) |
+| Visible tests | task's pytest groups | Scale's `run_script.sh` + `parser.py` on the agent's files, for the selected tests that exist in the original repo (none for 8 of the 29 tasks: all their tests are new in the upstream test patch) |
+| Held-out | checker + behavioral tests | Scale's `tests/test.sh` unchanged in a fresh container (resets test files, applies the test patch, all FAIL_TO_PASS + PASS_TO_PASS must pass); the same script that validated each task |
+
+- The host environment never reaches a container: `docker exec` gets only the `-e` flags in `docker_env.EXEC_ENV`. `test_docker.py` checks this with a sentinel key, and checks there is no network.
+- Grading containers for Go tasks share a per-image build cache volume (`cs238-gocache-<task>`). Agent containers never mount it, because it holds compiled held-out tests.
+- `batch` runs tasks in threads. Paid calls from all threads go through one `SharedSpendLog`, which reserves each call's worst case until it is recorded, so the cumulative caps hold exactly as with one runner.
+- Every container carries the label `cs238.harness=1` and `cs238.run=<run id>`; runs remove their own containers when they end.
+
 ## Modules
 
 | File | Role |
@@ -37,6 +62,7 @@ Real model calls are refused unless all of these hold: the API key is in the env
 | `ledger.py` | one JSON line per call (uncached / cache-write / cache-read / output tokens, cost); per-run and cumulative caps |
 | `grade.py` | visible test groups, and held-out grading (original checker, fixed checker, behavioral tests, recorded separately), each on a fresh export of a commit |
 | `run.py` | one task: base trajectory → checkpoints → all branches → graded outcomes |
+| `docker_env.py`, `swepro.py` | Docker backend and SWE-bench Pro tasks/grading/batch driver (section above) |
 | `config/pilot.toml` | worker, schedule, caps, prices, prompt notes |
 | `pilot.py`, `pilot_report.py` | #8 stage driver (gates, persistence, commits) and per-stage report |
 | `estimate.py`, `DRY_RUN_PLAN.md` | token/cost estimator and the approved #8 plan |

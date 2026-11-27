@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -158,6 +159,43 @@ class SpendLog:
     def close(self) -> None:
         fcntl.flock(self._lock, fcntl.LOCK_UN)
         self._lock.close()
+
+
+class SharedSpendLog(SpendLog):
+    """One SpendLog shared by several task threads in one process (harness/swepro.py batch).
+
+    The file lock still keeps other processes out. Within the process, check() reserves
+    the call's worst case until that thread records it, so concurrent checks can't all
+    pass against the same remaining budget: the caps hold exactly as with one runner.
+    """
+
+    def __init__(self, path: Path, *, max_total_calls: int, max_total_cost_usd: float):
+        super().__init__(path, max_total_calls=max_total_calls, max_total_cost_usd=max_total_cost_usd)
+        self._mu = threading.Lock()
+        self._reserved: dict[int, float] = {}
+
+    def check(self, worst_case_usd: float) -> None:
+        with self._mu:
+            self._reserved.pop(threading.get_ident(), None)   # a call that never got recorded
+            n, usd = len(self._reserved), sum(self._reserved.values())
+            if self.calls + n + 1 > self.max_total_calls:
+                raise BudgetExceeded(f"cumulative call cap reached ({self.calls} + {n} in flight"
+                                     f"/{self.max_total_calls}) across all runs in {self.path}")
+            if self.cost + usd + worst_case_usd > self.max_total_cost_usd:
+                raise BudgetExceeded(f"cumulative cost cap: ${self.cost:.4f} spent + ${usd:.4f} in flight, next "
+                                     f"call could cost up to ${worst_case_usd:.4f}, cap ${self.max_total_cost_usd:.2f}")
+            self._reserved[threading.get_ident()] = worst_case_usd
+
+    def append(self, entry: dict) -> None:
+        with self._mu:
+            super().append(entry)
+            self._reserved.pop(threading.get_ident(), None)
+
+    def close(self) -> None:
+        """Task runs call close() when they finish; the batch keeps the lock until release()."""
+
+    def release(self) -> None:
+        super().close()
 
 
 class Ledger:
