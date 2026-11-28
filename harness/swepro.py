@@ -373,6 +373,8 @@ def _overrides(cfg: dict, args) -> None:
         s["step_cap"] = args.step_cap
     if (args.checkpoints or args.branch_steps or args.step_cap) and not args.fake_script:
         sys.exit("schedule overrides are for fake runs only")
+    if args.max_output_tokens:   # Nov 28: rerun of tasks whose replies hit the 4096 limit (recorded in the manifest's config)
+        cfg["worker"]["max_output_tokens"] = args.max_output_tokens
 
 
 def main() -> None:
@@ -392,6 +394,7 @@ def main() -> None:
     bt.add_argument("--checkpoints", type=int, nargs="+")
     bt.add_argument("--branch-steps", type=int)
     bt.add_argument("--step-cap", type=int)
+    bt.add_argument("--max-output-tokens", type=int, help="override [worker] max_output_tokens")
     bt.add_argument("--plan", action="store_true", help="print the plan and exit (no model calls)")
     bt.add_argument("--approved-plan", action="store_true", help="required for real model calls")
     r = sub.add_parser("run")
@@ -405,6 +408,7 @@ def main() -> None:
     r.add_argument("--step-cap", type=int)
     r.add_argument("--base-only", action="store_true")
     r.add_argument("--fake-script", choices=["noop", "gold"], help="scripted model (no API)")
+    r.add_argument("--max-output-tokens", type=int, help="override [worker] max_output_tokens")
     r.add_argument("--plan", action="store_true")
     r.add_argument("--approved-plan", action="store_true", help="required for real model calls")
     args = ap.parse_args()
