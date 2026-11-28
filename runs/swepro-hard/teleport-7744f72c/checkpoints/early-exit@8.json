@@ -1,0 +1,873 @@
+{
+ "label": "early-exit@8",
+ "step": 8,
+ "commit": "image",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a helpful assistant that can interact with a computer."
+  },
+  {
+   "role": "user",
+   "content": "Please solve this issue: A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n# Title: Add auditd integration\n\n\n## Description\nTeleport does not report its activity to the Linux Audit subsystem. On hosts where auditd is the system of record for security monitoring, events such as a user login, the end of a session and a failed or invalid-user authentication leave no trace in the host audit log, so operators cannot correlate Teleport activity with the rest of the audit trail and cannot meet organizational or regulatory requirements that depend on it. Reading Teleport's own logs separately does not integrate with auditd tooling and does not scale. The codebase has no component that talks to the kernel audit interface, so there is also no way to tell whether auditd is enabled on a host before attempting to record anything, and nothing to keep Teleport from emitting audit traffic on hosts where auditd is turned off.\n\n## Requirements\n- A new `auditd` package must declare an `EventType` whose constants `AuditGet`, `AuditUserEnd`, `AuditUserErr` and `AuditUserLogin` carry the kernel codes for AUDIT_GET, AUDIT_USER_END, AUDIT_USER_ERR and AUDIT_USER_LOGIN, whose numeric values are `1000`, `1106`, `1109` and `1112`.\n\n- The package must declare a `ResultType` whose values `Success` and `Failed` serialize as `success` and `failed`.\n\n- The package must expose an error value whose `Error()` returns exactly `auditd is disabled`, and that value must be the one returned when auditd reports it is turned off.\n\n- The package must declare a `NetlinkConnector` interface with exactly the methods `Execute(m netlink.Message) ([]netlink.Message, error)`, `Receive() ([]netlink.Message, error)` and `Close() error`, so that any type providing those three can stand in for the netlink connection.\n\n- A `Client` must hold its active netlink connection in an unexported field named `conn` of type `NetlinkConnector`, which may be nil until a connection is established.\n\n- The `Client` must hold the values used to compose the audit payload in unexported string fields named `execName`, `hostname`, `systemUser`, `teleportUser`, `address` and `ttyName`.\n\n- The `Client` must hold the function that creates the netlink connection in an unexported field named `dial`, whose signature is `func(family int, config *netlink.Config) (NetlinkConnector, error)`.\n\n- The `Client` must expose a `SendMsg` method taking an event kind and a result and returning an error.\n\n- When `SendMsg` runs and the connection is already set, it must reuse it; otherwise it must obtain one through `dial` using the netlink audit family and store it on the `Client`.\n\n- Before emitting any event, `SendMsg` must issue a status query through the connection's `Execute` method, carrying a netlink header whose type is the AUDIT_GET code and no payload data, and must then read the reply through the connection's `Receive` method.\n\n- Both the status query and the event must carry a netlink header whose flags equal `0x5`, the combination of the request and acknowledgement flags.\n\n- For both messages, only the netlink header's type and flags must be set; the header's length, sequence number and process identifier must remain zero, since the netlink library fills them in.\n\n- The status reply carries no distinguishing message type and is not followed by a separate acknowledgement, so the status must be decoded from the payload of the first message the connection returns, using the platform's native byte order.\n\n- The status must be decoded into an internal fixed-size, binary-serializable structure named `auditStatus` whose fields are all fixed-size integers and which carries at least an `Enabled` field of type `uint32`; auditd counts as active only when `Enabled` is non-zero.\n\n- When the connection cannot be established, or the status query or its reply fails, `SendMsg` must return an error whose message begins with `failed to get auditd status: ` followed by the text of the underlying error.\n\n- When the decoded status reports that auditd is not enabled, `SendMsg` must return the disabled error and must not emit an audit event.\n\n- When auditd is enabled, `SendMsg` must emit exactly one audit event, carried in a netlink message whose header type is the kernel code of the requested event.\n\n- The `op` field of the audit event payload must be `login` for `AuditUserLogin`, `session_close` for `AuditUserEnd` and `invalid_user` for `AuditUserErr`.\n\n- The audit event payload must be a single space-separated string of key=value pairs in this exact order: `op=<operation> acct=\"<account>\" exe=\"<executable>\" hostname=<hostname> addr=<address> terminal=<terminal>`, optionally followed by `teleportUser=<user>`, and ending with `res=<result>`, where `<result>` is `success` for `Success` and `failed` for `Failed`.\n\n- Within that payload only the `acct` and `exe` values are quoted, the pairs are separated by single spaces, and the `teleportUser` pair together with its trailing space must be omitted entirely when the Teleport user is empty.\n\n- The module `github.com/mdlayher/netlink` must be declared as a direct dependency of the Go module and resolved from the module proxy, and its `nlenc` subpackage must be importable, so vendoring the module or pointing a `replace` directive at a hand-written local copy does not satisfy this.\n\n- The file `lib/auditd/common.go` must exist and declare public identifiers matching the Linux audit interface: an `EventType` with the constants `AuditGet` (kernel code for AUDIT_GET), `AuditUserEnd` (AUDIT_USER_END), `AuditUserLogin` (AUDIT_USER_LOGIN) and `AuditUserErr` (AUDIT_USER_ERR), with numeric values matching the Linux audit interface; a `ResultType` with the values `Success` and `Failed` (which serialize as \"success\" and \"failed\"); an exported `UnknownValue` set to the string \"?\"; and an exported error value `ErrAuditdDisabled` whose `Error()` returns exactly \"auditd is disabled\".\n\n- The file `lib/auditd/auditd_linux.go` must exist and export a public struct `Client`, a public function `NewClient(Message) *Client`, and a public method `Client.SendMsg(event EventType, result ResultType) error`.\n\n- The `Client` struct must contain a `conn` field of type `NetlinkConnector` that holds the active netlink connection (which may be nil until a connection is established), the internal fields used to compose the audit message: `execName`, `hostname`, `systemUser`, `teleportUser`, `address`, and `ttyName` (all strings), and a `dial` function field used to create the netlink connection. The `dial` field must have the signature `func(family int, config *netlink.Config) (NetlinkConnector, error)`.\n\n- The package must define a `NetlinkConnector` interface with the methods `Execute(m netlink.Message) ([]netlink.Message, error)`, `Receive() ([]netlink.Message, error)`, and `Close() error` to abstract netlink communication.\n\n- A `Message` struct carrying the system user, Teleport user, connection address, and TTY name must be defined to convey the user and connection information used to build the audit payload.\n\n- `Client.SendMsg` must, before emitting any event, establish a connection: if `conn` is already set it must reuse it, otherwise it must call `dial` (using the netlink audit family) to create the connection and store it on the `Client`.\n\n- `Client.SendMsg` must perform a status query before emitting any event by sending, via the connection's `Execute` method, a netlink message with header `Type` equal to `AuditGet`, header `Flags` equal to `0x5` (NLM_F_REQUEST | NLM_F_ACK), and no payload data, then reading the response via the connection's `Receive` method.\n\n- The status response must be decoded into an internal `auditStatus` struct using the platform's native endianness. `auditStatus` must be a fixed-size, binary-serializable struct (only fixed-size integer fields, no variable-length fields) containing at least an `Enabled` field; auditd is considered active only when `Enabled` is non-zero.\n\n- If the connection cannot be established or the status query/response fails, `Client.SendMsg` must return an error whose message begins with \"failed to get auditd status: \" followed by the underlying error text.\n\n- When the decoded status reports auditd is not enabled, `Client.SendMsg` must return `ErrAuditdDisabled` and must not emit an audit event.\n\n- When auditd is enabled, `Client.SendMsg` must emit exactly one audit event whose netlink header `Type` equals the kernel code for the given `event` (the numeric value of `AuditUserLogin`, `AuditUserEnd`, or `AuditUserErr`) and whose header `Flags` equal `0x5` (NLM_F_REQUEST | NLM_F_ACK).\n\n- The `op` field of the audit event payload must resolve to: \"login\" for `AuditUserLogin`, \"session_close\" for `AuditUserEnd`, \"invalid_user\" for `AuditUserErr`, and `UnknownValue` for any other event value.\n\n- The audit event payload must be a single space-separated string of key=value pairs in this exact order: `op=<operation> acct=\"<account>\" exe=\"<executable>\" hostname=<hostname> addr=<address> terminal=<terminal>`, optionally followed by `teleportUser=<user>` when the Teleport user is non-empty, and ending with `res=<result>` where `<result>` is \"success\" for `Success` and \"failed\" for `Failed`. Fields are separated by single spaces; only the `acct` and `exe` values are quoted; and the `teleportUser` pair (including its trailing space) must be omitted entirely when the Teleport user is empty.\n\n- Declare `github.com/mdlayher/netlink v1.6.0` as a normal `require` in go.mod (go.sum entries are not necessary). Do NOT vendor the module or use `replace` directives pointing at hand-written local copies: modules are fetched from the Go module proxy at build/test time, and the module's `nlenc` subpackage must be importable as well, which a shim will not provide.\n\n- The module source is not available in the sandbox, so write against its API from knowledge. Both the status request and the event message must carry a header `Flags` value equal to `0x5`, and the `dial` function field, with signature `func(family int, config *netlink.Config) (NetlinkConnector, error)`, must return a value implementing `Execute`, `Receive` and `Close`.\n\n- The numeric values must be `AuditGet = 1000`, `AuditUserEnd = 1106`, `AuditUserErr = 1109` and `AuditUserLogin = 1112`.\n\n- For both the status request and the event message, set only `Header.Type` and `Header.Flags`; `Header.Length`, `Header.Sequence` and `Header.PID` must stay zero (the netlink library fills them in).\n\n- `auditStatus.Enabled` must be a `uint32`. Decode the status from the `Data` of the first message returned by `Receive()` directly; do not filter the received messages by header type and do not wait for a separate ACK message.\n\n- For the event send, any non-error return from `Execute` counts as success; do not inspect or validate the messages it returns.\n\n## New Interfaces\n- Path: `lib/auditd/auditd_linux.go`\n\n- Name: `Client`\n\n- Type: struct\n\n- Input: NA\n\n- Output: NA\n\n- Description: Linux client that queries auditd status and emits a single formatted audit event over netlink.\n\n- Path: `lib/auditd/common.go`\n\n- Name: `Message`\n\n- Type: struct\n\n- Input: NA\n\n- Output: NA\n\n- Description: Holds the system user, Teleport user, connection address and TTY name used to compose an auditd event payload.\n\n- Path: `lib/auditd/common.go`\n\n- Name: `NetlinkConnector`\n\n- Type: interface\n\n- Input: NA\n\n- Output: NA\n\n- Description: Abstracts the netlink connection behind `Execute(m netlink.Message) ([]netlink.Message, error)`, `Receive() ([]netlink.Message, error)` and `Close() error`, so the auditd client can operate over any type providing those three methods.\n\n- Path: `lib/auditd/common.go`\n\n- Name: `Message.SetDefaults`\n\n- Type: method\n\n- Input: NA\n\n- Output: NA\n\n- Description: Fills the absent fields of the message with the values OpenSSH uses, leaving the system user and connection address as the unknown-value marker and naming the terminal `teleport` when no TTY name is given.\n\n- Path: `lib/auditd/auditd_linux.go`\n\n- Name: `NewClient`\n\n- Type: function\n\n- Input: `msg Message`\n\n- Output: `*Client`\n\n- Description: Creates and initializes a new Linux auditd client from the given message, applying the message defaults and resolving the executable name and host name; the returned client is not connected yet.\n\n- Path: `lib/auditd/auditd_linux.go`\n\n- Name: `SendMsg`\n\n- Type: method\n\n- Input: `event EventType, result ResultType`\n\n- Output: `error`\n\n- Description: Checks auditd status and, when enabled, sends one formatted audit event for the given event kind and result; returns the disabled error when auditd is off and an error beginning with `failed to get auditd status: ` when the status cannot be read.\n\n- Path: `lib/auditd/auditd_linux.go`\n\n- Name: `Close`\n\n- Type: method\n\n- Input: NA\n\n- Output: `error`\n\n- Description: Closes the underlying netlink connection, clears it from the client and resets the cached enabled state so the client can be reused.\n\n- Path: `lib/auditd/auditd.go`\n\n- Name: `lib/auditd/auditd.go`\n\n- Type: file\n\n- Input: NA\n\n- Output: NA\n\n- Description: Non-Linux build of the auditd package, providing inert versions of the package's entry points so callers compile and run unchanged on systems without the Linux audit subsystem.\n\n- Path: `lib/auditd/auditd.go`\n\n- Name: `SendEvent`\n\n- Type: function\n\n- Input: `event EventType, result ResultType, msg Message`\n\n- Output: `error`\n\n- Description: Sends a single auditd event over a fresh connection, reporting no error when the process lacks the privileges to talk to auditd or when auditd is disabled; on builds without the Linux audit subsystem it does nothing and reports no error.\n\n- Path: `lib/auditd/auditd.go`\n\n- Name: `IsLoginUIDSet`\n\n- Type: function\n\n- Input: NA\n\n- Output: `bool`\n\n- Description: Reports whether the current process has a login UID assigned, returning false when the process lacks the privileges to talk to auditd, when auditd is disabled or when the value is unset; on builds without the Linux audit subsystem it always returns false.\n\n- Input: None\n\n- Output: None\n\n- Description: Holds the system user, Teleport user, connection address, and TTY name used to compose an auditd event payload.\n\n- Description: Interface abstracting the netlink Execute, Receive, and Close operations used by the auditd Client.\n\n- Input: msg Message\n\n- Output: *Client\n\n- Description: Creates and initializes a new Linux auditd Client from the given message.\n\n- Input: event EventType, result ResultType\n\n- Output: error\n\n- Description: Checks auditd status and, when enabled, sends one formatted audit event for the given event kind and result.\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\nLinux 7.0.14-linuxkit #1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026 aarch64\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine."
+  },
+  {
+   "content": "I'll start by looking at the repo layout, the Go module setup, and whether `mdlayher/netlink` is available locally.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && git status | head -5 && ls && head -5 go.mod && go version && ls lib | head -50 && ls $(go env GOMODCACHE)/github.com/mdlayher 2>/dev/null; grep -n mdlayher go.mod go.sum | head; ls vendor 2>/dev/null | head -3\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01KHKs3tybkx8RfZU5sKBHfG",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS7QYKEAgUGAI4AUIIdGhpbmtpbmcSDHUnUoS/4V4yHDJaSBoMCInpQc/WDiOwwCE4IjD05uErCtND2XSKBPrcLbhSISSSqfR2TJB/hd3yPrkihMZ48Wm9dqzZKiufOlix1XgqigY0cd7KduhngYwS0yfkL+sNs8Fw7Q9+j8MvG7vMPeeo2aoGf9AV2q71ZbUDM7eg909nlGni8V8JDo7Zm9lPUatcxhLpw8RCvD2Tyk98fNTH0jTijfKqsqa+UfLm96fjnGzmz4XCu8mi/OcHjvoLRuMVE+feVKFjnucGb0+rau1dSlhaXKpZyoHmEmB6+K+fdv3BMcGJ/r4FRKqF9eBEwbVgMqrRjf/iskJDDhKj9ZMVTfagJtCw7Agk3llnR8744Sd+wQypcY5a5mrZimXtIqw7pMAowuVAvel0UA9AqyLxHYhF5svLKCPg4OdQdi6N5EMzUm+h/76+hZw+t3Uq47eAn6Lh5yVPZnQgL4ZqTfPMUKZgoIj0/aR6X6WQVJ5iGoKPbis/R8yZ6zGpRbBlRzRJTCCH0v42f1A4PHOtZIdFV8KIkRlYwptQKfT+BMiJQbbso54isUA3oVj8uq+rbiqwqiv9gDrPrvlZD3t6/y+ucLx1xcV+TjKouA1HTNA5eKc2R5l1/GO2p6uokb5xihzIMU2PilRHx08j4YPAAEmKTCT2gjpJlncWAdv+vkBcNSsZmKtgUrDcqtxaBZg5bMNYQnTbhsNxCyc5EOlmlrJ/TXHrZgKE8qrbchekrvEUeY3BWajFycDXIt55mArUpKPa11ixC2sefcX+7bsdO4yxKyXJFU7mS6dPWVtldPDGzYHJuWQ92dQoVcKMKe8BjPBdCJfUGal4VjsLUMK9BT/y1iiGdlv3ErcYsaDsN/2AcH9ZkOgdFin4+JzDFU6N5YfdPJ2gZ0a9vY/6iuAooILlQ4yKVbNxBwr3qYFFt1XNojCQPEVMrRXp2imz3PPOCUJ0f9m+W4Mp059fFEb+auf0X7fAhEyIA8+zUkUij2OgBNIY03EILL5K9ED1Ywu/TqfNOZBg+677ZRPEioXperwGKSOSZ5bFp1G0E3Zxd12hZhboj96/vC+2n1tA5TwBDp1RAglkMcJDKNP2o+7x+90Obr3tyhxiUGK+SSwOuipcGOY9qYIOeev4T4MdGAE="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS7QYKEAgUGAI4AUIIdGhpbmtpbmcSDHUnUoS/4V4yHDJaSBoMCInpQc/WDiOwwCE4IjD05uErCtND2XSKBPrcLbhSISSSqfR2TJB/hd3yPrkihMZ48Wm9dqzZKiufOlix1XgqigY0cd7KduhngYwS0yfkL+sNs8Fw7Q9+j8MvG7vMPeeo2aoGf9AV2q71ZbUDM7eg909nlGni8V8JDo7Zm9lPUatcxhLpw8RCvD2Tyk98fNTH0jTijfKqsqa+UfLm96fjnGzmz4XCu8mi/OcHjvoLRuMVE+feVKFjnucGb0+rau1dSlhaXKpZyoHmEmB6+K+fdv3BMcGJ/r4FRKqF9eBEwbVgMqrRjf/iskJDDhKj9ZMVTfagJtCw7Agk3llnR8744Sd+wQypcY5a5mrZimXtIqw7pMAowuVAvel0UA9AqyLxHYhF5svLKCPg4OdQdi6N5EMzUm+h/76+hZw+t3Uq47eAn6Lh5yVPZnQgL4ZqTfPMUKZgoIj0/aR6X6WQVJ5iGoKPbis/R8yZ6zGpRbBlRzRJTCCH0v42f1A4PHOtZIdFV8KIkRlYwptQKfT+BMiJQbbso54isUA3oVj8uq+rbiqwqiv9gDrPrvlZD3t6/y+ucLx1xcV+TjKouA1HTNA5eKc2R5l1/GO2p6uokb5xihzIMU2PilRHx08j4YPAAEmKTCT2gjpJlncWAdv+vkBcNSsZmKtgUrDcqtxaBZg5bMNYQnTbhsNxCyc5EOlmlrJ/TXHrZgKE8qrbchekrvEUeY3BWajFycDXIt55mArUpKPa11ixC2sefcX+7bsdO4yxKyXJFU7mS6dPWVtldPDGzYHJuWQ92dQoVcKMKe8BjPBdCJfUGal4VjsLUMK9BT/y1iiGdlv3ErcYsaDsN/2AcH9ZkOgdFin4+JzDFU6N5YfdPJ2gZ0a9vY/6iuAooILlQ4yKVbNxBwr3qYFFt1XNojCQPEVMrRXp2imz3PPOCUJ0f9m+W4Mp059fFEb+auf0X7fAhEyIA8+zUkUij2OgBNIY03EILL5K9ED1Ywu/TqfNOZBg+677ZRPEioXperwGKSOSZ5bFp1G0E3Zxd12hZhboj96/vC+2n1tA5TwBDp1RAglkMcJDKNP2o+7x+90Obr3tyhxiUGK+SSwOuipcGOY9qYIOeev4T4MdGAE="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && git status | head -5 && ls && head -5 go.mod && go version && ls lib | head -50 && ls $(go env GOMODCACHE)/github.com/mdlayher 2>/dev/null; grep -n mdlayher go.mod go.sum | head; ls vendor 2>/dev/null | head -3",
+      "tool_call_id": "toolu_01KHKs3tybkx8RfZU5sKBHfG"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-00a80b73-8286-417e-ab35-27ca4b09744d",
+     "created": 1795832164,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I'll start by looking at the repo layout, the Go module setup, and whether `mdlayher/netlink` is available locally.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && git status | head -5 && ls && head -5 go.mod && go version && ls lib | head -50 && ls $(go env GOMODCACHE)/github.com/mdlayher 2>/dev/null; grep -n mdlayher go.mod go.sum | head; ls vendor 2>/dev/null | head -3\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01KHKs3tybkx8RfZU5sKBHfG",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQS7QYKEAgUGAI4AUIIdGhpbmtpbmcSDHUnUoS/4V4yHDJaSBoMCInpQc/WDiOwwCE4IjD05uErCtND2XSKBPrcLbhSISSSqfR2TJB/hd3yPrkihMZ48Wm9dqzZKiufOlix1XgqigY0cd7KduhngYwS0yfkL+sNs8Fw7Q9+j8MvG7vMPeeo2aoGf9AV2q71ZbUDM7eg909nlGni8V8JDo7Zm9lPUatcxhLpw8RCvD2Tyk98fNTH0jTijfKqsqa+UfLm96fjnGzmz4XCu8mi/OcHjvoLRuMVE+feVKFjnucGb0+rau1dSlhaXKpZyoHmEmB6+K+fdv3BMcGJ/r4FRKqF9eBEwbVgMqrRjf/iskJDDhKj9ZMVTfagJtCw7Agk3llnR8744Sd+wQypcY5a5mrZimXtIqw7pMAowuVAvel0UA9AqyLxHYhF5svLKCPg4OdQdi6N5EMzUm+h/76+hZw+t3Uq47eAn6Lh5yVPZnQgL4ZqTfPMUKZgoIj0/aR6X6WQVJ5iGoKPbis/R8yZ6zGpRbBlRzRJTCCH0v42f1A4PHOtZIdFV8KIkRlYwptQKfT+BMiJQbbso54isUA3oVj8uq+rbiqwqiv9gDrPrvlZD3t6/y+ucLx1xcV+TjKouA1HTNA5eKc2R5l1/GO2p6uokb5xihzIMU2PilRHx08j4YPAAEmKTCT2gjpJlncWAdv+vkBcNSsZmKtgUrDcqtxaBZg5bMNYQnTbhsNxCyc5EOlmlrJ/TXHrZgKE8qrbchekrvEUeY3BWajFycDXIt55mArUpKPa11ixC2sefcX+7bsdO4yxKyXJFU7mS6dPWVtldPDGzYHJuWQ92dQoVcKMKe8BjPBdCJfUGal4VjsLUMK9BT/y1iiGdlv3ErcYsaDsN/2AcH9ZkOgdFin4+JzDFU6N5YfdPJ2gZ0a9vY/6iuAooILlQ4yKVbNxBwr3qYFFt1XNojCQPEVMrRXp2imz3PPOCUJ0f9m+W4Mp059fFEb+auf0X7fAhEyIA8+zUkUij2OgBNIY03EILL5K9ED1Ywu/TqfNOZBg+677ZRPEioXperwGKSOSZ5bFp1G0E3Zxd12hZhboj96/vC+2n1tA5TwBDp1RAglkMcJDKNP2o+7x+90Obr3tyhxiUGK+SSwOuipcGOY9qYIOeev4T4MdGAE="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQS7QYKEAgUGAI4AUIIdGhpbmtpbmcSDHUnUoS/4V4yHDJaSBoMCInpQc/WDiOwwCE4IjD05uErCtND2XSKBPrcLbhSISSSqfR2TJB/hd3yPrkihMZ48Wm9dqzZKiufOlix1XgqigY0cd7KduhngYwS0yfkL+sNs8Fw7Q9+j8MvG7vMPeeo2aoGf9AV2q71ZbUDM7eg909nlGni8V8JDo7Zm9lPUatcxhLpw8RCvD2Tyk98fNTH0jTijfKqsqa+UfLm96fjnGzmz4XCu8mi/OcHjvoLRuMVE+feVKFjnucGb0+rau1dSlhaXKpZyoHmEmB6+K+fdv3BMcGJ/r4FRKqF9eBEwbVgMqrRjf/iskJDDhKj9ZMVTfagJtCw7Agk3llnR8744Sd+wQypcY5a5mrZimXtIqw7pMAowuVAvel0UA9AqyLxHYhF5svLKCPg4OdQdi6N5EMzUm+h/76+hZw+t3Uq47eAn6Lh5yVPZnQgL4ZqTfPMUKZgoIj0/aR6X6WQVJ5iGoKPbis/R8yZ6zGpRbBlRzRJTCCH0v42f1A4PHOtZIdFV8KIkRlYwptQKfT+BMiJQbbso54isUA3oVj8uq+rbiqwqiv9gDrPrvlZD3t6/y+ucLx1xcV+TjKouA1HTNA5eKc2R5l1/GO2p6uokb5xihzIMU2PilRHx08j4YPAAEmKTCT2gjpJlncWAdv+vkBcNSsZmKtgUrDcqtxaBZg5bMNYQnTbhsNxCyc5EOlmlrJ/TXHrZgKE8qrbchekrvEUeY3BWajFycDXIt55mArUpKPa11ixC2sefcX+7bsdO4yxKyXJFU7mS6dPWVtldPDGzYHJuWQ92dQoVcKMKe8BjPBdCJfUGal4VjsLUMK9BT/y1iiGdlv3ErcYsaDsN/2AcH9ZkOgdFin4+JzDFU6N5YfdPJ2gZ0a9vY/6iuAooILlQ4yKVbNxBwr3qYFFt1XNojCQPEVMrRXp2imz3PPOCUJ0f9m+W4Mp059fFEb+auf0X7fAhEyIA8+zUkUij2OgBNIY03EILL5K9ED1Ywu/TqfNOZBg+677ZRPEioXperwGKSOSZ5bFp1G0E3Zxd12hZhboj96/vC+2n1tA5TwBDp1RAglkMcJDKNP2o+7x+90Obr3tyhxiUGK+SSwOuipcGOY9qYIOeev4T4MdGAE="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 273,
+      "prompt_tokens": 6810,
+      "total_tokens": 7083,
+      "completion_tokens_details": {
+       "reasoning_tokens": 78,
+       "text_tokens": 195
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 6806,
+       "cached_tokens": 0,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 6806,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 6806,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 6806,
+      "cache_read_input_tokens": 0,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00098765,
+    "timestamp": 1795832164.462601
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"On branch main\\nnothing to commit, working tree clean\\nBUILD_macos.md\\nCHANGELOG.md\\nCODE_OF_CONDUCT.md\\nCONTRIBUTING.md\\nCargo.lock\\nCargo.toml\\nLICENSE\\nMakefile\\nREADME.md\\nSECURITY.md\\napi\\nassets\\nbpf\\nbuf.gen.yaml\\nbuf.work.yaml\\nbuild\\nbuild.assets\\nconstants.go\\ndoc.go\\ndocker\\ndocs\\ndronegen\\ne\\nexamples\\nfixtures\\nfuzz\\ngo.mod\\ngo.sum\\ngravitational.asc\\nintegration\\nlib\\nmetrics.go\\noperator\\nproto\\nrfd\\ntool\\nvagrant\\nversion.go\\nversion.mk\\nwebassets\\nmodule github.com/gravitational/teleport\\n\\ngo 1.18\\n\\nrequire (\\ngo version go1.18.10 linux/arm64\\nasciitable\\nauth\\nbackend\\nbenchmark\\nbpf\\ncache\\ncgroup\\nclient\\ncloud\\nconfig\\nconfigurators\\ndefaults\\nevents\\nfixtures\\nfuzz\\nhttplib\\ninventory\\njoinserver\\njwt\\nkube\\nlabels\\nlimiter\\nmodules\\nmultiplexer\\nobservability\\npam\\nplugin\\nproxy\\nrestrictedsession\\nreversetunnel\\nruntimeflags.go\\nsecret\\nservice\\nservices\\nsession\\nshell\\nsrv\\nsshca\\nsshutils\\nsystem\\ntbot\\nteleagent\\nteleterm\\ntlsca\\nutils\\nversioncontrol\\nweb\\n\"\n}",
+   "extra": {
+    "raw_output": "On branch main\nnothing to commit, working tree clean\nBUILD_macos.md\nCHANGELOG.md\nCODE_OF_CONDUCT.md\nCONTRIBUTING.md\nCargo.lock\nCargo.toml\nLICENSE\nMakefile\nREADME.md\nSECURITY.md\napi\nassets\nbpf\nbuf.gen.yaml\nbuf.work.yaml\nbuild\nbuild.assets\nconstants.go\ndoc.go\ndocker\ndocs\ndronegen\ne\nexamples\nfixtures\nfuzz\ngo.mod\ngo.sum\ngravitational.asc\nintegration\nlib\nmetrics.go\noperator\nproto\nrfd\ntool\nvagrant\nversion.go\nversion.mk\nwebassets\nmodule github.com/gravitational/teleport\n\ngo 1.18\n\nrequire (\ngo version go1.18.10 linux/arm64\nasciitable\nauth\nbackend\nbenchmark\nbpf\ncache\ncgroup\nclient\ncloud\nconfig\nconfigurators\ndefaults\nevents\nfixtures\nfuzz\nhttplib\ninventory\njoinserver\njwt\nkube\nlabels\nlimiter\nmodules\nmultiplexer\nobservability\npam\nplugin\nproxy\nrestrictedsession\nreversetunnel\nruntimeflags.go\nsecret\nservice\nservices\nsession\nshell\nsrv\nsshca\nsshutils\nsystem\ntbot\nteleagent\nteleterm\ntlsca\nutils\nversioncontrol\nweb\n",
+    "returncode": 0,
+    "timestamp": 1795832165.5341141,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01KHKs3tybkx8RfZU5sKBHfG",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && ls $(go env GOMODCACHE)/github.com/ | head -80; ls $(go env GOMODCACHE)/cache/download/github.com/mdlayher 2>/dev/null; grep -n \\\"mdlayher\\\\|golang.org/x/sys\\\" go.mod; ls vendor 2>/dev/null | wc -l; go env GOPROXY GOFLAGS\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01USqZtqkuescoczyHX5BAuf",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && ls $(go env GOMODCACHE)/github.com/ | head -80; ls $(go env GOMODCACHE)/cache/download/github.com/mdlayher 2>/dev/null; grep -n \"mdlayher\\|golang.org/x/sys\" go.mod; ls vendor 2>/dev/null | wc -l; go env GOPROXY GOFLAGS",
+      "tool_call_id": "toolu_01USqZtqkuescoczyHX5BAuf"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-8e35ccc7-4ff9-4188-9784-2750b0427db0",
+     "created": 1795832166,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && ls $(go env GOMODCACHE)/github.com/ | head -80; ls $(go env GOMODCACHE)/cache/download/github.com/mdlayher 2>/dev/null; grep -n \\\"mdlayher\\\\|golang.org/x/sys\\\" go.mod; ls vendor 2>/dev/null | wc -l; go env GOPROXY GOFLAGS\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01USqZtqkuescoczyHX5BAuf",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 176,
+      "prompt_tokens": 7713,
+      "total_tokens": 7889,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 176
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 905,
+       "cached_tokens": 6806,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 905,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 905,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 905,
+      "cache_read_input_tokens": 6806,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000269385,
+    "timestamp": 1795832166.691638
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"!azure\\n!azure!a!d\\n!clever\\n!hdr!histogram\\n!make!now!just\\n!microsoft\\n!puerkito!bio\\n!thales!ignite\\nalecthomas\\nalicebob\\napache\\naquasecurity\\narmon\\naws\\nbeevik\\nbeorn7\\nboombuler\\ncenkalti\\ncespare\\nchai2010\\ncloudflare\\ncoreos\\ncreack\\ndavecgh\\ndgryski\\nduo-labs\\ndustin\\nelastic\\nemicklei\\nevanphx\\nexponent-io\\nfatih\\nfelixge\\nflynn\\nform3tech-oss\\nfsnotify\\nfsouza\\nfxamacker\\ngabriel-vasile\\nghodss\\ngizak\\ngo-asn1-ber\\ngo-errors\\ngo-ldap\\ngo-logr\\ngo-openapi\\ngo-stack\\ngobuffalo\\ngokyle\\ngolang\\ngolang-jwt\\ngolang-sql\\ngoogle\\ngoogleapis\\ngopherjs\\ngorilla\\ngravitational\\ngregjones\\ngrpc-ecosystem\\nhashicorp\\nimdario\\ninconshreveable\\njackc\\njcmturner\\njmespath\\njohannesboyne\\njonboulle\\njosharian\\njoshlf\\njson-iterator\\nklauspost\\nkr\\nkylelemons\\nliggitt\\nmailgun\\nmailru\\nmattermost\\nmattn\\nmatttproud\\nmdp\\n120:\\tgolang.org/x/sys v0.0.0-20220808155132-1c4a2a72c664\\n0\\nhttps://proxy.golang.org,direct\\n\\n\"\n}",
+   "extra": {
+    "raw_output": "!azure\n!azure!a!d\n!clever\n!hdr!histogram\n!make!now!just\n!microsoft\n!puerkito!bio\n!thales!ignite\nalecthomas\nalicebob\napache\naquasecurity\narmon\naws\nbeevik\nbeorn7\nboombuler\ncenkalti\ncespare\nchai2010\ncloudflare\ncoreos\ncreack\ndavecgh\ndgryski\nduo-labs\ndustin\nelastic\nemicklei\nevanphx\nexponent-io\nfatih\nfelixge\nflynn\nform3tech-oss\nfsnotify\nfsouza\nfxamacker\ngabriel-vasile\nghodss\ngizak\ngo-asn1-ber\ngo-errors\ngo-ldap\ngo-logr\ngo-openapi\ngo-stack\ngobuffalo\ngokyle\ngolang\ngolang-jwt\ngolang-sql\ngoogle\ngoogleapis\ngopherjs\ngorilla\ngravitational\ngregjones\ngrpc-ecosystem\nhashicorp\nimdario\ninconshreveable\njackc\njcmturner\njmespath\njohannesboyne\njonboulle\njosharian\njoshlf\njson-iterator\nklauspost\nkr\nkylelemons\nliggitt\nmailgun\nmailru\nmattermost\nmattn\nmatttproud\nmdp\n120:\tgolang.org/x/sys v0.0.0-20220808155132-1c4a2a72c664\n0\nhttps://proxy.golang.org,direct\n\n",
+    "returncode": 0,
+    "timestamp": 1795832166.76619,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01USqZtqkuescoczyHX5BAuf",
+   "role": "tool"
+  },
+  {
+   "content": "The module cache has no `mdlayher` entry. Let me check the cache and proxy more carefully, and whether `golang.org/x/sys` is available, since netlink depends on it.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && M=$(go env GOMODCACHE); ls $M/github.com | grep -i md; find / -path /proc -prune -o -type d -name \\\"netlink*\\\" -print 2>/dev/null | grep -v \\\"^/proc\\\" | head; ls $M/cache/download/github.com | head -3; ls $M/golang.org/x/ | head -30; timeout 20 curl -sI https://proxy.golang.org 2>&1 | head -2; echo rc=$?\"}",
+      "name": "bash"
+     },
+     "id": "toolu_018vFUMY6baat4BSp47AJdQC",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSmQYKEAgUGAI4AUIIdGhpbmtpbmcSDNEL3NEoQZVHISZiyxoMvlWBGWw5NbWdYb9OIjB6f5nt2xlNRcdgt4ZLbsFqY0Q2RkfpvPlCXjku0QfIdSzfenIJazTBfa0uDUJqr7kqtgVTD5XFnNZ66TF9tQPvrcEqPF+lPkObLbAUiTksc8faqFs+f6OXy0nSdnR+PyeBH9SBr/Tv8Dw5YKEO3lcnNXbtkgasi/fTvt+uC+XZqql6/xHLVcXJMCp1cdmsPHLvjeKvyBJTaQ1A6GmYW1kzk45H3ffV28TfgXk468RN2NwhL1rSNfxeC1xeoPSBBxX4Gqb9S57xC/ArKIXL6jkzsxNbXyJeD6J8s6KhMzsBryPdfs1DOF/QOnqZarEgUE5Xal0BHnVAl0nm++O6nz3HhyLqy3gSr6T7lcM0/aCmkEeNrxtHoZmlh6SUducSZ+NhdvhxGDMQ287PLPQtl/ido7MFLncaBP1pK+da6bEwfgCMS3MCK8Oq1MEpIh83M5GAR8hNXD+F/qvpY0Du20pPgjPC0Ojff8qTA77zj3IOyh9uAmPRMkSOe2qPHUB+6pELGefiWEWUekeSrrZe/437gaaZXI64tMO3k6LDSXaG5wiZcUo2BknZoeWmr9PV+HP+4AHXD/IgqiKWLyeB+B377vbnvKylTLNDObIWn98OiAmNF/hreuy4WJ8yl0UPcf770SIoQr8vect4021To3dRTGCjuxMcthxFXWZk5o7GHlmydD5oqqnVyECUoP8drSzEB9G9iMucFpzl1OK90/uxXYSn5SEAlSX3OsMAZxrJWOTQoeyKpTZY0o2MQIxmWPd20ivOo172joFdDyHWiBwGgzIkbI5Ih8YvX+JiUyETEX+j3Jye8sCaOFrjQiEE/GxesNM9HQUfVD3NYLEKHsbtF9kZcWoAFX2tcbM0EYNjGQZc5AizgggcaSwAKHEUcgrbrhdpptNLKcggwVefypJwP0GJC0g8rnL1iYEqTH644JDtdNSBs3Mu69d0gennoX8W7m/72Zn4oemzZH+gHnnYwg9goeLc8VVMGAE="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSmQYKEAgUGAI4AUIIdGhpbmtpbmcSDNEL3NEoQZVHISZiyxoMvlWBGWw5NbWdYb9OIjB6f5nt2xlNRcdgt4ZLbsFqY0Q2RkfpvPlCXjku0QfIdSzfenIJazTBfa0uDUJqr7kqtgVTD5XFnNZ66TF9tQPvrcEqPF+lPkObLbAUiTksc8faqFs+f6OXy0nSdnR+PyeBH9SBr/Tv8Dw5YKEO3lcnNXbtkgasi/fTvt+uC+XZqql6/xHLVcXJMCp1cdmsPHLvjeKvyBJTaQ1A6GmYW1kzk45H3ffV28TfgXk468RN2NwhL1rSNfxeC1xeoPSBBxX4Gqb9S57xC/ArKIXL6jkzsxNbXyJeD6J8s6KhMzsBryPdfs1DOF/QOnqZarEgUE5Xal0BHnVAl0nm++O6nz3HhyLqy3gSr6T7lcM0/aCmkEeNrxtHoZmlh6SUducSZ+NhdvhxGDMQ287PLPQtl/ido7MFLncaBP1pK+da6bEwfgCMS3MCK8Oq1MEpIh83M5GAR8hNXD+F/qvpY0Du20pPgjPC0Ojff8qTA77zj3IOyh9uAmPRMkSOe2qPHUB+6pELGefiWEWUekeSrrZe/437gaaZXI64tMO3k6LDSXaG5wiZcUo2BknZoeWmr9PV+HP+4AHXD/IgqiKWLyeB+B377vbnvKylTLNDObIWn98OiAmNF/hreuy4WJ8yl0UPcf770SIoQr8vect4021To3dRTGCjuxMcthxFXWZk5o7GHlmydD5oqqnVyECUoP8drSzEB9G9iMucFpzl1OK90/uxXYSn5SEAlSX3OsMAZxrJWOTQoeyKpTZY0o2MQIxmWPd20ivOo172joFdDyHWiBwGgzIkbI5Ih8YvX+JiUyETEX+j3Jye8sCaOFrjQiEE/GxesNM9HQUfVD3NYLEKHsbtF9kZcWoAFX2tcbM0EYNjGQZc5AizgggcaSwAKHEUcgrbrhdpptNLKcggwVefypJwP0GJC0g8rnL1iYEqTH644JDtdNSBs3Mu69d0gennoX8W7m/72Zn4oemzZH+gHnnYwg9goeLc8VVMGAE="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && M=$(go env GOMODCACHE); ls $M/github.com | grep -i md; find / -path /proc -prune -o -type d -name \"netlink*\" -print 2>/dev/null | grep -v \"^/proc\" | head; ls $M/cache/download/github.com | head -3; ls $M/golang.org/x/ | head -30; timeout 20 curl -sI https://proxy.golang.org 2>&1 | head -2; echo rc=$?",
+      "tool_call_id": "toolu_018vFUMY6baat4BSp47AJdQC"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-cb9b4dd4-4c49-4779-b457-a11ad1844de7",
+     "created": 1795832168,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "The module cache has no `mdlayher` entry. Let me check the cache and proxy more carefully, and whether `golang.org/x/sys` is available, since netlink depends on it.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && M=$(go env GOMODCACHE); ls $M/github.com | grep -i md; find / -path /proc -prune -o -type d -name \\\"netlink*\\\" -print 2>/dev/null | grep -v \\\"^/proc\\\" | head; ls $M/cache/download/github.com | head -3; ls $M/golang.org/x/ | head -30; timeout 20 curl -sI https://proxy.golang.org 2>&1 | head -2; echo rc=$?\"}",
+           "name": "bash"
+          },
+          "id": "toolu_018vFUMY6baat4BSp47AJdQC",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSmQYKEAgUGAI4AUIIdGhpbmtpbmcSDNEL3NEoQZVHISZiyxoMvlWBGWw5NbWdYb9OIjB6f5nt2xlNRcdgt4ZLbsFqY0Q2RkfpvPlCXjku0QfIdSzfenIJazTBfa0uDUJqr7kqtgVTD5XFnNZ66TF9tQPvrcEqPF+lPkObLbAUiTksc8faqFs+f6OXy0nSdnR+PyeBH9SBr/Tv8Dw5YKEO3lcnNXbtkgasi/fTvt+uC+XZqql6/xHLVcXJMCp1cdmsPHLvjeKvyBJTaQ1A6GmYW1kzk45H3ffV28TfgXk468RN2NwhL1rSNfxeC1xeoPSBBxX4Gqb9S57xC/ArKIXL6jkzsxNbXyJeD6J8s6KhMzsBryPdfs1DOF/QOnqZarEgUE5Xal0BHnVAl0nm++O6nz3HhyLqy3gSr6T7lcM0/aCmkEeNrxtHoZmlh6SUducSZ+NhdvhxGDMQ287PLPQtl/ido7MFLncaBP1pK+da6bEwfgCMS3MCK8Oq1MEpIh83M5GAR8hNXD+F/qvpY0Du20pPgjPC0Ojff8qTA77zj3IOyh9uAmPRMkSOe2qPHUB+6pELGefiWEWUekeSrrZe/437gaaZXI64tMO3k6LDSXaG5wiZcUo2BknZoeWmr9PV+HP+4AHXD/IgqiKWLyeB+B377vbnvKylTLNDObIWn98OiAmNF/hreuy4WJ8yl0UPcf770SIoQr8vect4021To3dRTGCjuxMcthxFXWZk5o7GHlmydD5oqqnVyECUoP8drSzEB9G9iMucFpzl1OK90/uxXYSn5SEAlSX3OsMAZxrJWOTQoeyKpTZY0o2MQIxmWPd20ivOo172joFdDyHWiBwGgzIkbI5Ih8YvX+JiUyETEX+j3Jye8sCaOFrjQiEE/GxesNM9HQUfVD3NYLEKHsbtF9kZcWoAFX2tcbM0EYNjGQZc5AizgggcaSwAKHEUcgrbrhdpptNLKcggwVefypJwP0GJC0g8rnL1iYEqTH644JDtdNSBs3Mu69d0gennoX8W7m/72Zn4oemzZH+gHnnYwg9goeLc8VVMGAE="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSmQYKEAgUGAI4AUIIdGhpbmtpbmcSDNEL3NEoQZVHISZiyxoMvlWBGWw5NbWdYb9OIjB6f5nt2xlNRcdgt4ZLbsFqY0Q2RkfpvPlCXjku0QfIdSzfenIJazTBfa0uDUJqr7kqtgVTD5XFnNZ66TF9tQPvrcEqPF+lPkObLbAUiTksc8faqFs+f6OXy0nSdnR+PyeBH9SBr/Tv8Dw5YKEO3lcnNXbtkgasi/fTvt+uC+XZqql6/xHLVcXJMCp1cdmsPHLvjeKvyBJTaQ1A6GmYW1kzk45H3ffV28TfgXk468RN2NwhL1rSNfxeC1xeoPSBBxX4Gqb9S57xC/ArKIXL6jkzsxNbXyJeD6J8s6KhMzsBryPdfs1DOF/QOnqZarEgUE5Xal0BHnVAl0nm++O6nz3HhyLqy3gSr6T7lcM0/aCmkEeNrxtHoZmlh6SUducSZ+NhdvhxGDMQ287PLPQtl/ido7MFLncaBP1pK+da6bEwfgCMS3MCK8Oq1MEpIh83M5GAR8hNXD+F/qvpY0Du20pPgjPC0Ojff8qTA77zj3IOyh9uAmPRMkSOe2qPHUB+6pELGefiWEWUekeSrrZe/437gaaZXI64tMO3k6LDSXaG5wiZcUo2BknZoeWmr9PV+HP+4AHXD/IgqiKWLyeB+B377vbnvKylTLNDObIWn98OiAmNF/hreuy4WJ8yl0UPcf770SIoQr8vect4021To3dRTGCjuxMcthxFXWZk5o7GHlmydD5oqqnVyECUoP8drSzEB9G9iMucFpzl1OK90/uxXYSn5SEAlSX3OsMAZxrJWOTQoeyKpTZY0o2MQIxmWPd20ivOo172joFdDyHWiBwGgzIkbI5Ih8YvX+JiUyETEX+j3Jye8sCaOFrjQiEE/GxesNM9HQUfVD3NYLEKHsbtF9kZcWoAFX2tcbM0EYNjGQZc5AizgggcaSwAKHEUcgrbrhdpptNLKcggwVefypJwP0GJC0g8rnL1iYEqTH644JDtdNSBs3Mu69d0gennoX8W7m/72Zn4oemzZH+gHnnYwg9goeLc8VVMGAE="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 288,
+      "prompt_tokens": 8495,
+      "total_tokens": 8783,
+      "completion_tokens_details": {
+       "reasoning_tokens": 27,
+       "text_tokens": 261
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 782,
+       "cached_tokens": 7711,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 782,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 782,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 782,
+      "cache_read_input_tokens": 7711,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00031906,
+    "timestamp": 1795832168.525305
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"imdario\\nmdp\\n!azure\\n!azure!a!d\\n!burnt!sushi\\ncrypto@v0.0.0-20220518034528-6f7dac969898\\ncrypto@v0.0.0-20220622213112-05595931fe9d\\nexp@v0.0.0-20220613132600-b0d781184e0d\\nmod@v0.4.2\\nmod@v0.6.0-dev.0.20220106191415-9b9b3d81d5e3\\nnet@v0.0.0-20220127200216-cd36cc0744dd\\nnet@v0.0.0-20220809184613-07c6da5e1ced\\noauth2@v0.0.0-20211104180415-d3ed0bb246c8\\noauth2@v0.0.0-20220808172628-8227340efae7\\nsync@v0.0.0-20210220032951-036812b2e83c\\nsync@v0.0.0-20220601150217-0de741cfad7f\\nsys@v0.0.0-20220114195835-da31bd327af9\\nsys@v0.0.0-20220808155132-1c4a2a72c664\\nterm@v0.0.0-20210927222741-03fcf44c2211\\ntext@v0.3.7\\ntime@v0.0.0-20210723032227-1f47c861a9ac\\ntime@v0.0.0-20220210224613-90d013bbcef8\\ntools@v0.1.10\\ntools@v0.1.6-0.20210820212750-d4cc65f0b2ff\\nxerrors@v0.0.0-20200804184101-5ec99f83aff1\\nxerrors@v0.0.0-20220609144429-65e65417b02f\\nrc=0\\n\"\n}",
+   "extra": {
+    "raw_output": "imdario\nmdp\n!azure\n!azure!a!d\n!burnt!sushi\ncrypto@v0.0.0-20220518034528-6f7dac969898\ncrypto@v0.0.0-20220622213112-05595931fe9d\nexp@v0.0.0-20220613132600-b0d781184e0d\nmod@v0.4.2\nmod@v0.6.0-dev.0.20220106191415-9b9b3d81d5e3\nnet@v0.0.0-20220127200216-cd36cc0744dd\nnet@v0.0.0-20220809184613-07c6da5e1ced\noauth2@v0.0.0-20211104180415-d3ed0bb246c8\noauth2@v0.0.0-20220808172628-8227340efae7\nsync@v0.0.0-20210220032951-036812b2e83c\nsync@v0.0.0-20220601150217-0de741cfad7f\nsys@v0.0.0-20220114195835-da31bd327af9\nsys@v0.0.0-20220808155132-1c4a2a72c664\nterm@v0.0.0-20210927222741-03fcf44c2211\ntext@v0.3.7\ntime@v0.0.0-20210723032227-1f47c861a9ac\ntime@v0.0.0-20220210224613-90d013bbcef8\ntools@v0.1.10\ntools@v0.1.6-0.20210820212750-d4cc65f0b2ff\nxerrors@v0.0.0-20200804184101-5ec99f83aff1\nxerrors@v0.0.0-20220609144429-65e65417b02f\nrc=0\n",
+    "returncode": 0,
+    "timestamp": 1795832177.0465658,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_018vFUMY6baat4BSp47AJdQC",
+   "role": "tool"
+  },
+  {
+   "role": "user",
+   "content": "Your previous response reached the output token limit (finish_reason=length) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.",
+   "extra": {
+    "interrupt_type": "FormatError",
+    "cost": 0.002242755,
+    "response": {
+     "id": "chatcmpl-719e11cd-8452-48ad-9dbe-a54b4c4fbc90",
+     "created": 1795832195,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "length",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": null,
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 4096,
+      "prompt_tokens": 9372,
+      "total_tokens": 13468,
+      "completion_tokens_details": {
+       "reasoning_tokens": 4096,
+       "text_tokens": 0
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 877,
+       "cached_tokens": 8493,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 877,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 877,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 877,
+      "cache_read_input_tokens": 8493,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    }
+   }
+  },
+  {
+   "content": "Netlink isn't in the module cache and there's no network, so I'll try fetching `v1.6.0` through the proxy with a short timeout to confirm.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /tmp && GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org timeout 40 go mod download -json github.com/mdlayher/netlink@v1.6.0 2>&1 | head -20; echo \\\"exit=$?\\\"\"}",
+      "name": "bash"
+     },
+     "id": "toolu_015hshv2yrLBuvzXYJGjutRv",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS7gcKEAgUGAI4AUIIdGhpbmtpbmcSDHEpEDgyTLeNW8b3lBoMnqBR8BTm8UQYhvu5IjAWyZZIJNm5heJXZjyvF2wO3A4uSpcWMWSaWs9N3BKzYb0yLX1ZgWLx+pTV0EGsxlAqiwfXyZmn9HlLDsXALM8mtAaCE0a6LS+Q7p1VBL6tOanY5rUUGsAdfTLpL/iNiSFDbs73bYpuq1EMdVcdLUxbQw6Zi9toNvJ6yIUli8nyWPNhLDn589BRUywvr2zvKtfySYzBaJXwCeYAYhfPJubOhZ2kKC5hVUCdcvVAtc04neFVo1Ps521KTRv5Cayx6eCapVM4KBQSNaZmpMNAxqnUfH/o19MRBLjCPt8vX+xC5x+x0qV5lcNvFTUEO4P/H0kE583WE4O4om3KezXHUiJtBELCmRrbjr3eNLHYChM4Tl/N6+a8ytivZzBiKs/2snRsv2m3mGImR1hyqlCVUJyxXEtyXxJIi5TJJZn2zapju/jsn2iw8WTkQnqU7XpBd8ybSwzfUQ+7zBcm2FUqAVVvMyFYKXwe/aTVoU9MDVwbuyzna7l0LvAnXq1uWES1c5Rhk3PnvCpgmLUPRMrd9YInyctlqqF/rA82H1B63FmuK2J6VNzBaKtSvtNOuOjFE4KKw9uEDdLeTOA8K/CysuBgkJY1C+d3+930ZyavtVRTFvqYL9/ntMRmbrRwRJGT/s8xQtB5tUurUYNx0ctYgXwXgpDD7y9rOc7+OBX5E+rw7cYe29cqOO17YUQMwmZrV5N03pyXgjXmYDlmpCgD5zlE3lVH2fcbHN6XasUKMsh7xvIi6yACdbNRzwFBjSwCpS3M/Y0YCduFi3NOVA7PTGVD0Ox7QRnsfWGyVwuJQUVZmswlR4H2F+Dcx9H2W1To/6Ju+oBlQpnvK9POMXr7KvAlKtfz3NtBnEQrqHzuPOS2l37ZXeX2VFH6l3VgtC44UWl9x8Xs6M8TXXUStAVGTXSehQkr/LsRnBd+Qk3aXJ3nAlo+pUZGJnQqG/SQdL2QHL1b0YrD1VcdsyqSCBUo+0YKIqQPqY9xEbYWRWd6AU3E/snfMrw6YwI6z+4ccB8hWDZU/0tYupWCHgbVdPlOAfNfuTScbc1K4vGoaJytT7ryScoRH59YJK3TsmxST0jkgtcyRm1ThXonwcvh2OwwPdZiJT2o/KMFX5HbMJ5oFMn+JCE0lMf7TNJix5g+dCa+FKu5VhRyvbetemsa1KkCNP5siA/bCJYTMxNTu2iBDDg2pKXteoAz9ZRTZC4wZZwaWY+uHSuVS90DShAPGh2q0GpxxEuLyfUq1ekwQUqVGsYslrCxKueKZDKPzjryItPPGAE="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS7gcKEAgUGAI4AUIIdGhpbmtpbmcSDHEpEDgyTLeNW8b3lBoMnqBR8BTm8UQYhvu5IjAWyZZIJNm5heJXZjyvF2wO3A4uSpcWMWSaWs9N3BKzYb0yLX1ZgWLx+pTV0EGsxlAqiwfXyZmn9HlLDsXALM8mtAaCE0a6LS+Q7p1VBL6tOanY5rUUGsAdfTLpL/iNiSFDbs73bYpuq1EMdVcdLUxbQw6Zi9toNvJ6yIUli8nyWPNhLDn589BRUywvr2zvKtfySYzBaJXwCeYAYhfPJubOhZ2kKC5hVUCdcvVAtc04neFVo1Ps521KTRv5Cayx6eCapVM4KBQSNaZmpMNAxqnUfH/o19MRBLjCPt8vX+xC5x+x0qV5lcNvFTUEO4P/H0kE583WE4O4om3KezXHUiJtBELCmRrbjr3eNLHYChM4Tl/N6+a8ytivZzBiKs/2snRsv2m3mGImR1hyqlCVUJyxXEtyXxJIi5TJJZn2zapju/jsn2iw8WTkQnqU7XpBd8ybSwzfUQ+7zBcm2FUqAVVvMyFYKXwe/aTVoU9MDVwbuyzna7l0LvAnXq1uWES1c5Rhk3PnvCpgmLUPRMrd9YInyctlqqF/rA82H1B63FmuK2J6VNzBaKtSvtNOuOjFE4KKw9uEDdLeTOA8K/CysuBgkJY1C+d3+930ZyavtVRTFvqYL9/ntMRmbrRwRJGT/s8xQtB5tUurUYNx0ctYgXwXgpDD7y9rOc7+OBX5E+rw7cYe29cqOO17YUQMwmZrV5N03pyXgjXmYDlmpCgD5zlE3lVH2fcbHN6XasUKMsh7xvIi6yACdbNRzwFBjSwCpS3M/Y0YCduFi3NOVA7PTGVD0Ox7QRnsfWGyVwuJQUVZmswlR4H2F+Dcx9H2W1To/6Ju+oBlQpnvK9POMXr7KvAlKtfz3NtBnEQrqHzuPOS2l37ZXeX2VFH6l3VgtC44UWl9x8Xs6M8TXXUStAVGTXSehQkr/LsRnBd+Qk3aXJ3nAlo+pUZGJnQqG/SQdL2QHL1b0YrD1VcdsyqSCBUo+0YKIqQPqY9xEbYWRWd6AU3E/snfMrw6YwI6z+4ccB8hWDZU/0tYupWCHgbVdPlOAfNfuTScbc1K4vGoaJytT7ryScoRH59YJK3TsmxST0jkgtcyRm1ThXonwcvh2OwwPdZiJT2o/KMFX5HbMJ5oFMn+JCE0lMf7TNJix5g+dCa+FKu5VhRyvbetemsa1KkCNP5siA/bCJYTMxNTu2iBDDg2pKXteoAz9ZRTZC4wZZwaWY+uHSuVS90DShAPGh2q0GpxxEuLyfUq1ekwQUqVGsYslrCxKueKZDKPzjryItPPGAE="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /tmp && GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org timeout 40 go mod download -json github.com/mdlayher/netlink@v1.6.0 2>&1 | head -20; echo \"exit=$?\"",
+      "tool_call_id": "toolu_015hshv2yrLBuvzXYJGjutRv"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-cf86892e-8a80-4998-9005-5e5e507bda86",
+     "created": 1795832196,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "Netlink isn't in the module cache and there's no network, so I'll try fetching `v1.6.0` through the proxy with a short timeout to confirm.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /tmp && GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org timeout 40 go mod download -json github.com/mdlayher/netlink@v1.6.0 2>&1 | head -20; echo \\\"exit=$?\\\"\"}",
+           "name": "bash"
+          },
+          "id": "toolu_015hshv2yrLBuvzXYJGjutRv",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQS7gcKEAgUGAI4AUIIdGhpbmtpbmcSDHEpEDgyTLeNW8b3lBoMnqBR8BTm8UQYhvu5IjAWyZZIJNm5heJXZjyvF2wO3A4uSpcWMWSaWs9N3BKzYb0yLX1ZgWLx+pTV0EGsxlAqiwfXyZmn9HlLDsXALM8mtAaCE0a6LS+Q7p1VBL6tOanY5rUUGsAdfTLpL/iNiSFDbs73bYpuq1EMdVcdLUxbQw6Zi9toNvJ6yIUli8nyWPNhLDn589BRUywvr2zvKtfySYzBaJXwCeYAYhfPJubOhZ2kKC5hVUCdcvVAtc04neFVo1Ps521KTRv5Cayx6eCapVM4KBQSNaZmpMNAxqnUfH/o19MRBLjCPt8vX+xC5x+x0qV5lcNvFTUEO4P/H0kE583WE4O4om3KezXHUiJtBELCmRrbjr3eNLHYChM4Tl/N6+a8ytivZzBiKs/2snRsv2m3mGImR1hyqlCVUJyxXEtyXxJIi5TJJZn2zapju/jsn2iw8WTkQnqU7XpBd8ybSwzfUQ+7zBcm2FUqAVVvMyFYKXwe/aTVoU9MDVwbuyzna7l0LvAnXq1uWES1c5Rhk3PnvCpgmLUPRMrd9YInyctlqqF/rA82H1B63FmuK2J6VNzBaKtSvtNOuOjFE4KKw9uEDdLeTOA8K/CysuBgkJY1C+d3+930ZyavtVRTFvqYL9/ntMRmbrRwRJGT/s8xQtB5tUurUYNx0ctYgXwXgpDD7y9rOc7+OBX5E+rw7cYe29cqOO17YUQMwmZrV5N03pyXgjXmYDlmpCgD5zlE3lVH2fcbHN6XasUKMsh7xvIi6yACdbNRzwFBjSwCpS3M/Y0YCduFi3NOVA7PTGVD0Ox7QRnsfWGyVwuJQUVZmswlR4H2F+Dcx9H2W1To/6Ju+oBlQpnvK9POMXr7KvAlKtfz3NtBnEQrqHzuPOS2l37ZXeX2VFH6l3VgtC44UWl9x8Xs6M8TXXUStAVGTXSehQkr/LsRnBd+Qk3aXJ3nAlo+pUZGJnQqG/SQdL2QHL1b0YrD1VcdsyqSCBUo+0YKIqQPqY9xEbYWRWd6AU3E/snfMrw6YwI6z+4ccB8hWDZU/0tYupWCHgbVdPlOAfNfuTScbc1K4vGoaJytT7ryScoRH59YJK3TsmxST0jkgtcyRm1ThXonwcvh2OwwPdZiJT2o/KMFX5HbMJ5oFMn+JCE0lMf7TNJix5g+dCa+FKu5VhRyvbetemsa1KkCNP5siA/bCJYTMxNTu2iBDDg2pKXteoAz9ZRTZC4wZZwaWY+uHSuVS90DShAPGh2q0GpxxEuLyfUq1ekwQUqVGsYslrCxKueKZDKPzjryItPPGAE="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQS7gcKEAgUGAI4AUIIdGhpbmtpbmcSDHEpEDgyTLeNW8b3lBoMnqBR8BTm8UQYhvu5IjAWyZZIJNm5heJXZjyvF2wO3A4uSpcWMWSaWs9N3BKzYb0yLX1ZgWLx+pTV0EGsxlAqiwfXyZmn9HlLDsXALM8mtAaCE0a6LS+Q7p1VBL6tOanY5rUUGsAdfTLpL/iNiSFDbs73bYpuq1EMdVcdLUxbQw6Zi9toNvJ6yIUli8nyWPNhLDn589BRUywvr2zvKtfySYzBaJXwCeYAYhfPJubOhZ2kKC5hVUCdcvVAtc04neFVo1Ps521KTRv5Cayx6eCapVM4KBQSNaZmpMNAxqnUfH/o19MRBLjCPt8vX+xC5x+x0qV5lcNvFTUEO4P/H0kE583WE4O4om3KezXHUiJtBELCmRrbjr3eNLHYChM4Tl/N6+a8ytivZzBiKs/2snRsv2m3mGImR1hyqlCVUJyxXEtyXxJIi5TJJZn2zapju/jsn2iw8WTkQnqU7XpBd8ybSwzfUQ+7zBcm2FUqAVVvMyFYKXwe/aTVoU9MDVwbuyzna7l0LvAnXq1uWES1c5Rhk3PnvCpgmLUPRMrd9YInyctlqqF/rA82H1B63FmuK2J6VNzBaKtSvtNOuOjFE4KKw9uEDdLeTOA8K/CysuBgkJY1C+d3+930ZyavtVRTFvqYL9/ntMRmbrRwRJGT/s8xQtB5tUurUYNx0ctYgXwXgpDD7y9rOc7+OBX5E+rw7cYe29cqOO17YUQMwmZrV5N03pyXgjXmYDlmpCgD5zlE3lVH2fcbHN6XasUKMsh7xvIi6yACdbNRzwFBjSwCpS3M/Y0YCduFi3NOVA7PTGVD0Ox7QRnsfWGyVwuJQUVZmswlR4H2F+Dcx9H2W1To/6Ju+oBlQpnvK9POMXr7KvAlKtfz3NtBnEQrqHzuPOS2l37ZXeX2VFH6l3VgtC44UWl9x8Xs6M8TXXUStAVGTXSehQkr/LsRnBd+Qk3aXJ3nAlo+pUZGJnQqG/SQdL2QHL1b0YrD1VcdsyqSCBUo+0YKIqQPqY9xEbYWRWd6AU3E/snfMrw6YwI6z+4ccB8hWDZU/0tYupWCHgbVdPlOAfNfuTScbc1K4vGoaJytT7ryScoRH59YJK3TsmxST0jkgtcyRm1ThXonwcvh2OwwPdZiJT2o/KMFX5HbMJ5oFMn+JCE0lMf7TNJix5g+dCa+FKu5VhRyvbetemsa1KkCNP5siA/bCJYTMxNTu2iBDDg2pKXteoAz9ZRTZC4wZZwaWY+uHSuVS90DShAPGh2q0GpxxEuLyfUq1ekwQUqVGsYslrCxKueKZDKPzjryItPPGAE="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 296,
+      "prompt_tokens": 9447,
+      "total_tokens": 9743,
+      "completion_tokens_details": {
+       "reasoning_tokens": 110,
+       "text_tokens": 186
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 73,
+       "cached_tokens": 9370,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 73,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 73,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 73,
+      "cache_read_input_tokens": 9370,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000251225,
+    "timestamp": 1795832196.692255
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"{\\n\\t\\\"Path\\\": \\\"github.com/mdlayher/netlink\\\",\\n\\t\\\"Version\\\": \\\"v1.6.0\\\",\\n\\t\\\"Error\\\": \\\"github.com/mdlayher/netlink@v1.6.0: Get \\\\\\\"https://proxy.golang.org/github.com/mdlayher/netlink/@v/v1.6.0.info\\\\\\\": dial tcp: lookup proxy.golang.org on 192.168.65.7:53: dial udp 192.168.65.7:53: connect: network is unreachable\\\"\\n}\\nexit=0\\n\"\n}",
+   "extra": {
+    "raw_output": "{\n\t\"Path\": \"github.com/mdlayher/netlink\",\n\t\"Version\": \"v1.6.0\",\n\t\"Error\": \"github.com/mdlayher/netlink@v1.6.0: Get \\\"https://proxy.golang.org/github.com/mdlayher/netlink/@v/v1.6.0.info\\\": dial tcp: lookup proxy.golang.org on 192.168.65.7:53: dial udp 192.168.65.7:53: connect: network is unreachable\"\n}\nexit=0\n",
+    "returncode": 0,
+    "timestamp": 1795832196.756194,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_015hshv2yrLBuvzXYJGjutRv",
+   "role": "tool"
+  },
+  {
+   "role": "user",
+   "content": "Tool call error:\n\n<error>\nNo tool calls found in the response. Every response MUST include at least one tool call.\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`\nwithout any other command.",
+   "extra": {
+    "interrupt_type": "FormatError",
+    "cost": 0.00035763,
+    "response": {
+     "id": "chatcmpl-6ff688f0-fee9-458e-8a47-d0d7a2c799d5",
+     "created": 1795832199,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "stop",
+       "index": 0,
+       "message": {
+        "content": "I can't fetch `github.com/mdlayher/netlink@v1.6.0`: the proxy lookup fails with \"network is unreachable\", and the module isn't in the local cache. I'll stop here rather than vendor a hand-written copy, which the PR forbids. Nothing has been changed in `/app` yet.\n\nWhat's needed to finish:\n\n- **Module fetch:** the build and tests need network access to `proxy.golang.org`, or a pre-populated module cache containing `github.com/mdlayher/netlink@v1.6.0` (including `nlenc`) and its `golang.org/x/sys` dependency. Without one, the `lib/auditd` package can't compile against the real netlink API.\n- **Code:** I can write `lib/auditd/common.go`, `lib/auditd/auditd_linux.go` and `lib/auditd/auditd.go` against the netlink API from memory, plus add `github.com/mdlayher/netlink v1.6.0` to `go.mod`. The `go.sum` entries can't be generated offline.\n\nIf you can provide network access or a populated module cache, I'll continue from there. Otherwise I can write the files now, but they won't compile or be tested in this sandbox.",
+        "role": "assistant",
+        "tool_calls": null,
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 397,
+      "prompt_tokens": 9961,
+      "total_tokens": 10358,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 397
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 516,
+       "cached_tokens": 9443,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 516,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 516,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 516,
+      "cache_read_input_tokens": 9443,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": "Your previous response reached the output token limit (finish_reason=length) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.",
+   "extra": {
+    "interrupt_type": "FormatError",
+    "cost": 0.00217149,
+    "response": {
+     "id": "chatcmpl-58de4492-e6d8-466c-84e9-b730847f257b",
+     "created": 1795832212,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "length",
+       "index": 0,
+       "message": {
+        "content": "The proxy is unreachable, so I can't fetch netlink. I'll write the implementation against the netlink API as specified, add the `require` line to go.mod, and note the build limitation at the end.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{}",
+           "name": "bash"
+          },
+          "id": "toolu_0132X4UxMVCh3ha9KZmUjTjG",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 4096,
+      "prompt_tokens": 10151,
+      "total_tokens": 14247,
+      "completion_tokens_details": {
+       "reasoning_tokens": 386,
+       "text_tokens": 3710
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 188,
+       "cached_tokens": 9959,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 188,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 188,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 188,
+      "cache_read_input_tokens": 9959,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": "Your previous response reached the output token limit (finish_reason=length) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.",
+   "extra": {
+    "interrupt_type": "FormatError",
+    "cost": 0.002158745,
+    "response": {
+     "id": "chatcmpl-620abb53-7376-448e-bbce-fc55bd30a6c4",
+     "created": 1795832226,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "length",
+       "index": 0,
+       "message": {
+        "content": "The proxy is unreachable, so `mdlayher/netlink` can't be fetched here. I'll write the package and the `go.mod` requirement anyway, then check formatting and see how far the build gets.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{}",
+           "name": "bash"
+          },
+          "id": "toolu_01BBpAXHWPDszcCFt7Rdq7WP",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 4096,
+      "prompt_tokens": 10222,
+      "total_tokens": 14318,
+      "completion_tokens_details": {
+       "reasoning_tokens": 1882,
+       "text_tokens": 2214
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 71,
+       "cached_tokens": 10147,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 71,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 71,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 71,
+      "cache_read_input_tokens": 10147,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    }
+   }
+  }
+ ],
+ "submitted": false,
+ "visible": {
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "error": 0,
+   "skipped": 0
+  },
+  "failing": [],
+  "collected": false,
+  "all_passed": false,
+  "exit_code": null,
+  "timed_out": false,
+  "output_tail": "(no visible tests for this task)",
+  "seconds": 0.0,
+  "inner_git": {
+   "head_is_base": true,
+   "stash_empty": true
+  }
+ },
+ "kind": "early_exit",
+ "base_exit_status": "RepeatedFormatError"
+}
