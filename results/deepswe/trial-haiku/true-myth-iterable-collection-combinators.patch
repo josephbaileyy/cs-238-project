@@ -1,0 +1,886 @@
+diff --git a/src/-private/utils.ts b/src/-private/utils.ts
+index 71f2885..edd861d 100644
+--- a/src/-private/utils.ts
++++ b/src/-private/utils.ts
+@@ -46,3 +46,16 @@ export function identity<T>(value: T): T {
+   function is assignable to places this is used.
+  */
+ export type AnyFunction = (...params: never[]) => unknown;
++
++/**
++  Lazily map over an iterable: `fn` is only called for each item as it is
++  pulled from `items`, so short-circuiting consumers never call `fn` for items
++  they do not need.
++
++  @internal
++ */
++export function* mapLazily<T, U>(items: Iterable<T>, fn: (t: T) => U): Generator<U, void, unknown> {
++  for (const item of items) {
++    yield fn(item);
++  }
++}
+diff --git a/src/maybe.ts b/src/maybe.ts
+index 48306df..863973e 100644
+--- a/src/maybe.ts
++++ b/src/maybe.ts
+@@ -8,7 +8,14 @@ For a deep dive on the type, see [the guide](/guide/understanding/maybe.md).
+   @module
+  */
+ 
+-import { type AnyFunction, curry1, identity, isVoid, safeToString } from './-private/utils.js';
++import {
++  type AnyFunction,
++  curry1,
++  identity,
++  isVoid,
++  mapLazily,
++  safeToString,
++} from './-private/utils.js';
+ 
+ /**
+   Discriminant for the {@linkcode Just} and {@linkcode Nothing} type instances.
+@@ -405,6 +412,20 @@ class MaybeImpl<T extends {}> implements SomeMaybe<T> {
+   flatten<A extends {}>(this: Maybe<Maybe<A>>): Maybe<A> {
+     return this.andThen(identity);
+   }
++
++  /**
++    Iterate over the wrapped value. A {@linkcode Just} yields its value exactly
++    once; a {@linkcode Nothing} yields nothing.
++
++    This lets a `Maybe` be used anywhere an `Iterable` is accepted, such as
++    `for...of`, and with {@linkcode sequence}, {@linkcode traverse}, and
++    friends.
++   */
++  *[Symbol.iterator](): Generator<T, void, unknown> {
++    if (this.repr[0] === 'Just') {
++      yield this.repr[1];
++    }
++  }
+ }
+ 
+ /**
+@@ -1847,6 +1868,205 @@ export function flatten<T extends {}>(nested: Maybe<Maybe<T>>): Maybe<T> {
+   return nested.andThen(identity);
+ }
+ 
++/**
++  Given an iterable of {@linkcode Maybe}s, produce a single `Maybe` of an array
++  of all their values. If every item is {@linkcode Just}, the result is `Just`
++  of the array of values (an empty iterable gives `Just([])`). If any item is
++  {@linkcode Nothing}, the result is `Nothing`, and the iterable is not advanced
++  any further after that first `Nothing`.
++
++  ```ts
++  import { just, nothing, sequence } from 'true-myth/maybe';
++
++  sequence([just(1), just(2)]); // Just([1, 2])
++  sequence([just(1), nothing<number>(), just(3)]); // Nothing
++  ```
++
++  @param maybes The iterable of `Maybe`s to combine.
++ */
++export function sequence<T extends {}>(maybes: Iterable<Maybe<T>>): Maybe<T[]> {
++  const values: T[] = [];
++
++  for (const m of maybes) {
++    if (m.isNothing) {
++      return nothing<T[]>();
++    }
++
++    values.push(m.value);
++  }
++
++  return just(values);
++}
++
++/**
++  Map each item of an iterable to a {@linkcode Maybe} with `fn`, then
++  {@linkcode sequence} the results. `fn` is not called for any items after the
++  first one which produces a {@linkcode Nothing}.
++
++  ```ts
++  import { just, nothing, traverse } from 'true-myth/maybe';
++
++  const half = (n: number) => (n % 2 === 0 ? just(n / 2) : nothing<number>());
++
++  traverse([2, 4], half); // Just([1, 2])
++  traverse([2, 3, 4], half); // Nothing
++
++  const halveAll = traverse(half);
++  halveAll([2, 4]); // Just([1, 2])
++  ```
++
++  @param items The iterable of items to map over.
++  @param fn    The function to map each item to a `Maybe`.
++  @returns     `Just` of the array of values if all mapped `Maybe`s are `Just`,
++               otherwise `Nothing`.
++ */
++export function traverse<T extends {}, U extends {}>(
++  fn: (t: T) => Maybe<U>
++): (items: Iterable<T>) => Maybe<U[]>;
++export function traverse<T extends {}, U extends {}>(
++  items: Iterable<T>,
++  fn: (t: T) => Maybe<U>
++): Maybe<U[]>;
++export function traverse<T extends {}, U extends {}>(
++  itemsOrFn: Iterable<T> | ((t: T) => Maybe<U>),
++  fn?: (t: T) => Maybe<U>
++): Maybe<U[]> | ((items: Iterable<T>) => Maybe<U[]>) {
++  if (fn === undefined) {
++    const curriedFn = itemsOrFn as (t: T) => Maybe<U>;
++    return (items: Iterable<T>) => traverse(items, curriedFn);
++  }
++
++  return sequence(mapLazily(itemsOrFn as Iterable<T>, fn));
++}
++
++/**
++  Combine two {@linkcode Maybe}s into a `Maybe` of a tuple of their values. The
++  result is {@linkcode Just} only if both are `Just`.
++
++  ```ts
++  import { just, nothing, zip } from 'true-myth/maybe';
++
++  zip(just(1), just('a')); // Just([1, 'a'])
++  zip(just(1), nothing<string>()); // Nothing
++  ```
++
++  @param a The first `Maybe`.
++  @param b The second `Maybe`.
++ */
++export function zip<A extends {}, B extends {}>(a: Maybe<A>, b: Maybe<B>): Maybe<[A, B]> {
++  return zipWith(a, b, (x, y): [A, B] => [x, y]);
++}
++
++/**
++  Combine two {@linkcode Maybe}s with `fn`, producing a `Maybe` of the result.
++  The result is {@linkcode Just} only if both are `Just`; `fn` is only called in
++  that case.
++
++  ```ts
++  import { just, nothing, zipWith } from 'true-myth/maybe';
++
++  zipWith(just(2), just(3), (a, b) => a * b); // Just(6)
++  zipWith(just(2), nothing<number>(), (a, b) => a * b); // Nothing
++  ```
++
++  @param a  The first `Maybe`.
++  @param b  The second `Maybe`.
++  @param fn The function to combine the two values.
++ */
++export function zipWith<A extends {}, B extends {}, C extends {}>(
++  a: Maybe<A>,
++  b: Maybe<B>,
++  fn: (a: A, b: B) => C
++): Maybe<C> {
++  return a.andThen((x) => b.map((y) => fn(x, y)));
++}
++
++/**
++  Take an iterable of {@linkcode Maybe}s and return an array of the values of
++  every {@linkcode Just}, silently dropping every {@linkcode Nothing}.
++
++  ```ts
++  import { compact, just, nothing } from 'true-myth/maybe';
++
++  compact([just(1), nothing<number>(), just(3)]); // [1, 3]
++  ```
++
++  @param maybes The iterable of `Maybe`s to compact.
++ */
++export function compact<T extends {}>(maybes: Iterable<Maybe<T>>): T[] {
++  const values: T[] = [];
++
++  for (const m of maybes) {
++    if (m.isJust) {
++      values.push(m.value);
++    }
++  }
++
++  return values;
++}
++
++/**
++  Map each item of an iterable with a function returning a {@linkcode Maybe},
++  keeping only the values of the resulting {@linkcode Just}s and silently
++  dropping the {@linkcode Nothing}s.
++
++  ```ts
++  import { filterMap, just, nothing } from 'true-myth/maybe';
++
++  const evenHalf = (n: number) => (n % 2 === 0 ? just(n / 2) : nothing<number>());
++
++  filterMap([1, 2, 3, 4], evenHalf); // [1, 2]
++
++  const halveEvens = filterMap(evenHalf);
++  halveEvens([6, 7, 8]); // [3, 4]
++  ```
++
++  @param items The iterable of items to map over.
++  @param fn    The function to map each item to a `Maybe`.
++  @returns     An array of the values of all `Just` results.
++ */
++export function filterMap<T extends {}, U extends {}>(
++  fn: (t: T) => Maybe<U>
++): (items: Iterable<T>) => U[];
++export function filterMap<T extends {}, U extends {}>(
++  items: Iterable<T>,
++  fn: (t: T) => Maybe<U>
++): U[];
++export function filterMap<T extends {}, U extends {}>(
++  itemsOrFn: Iterable<T> | ((t: T) => Maybe<U>),
++  fn?: (t: T) => Maybe<U>
++): U[] | ((items: Iterable<T>) => U[]) {
++  if (fn === undefined) {
++    const curriedFn = itemsOrFn as (t: T) => Maybe<U>;
++    return (items: Iterable<T>) => filterMap(items, curriedFn);
++  }
++
++  return compact(mapLazily(itemsOrFn as Iterable<T>, fn));
++}
++
++/**
++  Return the first {@linkcode Just} in an iterable of `Maybe`s, or
++  {@linkcode Nothing} if there are none. Iteration stops at the first `Just`.
++
++  ```ts
++  import { firstJust, just, nothing } from 'true-myth/maybe';
++
++  firstJust([nothing<number>(), just(2), just(3)]); // Just(2)
++  firstJust([nothing<number>()]); // Nothing
++  ```
++
++  @param maybes The iterable of `Maybe`s to search.
++ */
++export function firstJust<T extends {}>(maybes: Iterable<Maybe<T>>): Maybe<T> {
++  for (const m of maybes) {
++    if (m.isJust) {
++      return m;
++    }
++  }
++
++  return nothing<T>();
++}
++
+ /**
+   The public interface for the {@linkcode Maybe} class *as a value*: a
+   constructor and the associated static properties.
+diff --git a/src/result.ts b/src/result.ts
+index 0c49722..74529f0 100644
+--- a/src/result.ts
++++ b/src/result.ts
+@@ -11,7 +11,7 @@
+   @module
+  */
+ 
+-import { curry1, identity, safeToString } from './-private/utils.js';
++import { curry1, identity, mapLazily, safeToString } from './-private/utils.js';
+ import type { AnyFunction } from './-private/utils.js';
+ import Unit from './unit.js';
+ 
+@@ -381,6 +381,20 @@ class ResultImpl<T, E> {
+     return this.andThen(identity);
+   }
+ 
++  /**
++    Iterate over the wrapped value. An {@linkcode Ok} yields its value exactly
++    once; an {@linkcode Err} yields nothing.
++
++    This lets a `Result` be used anywhere an `Iterable` is accepted, such as
++    `for...of`, and with {@linkcode sequence}, {@linkcode traverse}, and
++    friends.
++   */
++  *[Symbol.iterator](): Generator<T, void, unknown> {
++    if (this.repr[0] === 'Ok') {
++      yield this.repr[1];
++    }
++  }
++
+   cast() {
+     return this;
+   }
+@@ -2017,6 +2031,156 @@ export function flatten<T, E1, E2>(nested: Result<Result<T, E2>, E1>): Result<T,
+   return nested.andThen(identity);
+ }
+ 
++/**
++  Given an iterable of {@linkcode Result}s, produce a single `Result` of an array
++  of all their `Ok` values. If every item is {@linkcode Ok}, the result is `Ok`
++  of the array of values (an empty iterable gives `Ok([])`). If any item is
++  {@linkcode Err}, the result is that `Err`, and the iterable is not advanced
++  any further after that first `Err`.
++
++  ```ts
++  import Result, { sequence } from 'true-myth/result';
++
++  sequence([Result.ok(1), Result.ok(2)]); // Ok([1, 2])
++  sequence([Result.ok(1), Result.err('boom'), Result.ok(3)]); // Err('boom')
++  ```
++
++  @param results The iterable of `Result`s to combine.
++ */
++export function sequence<T, E>(results: Iterable<Result<T, E>>): Result<T[], E> {
++  const values: T[] = [];
++
++  for (const r of results) {
++    if (r.isErr) {
++      return Result.err<T[], E>(r.error);
++    }
++
++    values.push(r.value);
++  }
++
++  return Result.ok<T[], E>(values);
++}
++
++/**
++  Map each item of an iterable to a {@linkcode Result} with `fn`, then
++  {@linkcode sequence} the results. `fn` is not called for any items after the
++  first one which produces an {@linkcode Err}.
++
++  ```ts
++  import Result, { traverse } from 'true-myth/result';
++
++  const parse = (s: string) => {
++    const n = Number(s);
++    return Number.isNaN(n) ? Result.err(`not a number: ${s}`) : Result.ok(n);
++  };
++
++  traverse(['1', '2'], parse); // Ok([1, 2])
++  traverse(['1', 'x', '3'], parse); // Err('not a number: x')
++
++  const parseAll = traverse(parse);
++  parseAll(['4', '5']); // Ok([4, 5])
++  ```
++
++  @param items The iterable of items to map over.
++  @param fn    The function to map each item to a `Result`.
++  @returns     `Ok` of the array of values if all mapped `Result`s are `Ok`,
++               otherwise the first `Err`.
++ */
++export function traverse<T, U, E>(
++  fn: (t: T) => Result<U, E>
++): (items: Iterable<T>) => Result<U[], E>;
++export function traverse<T, U, E>(items: Iterable<T>, fn: (t: T) => Result<U, E>): Result<U[], E>;
++export function traverse<T, U, E>(
++  itemsOrFn: Iterable<T> | ((t: T) => Result<U, E>),
++  fn?: (t: T) => Result<U, E>
++): Result<U[], E> | ((items: Iterable<T>) => Result<U[], E>) {
++  if (fn === undefined) {
++    const curriedFn = itemsOrFn as (t: T) => Result<U, E>;
++    return (items: Iterable<T>) => traverse(items, curriedFn);
++  }
++
++  return sequence(mapLazily(itemsOrFn as Iterable<T>, fn));
++}
++
++/**
++  Combine two {@linkcode Result}s into a `Result` of a tuple of their `Ok`
++  values. The result is {@linkcode Ok} only if both are `Ok`; otherwise it is
++  the first {@linkcode Err}.
++
++  ```ts
++  import Result, { zip } from 'true-myth/result';
++
++  zip(Result.ok(1), Result.ok('a')); // Ok([1, 'a'])
++  zip(Result.ok(1), Result.err('boom')); // Err('boom')
++  ```
++
++  @param a The first `Result`.
++  @param b The second `Result`.
++ */
++export function zip<A, B, E>(a: Result<A, E>, b: Result<B, E>): Result<[A, B], E> {
++  return zipWith(a, b, (x, y): [A, B] => [x, y]);
++}
++
++/**
++  Combine two {@linkcode Result}s with `fn`, producing a `Result` of the output.
++  The result is {@linkcode Ok} only if both are `Ok`; `fn` is only called in
++  that case. Otherwise the first {@linkcode Err} is returned.
++
++  ```ts
++  import Result, { zipWith } from 'true-myth/result';
++
++  zipWith(Result.ok(2), Result.ok(3), (a, b) => a * b); // Ok(6)
++  zipWith(Result.ok(2), Result.err('boom'), (a, b) => a * b); // Err('boom')
++  ```
++
++  @param a  The first `Result`.
++  @param b  The second `Result`.
++  @param fn The function to combine the two `Ok` values.
++ */
++export function zipWith<A, B, C, E>(
++  a: Result<A, E>,
++  b: Result<B, E>,
++  fn: (a: A, b: B) => C
++): Result<C, E> {
++  return a.andThen((x) => b.map((y) => fn(x, y)));
++}
++
++/**
++  Split an iterable of {@linkcode Result}s into a pair of arrays: the values of
++  every `Ok`, and the errors of every `Err`. Unlike {@linkcode sequence}, this
++  never short-circuits: it visits every item.
++
++  ```ts
++  import Result, { partition } from 'true-myth/result';
++
++  const [oks, errs] = partition([
++    Result.ok(1),
++    Result.err('boom'),
++    Result.ok(3),
++  ]);
++  console.log(oks); // [1, 3]
++  console.log(errs); // ['boom']
++  ```
++
++  @param results The iterable of `Result`s to split.
++  @returns       A tuple `[oks, errs]` of the `Ok` values and `Err` errors, each
++                 in the order they were encountered.
++ */
++export function partition<T, E>(results: Iterable<Result<T, E>>): [oks: T[], errs: E[]] {
++  const oks: T[] = [];
++  const errs: E[] = [];
++
++  for (const r of results) {
++    if (r.isOk) {
++      oks.push(r.value);
++    } else {
++      errs.push(r.error);
++    }
++  }
++
++  return [oks, errs];
++}
++
+ /**
+   The public interface for the {@linkcode Result} class *as a value*: the static
+   constructors `ok` and `err` produce a `Result` with that variant.
+diff --git a/src/task.ts b/src/task.ts
+index a3bcbf4..132ca5c 100644
+--- a/src/task.ts
++++ b/src/task.ts
+@@ -12,7 +12,7 @@
+   @module
+  */
+ 
+-import { curry1, identity, safeToString } from './-private/utils.js';
++import { curry1, identity, mapLazily, safeToString } from './-private/utils.js';
+ import Maybe from './maybe.js';
+ import Result, * as result from './result.js';
+ import type { AnyResult, SomeResult } from './result.js';
+@@ -954,6 +954,26 @@ class TaskImpl<T, E> implements PromiseLike<Result<T, E>> {
+   flatten<A, F, G>(this: Task<Task<A, F>, G>): Task<A, F | G> {
+     return this.andThen(identity);
+   }
++
++  /**
++    Iterate over the outcome of the `Task`. The iterator yields exactly one
++    {@linkcode Result}: an `Ok` if the `Task` resolves, or an `Err` if it
++    rejects. It waits for the `Task` to settle before yielding.
++
++    This lets a `Task` be consumed with `for await...of`, and so composed with
++    other async iterables.
++
++    ```ts
++    import Task from 'true-myth/task';
++
++    for await (const result of Task.resolve(42)) {
++      console.log(result.toString()); // Ok(42)
++    }
++    ```
++   */
++  async *[Symbol.asyncIterator](): AsyncGenerator<Result<T, E>, void, unknown> {
++    yield await this.#promise;
++  }
+ }
+ 
+ /**
+@@ -1464,6 +1484,242 @@ export class InvalidAccess extends Error {
+   }
+ }
+ 
++/**
++  Given an iterable of {@linkcode Task}s, produce a single `Task` of an array of
++  all their resolved values. The tasks are all started as soon as this is
++  called, and run concurrently, as with {@linkcode all}. If any task rejects,
++  the result is rejected with that task's reason.
++
++  ```ts
++  import Task, { sequence } from 'true-myth/task';
++
++  const combined = sequence([Task.resolve(1), Task.resolve(2)]);
++  console.log((await combined).toString()); // Ok([1,2])
++  ```
++
++  @param tasks The iterable of `Task`s to combine.
++ */
++export function sequence<T, E>(tasks: Iterable<Task<T, E>>): Task<T[], E> {
++  return all(Array.from(tasks)) as Task<T[], E>;
++}
++
++/**
++  Map each item of an iterable to a {@linkcode Task} with `fn`, then
++  {@linkcode sequence} the results. As with `sequence`, the tasks run
++  concurrently. For sequential execution which stops at the first rejection, see
++  {@linkcode traverseSerial}.
++
++  ```ts
++  import Task, { traverse } from 'true-myth/task';
++
++  const fetchUser = (id: number) => Task.resolve(`user-${id}`);
++
++  const users = traverse([1, 2], fetchUser);
++  console.log((await users).toString()); // Ok(user-1,user-2)
++
++  const fetchAll = traverse(fetchUser);
++  console.log((await fetchAll([3])).toString()); // Ok(user-3)
++  ```
++
++  @param items The iterable of items to map over.
++  @param fn    The function to map each item to a `Task`.
++ */
++export function traverse<T, U, E>(fn: (t: T) => Task<U, E>): (items: Iterable<T>) => Task<U[], E>;
++export function traverse<T, U, E>(items: Iterable<T>, fn: (t: T) => Task<U, E>): Task<U[], E>;
++export function traverse<T, U, E>(
++  itemsOrFn: Iterable<T> | ((t: T) => Task<U, E>),
++  fn?: (t: T) => Task<U, E>
++): Task<U[], E> | ((items: Iterable<T>) => Task<U[], E>) {
++  if (fn === undefined) {
++    const curriedFn = itemsOrFn as (t: T) => Task<U, E>;
++    return (items: Iterable<T>) => traverse(items, curriedFn);
++  }
++
++  return sequence(mapLazily(itemsOrFn as Iterable<T>, fn));
++}
++
++/**
++  Map each item of an iterable to a {@linkcode Task} with `fn`, running the
++  tasks one after another. Each task is only created once the previous one has
++  resolved, and the first rejection stops the sequence: `fn` is not called for
++  any later items.
++
++  ```ts
++  import Task, { traverseSerial } from 'true-myth/task';
++
++  const step = (n: number) => Task.resolve(n * 10);
++
++  const steps = traverseSerial([1, 2, 3], step);
++  console.log((await steps).toString()); // Ok(10,20,30)
++
++  const runSteps = traverseSerial(step);
++  console.log((await runSteps([4])).toString()); // Ok(40)
++  ```
++
++  @param items The iterable of items to map over.
++  @param fn    The function to map each item to a `Task`.
++ */
++export function traverseSerial<T, U, E>(
++  fn: (t: T) => Task<U, E>
++): (items: Iterable<T>) => Task<U[], E>;
++export function traverseSerial<T, U, E>(items: Iterable<T>, fn: (t: T) => Task<U, E>): Task<U[], E>;
++export function traverseSerial<T, U, E>(
++  itemsOrFn: Iterable<T> | ((t: T) => Task<U, E>),
++  fn?: (t: T) => Task<U, E>
++): Task<U[], E> | ((items: Iterable<T>) => Task<U[], E>) {
++  if (fn === undefined) {
++    const curriedFn = itemsOrFn as (t: T) => Task<U, E>;
++    return (items: Iterable<T>) => traverseSerial(items, curriedFn);
++  }
++
++  // Each `andThen` only runs its callback once the previous `Task` has
++  // resolved, so tasks are sequential, and a rejection skips all the rest.
++  return Array.from(itemsOrFn as Iterable<T>).reduce<Task<U[], E>>(
++    (acc, item) => acc.andThen((us) => fn(item).map((u) => [...us, u])),
++    Task.resolve<U[], E>([])
++  );
++}
++
++/**
++  Combine two {@linkcode Task}s into a `Task` of a tuple of their resolved
++  values. The tasks run concurrently. The result rejects with the first
++  rejection, as with {@linkcode all}.
++
++  ```ts
++  import Task, { zip } from 'true-myth/task';
++
++  const pair = zip(Task.resolve(1), Task.resolve('a'));
++  console.log((await pair).toString()); // Ok(1,a)
++  ```
++
++  @param a The first `Task`.
++  @param b The second `Task`.
++ */
++export function zip<A, E, B, F>(a: Task<A, E>, b: Task<B, F>): Task<[A, B], E | F> {
++  return all([a, b]) as Task<[A, B], E | F>;
++}
++
++/**
++  Combine two {@linkcode Task}s with `fn`, producing a `Task` of the result. The
++  tasks run concurrently; `fn` is only called if both resolve.
++
++  ```ts
++  import Task, { zipWith } from 'true-myth/task';
++
++  const product = zipWith(Task.resolve(2), Task.resolve(3), (a, b) => a * b);
++  console.log((await product).toString()); // Ok(6)
++  ```
++
++  @param a  The first `Task`.
++  @param b  The second `Task`.
++  @param fn The function to combine the two resolved values.
++ */
++export function zipWith<A, E, B, F, C>(
++  a: Task<A, E>,
++  b: Task<B, F>,
++  fn: (a: A, b: B) => C
++): Task<C, E | F> {
++  return zip(a, b).map(([x, y]) => fn(x, y));
++}
++
++/**
++  Run a side effect with the resolved value of a `Task`, passing the `Task`
++  through unchanged. The function is only called if the `Task` resolves.
++
++  This is the same behavior as the {@linkcode inspect} method and function, with
++  the arguments in `tap(task, fn)` order. The curried form, `tap(fn)`, returns a
++  function which takes the `Task`.
++
++  ```ts
++  import Task, { tap } from 'true-myth/task';
++
++  const logged = tap(Task.resolve(42), (n) => console.log(n)); // logs 42
++  console.log((await logged).toString()); // Ok(42)
++
++  const logValue = tap((n: number) => console.log(n));
++  await logValue(Task.resolve(7)); // logs 7
++  ```
++
++  @param task The `Task` to observe.
++  @param fn   The function to call with the resolved value.
++ */
++export function tap<T, E>(fn: (value: T) => void): (task: Task<T, E>) => Task<T, E>;
++export function tap<T, E>(task: Task<T, E>, fn: (value: T) => void): Task<T, E>;
++export function tap<T, E>(
++  taskOrFn: Task<T, E> | ((value: T) => void),
++  fn?: (value: T) => void
++): Task<T, E> | ((task: Task<T, E>) => Task<T, E>) {
++  if (fn === undefined) {
++    const curriedFn = taskOrFn as (value: T) => void;
++    return (task: Task<T, E>) => task.inspect(curriedFn);
++  }
++
++  return (taskOrFn as Task<T, E>).inspect(fn);
++}
++
++/**
++  Run a side effect with the rejection reason of a `Task`, passing the `Task`
++  through unchanged. The function is only called if the `Task` rejects.
++
++  This is the same behavior as the {@linkcode inspectRejected} method and
++  function, with the arguments in `tapRejected(task, fn)` order. The curried
++  form, `tapRejected(fn)`, returns a function which takes the `Task`.
++
++  ```ts
++  import Task, { tapRejected } from 'true-myth/task';
++
++  const logged = tapRejected(Task.reject('boom'), (e) => console.error(e));
++  console.log((await logged).toString()); // Err(boom)
++  ```
++
++  @param task The `Task` to observe.
++  @param fn   The function to call with the rejection reason.
++ */
++export function tapRejected<T, E>(fn: (error: E) => void): (task: Task<T, E>) => Task<T, E>;
++export function tapRejected<T, E>(task: Task<T, E>, fn: (error: E) => void): Task<T, E>;
++export function tapRejected<T, E>(
++  taskOrFn: Task<T, E> | ((error: E) => void),
++  fn?: (error: E) => void
++): Task<T, E> | ((task: Task<T, E>) => Task<T, E>) {
++  if (fn === undefined) {
++    const curriedFn = taskOrFn as (error: E) => void;
++    return (task: Task<T, E>) => task.inspectRejected(curriedFn);
++  }
++
++  return (taskOrFn as Task<T, E>).inspectRejected(fn);
++}
++
++/**
++  Retry a function which produces a `Task`, up to `n` additional times, if the
++  `Task` rejects. The function is called once immediately, and then again up to
++  `n` more times, each time the previous `Task` rejects.
++
++  If every attempt rejects, the resulting `Task` rejects with the reason from
++  the final attempt. If an attempt resolves, its value is used and no further
++  attempts are made.
++
++  ```ts
++  import Task, { retryN } from 'true-myth/task';
++
++  let attempts = 0;
++  const flaky = () => {
++    attempts += 1;
++    return attempts < 3 ? Task.reject(`attempt ${attempts} failed`) : Task.resolve('ok');
++  };
++
++  const result = retryN(2, flaky); // up to 3 attempts in total
++  console.log((await result).toString()); // Ok(ok)
++  ```
++
++  For retries with delays and other strategies, see {@linkcode withRetries}.
++
++  @param n  The number of additional attempts to make after a rejection.
++  @param fn The function which produces the `Task` to try.
++ */
++export function retryN<T, E>(n: number, fn: () => Task<T, E>): Task<T, E> {
++  return fn().orElse((reason) => (n > 0 ? retryN(n - 1, fn) : Task.reject<T, E>(reason)));
++}
++
+ /**
+   The public interface for the {@linkcode Task} class *as a value*: a
+   constructor and the associated static properties.
+diff --git a/src/toolbelt.ts b/src/toolbelt.ts
+index fdb1dc7..9b13f4b 100644
+--- a/src/toolbelt.ts
++++ b/src/toolbelt.ts
+@@ -12,9 +12,13 @@
+   @module
+  */
+ 
+-import Result from './result.js';
++import Result, {
++  sequence as sequenceResults,
++  traverse as traverseResults,
++  zip as zipResults,
++} from './result.js';
+ import Maybe from './maybe.js';
+-import { curry1 } from './-private/utils.js';
++import { curry1, mapLazily } from './-private/utils.js';
+ 
+ /**
+   Transposes a {@linkcode Result} of a {@linkcode Maybe} into a `Maybe` of a
+@@ -160,3 +164,123 @@ export function toOkOrElseErr<T extends {}, E>(
+ export function fromResult<T extends {}>(result: Result<T, unknown>): Maybe<T> {
+   return result.isOk ? Maybe.just(result.value) : Maybe.nothing<T>();
+ }
++
++/**
++  Given an iterable of {@linkcode Maybe}s, produce a single `Result` of an array
++  of all their values. Each `Just` becomes an `Ok`; if any item is a
++  {@linkcode "maybe".Nothing Nothing}, the result is an `Err` containing
++  `errValue`. The iterable is not advanced past the first `Nothing`.
++
++  ```ts
++  import { just, nothing } from 'true-myth/maybe';
++  import { sequenceMaybeAsResult } from 'true-myth/toolbelt';
++
++  sequenceMaybeAsResult('missing', [just(1), just(2)]); // Ok([1, 2])
++  sequenceMaybeAsResult('missing', [just(1), nothing()]); // Err('missing')
++
++  const requireAll = sequenceMaybeAsResult('missing');
++  requireAll([just(3)]); // Ok([3])
++  ```
++
++  @param errValue The error value to use for the `Err` if any item is `Nothing`.
++  @param maybes   The iterable of `Maybe`s to combine.
++ */
++export function sequenceMaybeAsResult<T extends {}, E>(
++  errValue: E,
++  maybes: Iterable<Maybe<T>>
++): Result<T[], E>;
++export function sequenceMaybeAsResult<E>(
++  errValue: E
++): <T extends {}>(maybes: Iterable<Maybe<T>>) => Result<T[], E>;
++export function sequenceMaybeAsResult<E>(
++  errValue: E,
++  maybes?: Iterable<Maybe<{}>>
++): Result<unknown[], E> | ((maybes: Iterable<Maybe<{}>>) => Result<unknown[], E>) {
++  const op = (ms: Iterable<Maybe<{}>>) =>
++    sequenceResults(mapLazily(ms, (m) => fromMaybe(errValue, m)));
++  return maybes === undefined ? op : op(maybes);
++}
++
++/**
++  Map each item of an iterable to a {@linkcode Maybe} with `fn`, and then
++  convert the results into a single `Result`. The first `Nothing` produces an
++  `Err` containing `errValue`, and `fn` is not called for any later items.
++
++  ```ts
++  import { just, nothing } from 'true-myth/maybe';
++  import { traverseMaybeAsResult } from 'true-myth/toolbelt';
++
++  const half = (n: number) => (n % 2 === 0 ? just(n / 2) : nothing<number>());
++
++  traverseMaybeAsResult('odd', [2, 4], half); // Ok([1, 2])
++  traverseMaybeAsResult('odd', [2, 3], half); // Err('odd')
++
++  const halveAll = traverseMaybeAsResult('odd');
++  halveAll([6], half); // Ok([3])
++  ```
++
++  @param errValue The error value to use for the `Err` if any `Maybe` is `Nothing`.
++  @param items    The iterable of items to map over.
++  @param fn       The function to map each item to a `Maybe`.
++ */
++export function traverseMaybeAsResult<T, U extends {}, E>(
++  errValue: E,
++  items: Iterable<T>,
++  fn: (t: T) => Maybe<U>
++): Result<U[], E>;
++export function traverseMaybeAsResult<E>(
++  errValue: E
++): <T, U extends {}>(items: Iterable<T>, fn: (t: T) => Maybe<U>) => Result<U[], E>;
++export function traverseMaybeAsResult<T, U extends {}, E>(
++  errValue: E,
++  items?: Iterable<T>,
++  fn?: (t: T) => Maybe<U>
++): Result<U[], E> | ((items: Iterable<T>, fn: (t: T) => Maybe<U>) => Result<U[], E>) {
++  if (items === undefined) {
++    return (items: Iterable<T>, fn: (t: T) => Maybe<U>) =>
++      traverseMaybeAsResult(errValue, items, fn);
++  }
++
++  const mapFn = fn as (t: T) => Maybe<U>;
++  return traverseResults(items, (t: T) => fromMaybe(errValue, mapFn(t)));
++}
++
++/**
++  Combine two {@linkcode Maybe}s into a `Result` of a tuple of their values. If
++  both are `Just`, the result is `Ok` of the tuple; otherwise it is an `Err`
++  containing `errValue`.
++
++  ```ts
++  import { just, nothing } from 'true-myth/maybe';
++  import { zipMaybeAsResult } from 'true-myth/toolbelt';
++
++  zipMaybeAsResult('missing', just(1), just('a')); // Ok([1, 'a'])
++  zipMaybeAsResult('missing', just(1), nothing()); // Err('missing')
++
++  const zipOrFail = zipMaybeAsResult('missing');
++  zipOrFail(just(2), just(3)); // Ok([2, 3])
++  ```
++
++  @param errValue The error value to use for the `Err` if either `Maybe` is `Nothing`.
++  @param a        The first `Maybe`.
++  @param b        The second `Maybe`.
++ */
++export function zipMaybeAsResult<A extends {}, B extends {}, E>(
++  errValue: E,
++  a: Maybe<A>,
++  b: Maybe<B>
++): Result<[A, B], E>;
++export function zipMaybeAsResult<E>(
++  errValue: E
++): <A extends {}, B extends {}>(a: Maybe<A>, b: Maybe<B>) => Result<[A, B], E>;
++export function zipMaybeAsResult<A extends {}, B extends {}, E>(
++  errValue: E,
++  a?: Maybe<A>,
++  b?: Maybe<B>
++): Result<[A, B], E> | ((a: Maybe<A>, b: Maybe<B>) => Result<[A, B], E>) {
++  if (a === undefined || b === undefined) {
++    return (a: Maybe<A>, b: Maybe<B>) => zipMaybeAsResult(errValue, a, b);
++  }
++
++  return zipResults(fromMaybe(errValue, a), fromMaybe(errValue, b));
++}

@@ -83,6 +83,15 @@ def _tokens(entries) -> int:
     return sum(e[k] for e in entries for k in TOKEN_KEYS)
 
 
+NO_VISIBLE_TESTS = "(no visible tests for this task)"   # harness/swepro.py visible() marker
+
+
+def has_visible_tests(vis: dict) -> bool:
+    """False only when the task has no visible tests at all, a fact known before the run.
+    The harness then reports all_passed False; without this, the POMDP read it as a failure."""
+    return (vis or {}).get("output_tail") != NO_VISIBLE_TESTS
+
+
 def _cost(entries) -> float:
     return sum(e["cost_usd"] for e in entries)
 
@@ -161,7 +170,8 @@ class Episode:
                            submitted=bool(cp.get("submitted")), visible_pass=bool(vis.get("all_passed")),
                            visible_failed=counts.get("failed", 0) + counts.get("error", 0),
                            tokens_so_far=_tokens([e for e in self.base_entries if e["step"] <= cp["step"]]),
-                           history=history, visible_passed=counts.get("passed", -1))
+                           history=history, visible_passed=counts.get("passed", -1),
+                           visible_tests=has_visible_tests(vis))
 
 
 def rollout(policy: Policy, ep: Episode) -> dict:

@@ -185,7 +185,7 @@ def write_report(res, model, vis, actions_tab, figs, out: Path) -> None:
             lines.append(f"- {t}: {'first' if first else 'later'} point, obs {o}, q = {h[1]}")
 
     obs = obs_space(model.features)
-    lines += ["", "## Observation model O(o | h), o = (submitted, visible pass)", "",
+    lines += ["", "## Observation model O(o | h), o = (submitted, visible pass; no_tests = the task has no visible tests)", "",
               "| h | " + " | ".join(str(o) for o in obs) + " |", "|---|" + "---:|" * len(obs)]
     for h in HIDDEN:
         lines.append(f"| {h[0]}, {h[1]} | " + " | ".join(f"{model.O[h][o]:.2f}" for o in obs) + " |")
