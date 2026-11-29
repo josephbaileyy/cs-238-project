@@ -104,3 +104,64 @@ This is one base trajectory per task, so the per-task numbers are noisy. The dir
 - or recollect all 24 tasks at 16k for clean data. That's about 5,500 calls, roughly $6 and about 5 hours at 4 tasks at a time.
 
 This is a team decision.
+
+## Recollection at 32,768 output tokens and 6 CPUs (Nov 29)
+
+We recollected all 24 tasks with the two environment limits fixed (`runs/swepro-hard2/`; numbers in `results/swepro2/`). The changes:
+- 32,768 output tokens instead of 4,096;
+- 6 CPUs per container instead of 2, running 2 tasks at a time instead of 4.
+
+Everything else is the same. It used 5,590 calls, cost $6.30 and took about 15 hours of task time. Nothing errored.
+
+**The checks are clean:**
+- no agent command hit the 120 s limit (the old batch had 118 such timeouts in its trajectory files);
+- no trajectory ended in `RepeatedFormatError` (the old batch had 61 rows);
+- only 3 of the 5,590 calls reached 32k output tokens;
+- no grading run timed out, no process ran out of memory, no output contains the API key, and no containers were left over.
+
+The Go dependency gap (finding 3) is unchanged, because it matches Scale's original images.
+
+**How much easier the tasks got.** Mean held-out pass rate over all outcomes per task, with tasks that changed by more than 0.15:
+
+| Task | Old batch | New batch |
+|---|---:|---:|
+| teleport-1316e672 | 0.06 | 0.91 |
+| ansible-40ade1f8 | 0.00 | 0.81 |
+| navidrome-69e0a266 | 0.09 | 0.66 |
+| teleport-7744f72c | 0.38 | 0.91 |
+| element-66d0b318 | 0.00 | 0.53 |
+| openlibrary-322d7a46 | 0.00 | 0.53 |
+| vuls-5af1a227 | 0.50 | 0.81 |
+| ansible-d33bedc4 | 0.62 | 0.84 |
+
+navidrome-69e0 and vuls-5af1 had no cut-off replies before, so part of the gain comes from the faster builds. Three openlibrary tasks (53d376b1, 6e889f4a, b67138b3) are still close to 0.
+
+**Success by action** (`results/swepro2/REPORT.md`):
+
+| Decision point | continue | reset_context | rollback | restart | restart_full | stop |
+|---|---:|---:|---:|---:|---:|---:|
+| step 10 | 0.81 | 0.64 | (= restart) | 0.41 | 0.72 | 0.52 |
+| step 20 | 0.89 | 0.74 | 0.59 | 0.07 | 0.07 | 0.56 |
+| early (submit or exit) | 0.93 | 0.93 | 0.92 | 0.64 | 0.69 | 0.93 |
+
+**POMDP vs. baselines** (leave-one-task-out, λ = 0):
+
+| Policy | Success |
+|---|---:|
+| oracle (hindsight) | 0.931 |
+| pomdp-exact | 0.917 |
+| pomdp-qmdp | 0.917 |
+| always-continue | 0.917 |
+| reset-at-last | 0.861 |
+| fixed-stop | 0.542 |
+
+**What this means:**
+- With the limits fixed, Haiku solves 22 of 24 tasks just by continuing.
+- The oracle is only 1.4 points above always-continue, so no recovery policy can gain much on these tasks.
+- Most of the old batch's 8-point headroom came from the environment limits, not from situations where recovery helps.
+- The POMDP again picks continue (λ ≤ 3). At λ = 10 it stops or resets early in some episodes, ties the best baseline on reward, and loses no success.
+- Visible tests are still a weak signal. Within the 7 mixed tasks, held-out pass is 72% after a visible pass and 60% after a visible fail.
+
+**Rollback** (`results/swepro2/rollback_check.json`, over stage2-issues, heldout-issues and swepro-hard2): over 48 decision points, rollback never beats the best other action. It ties at 43 (28 all succeed, 14 all fail, 1 mixed) and loses at 5.
+
+**For the report:** recovery decisions only matter where the base agent can get stuck. On SWE-bench Pro hard tasks with a well-provisioned Haiku, it rarely gets stuck, so always-continue is close to optimal. The old batch is still useful as a constrained setting: with 4k output and 2 CPUs the agent gets stuck more often, but the POMDP still couldn't find the 8 points of headroom from (submitted, visible) observations. Both batches suggest the observation, not the action set, is the bottleneck.

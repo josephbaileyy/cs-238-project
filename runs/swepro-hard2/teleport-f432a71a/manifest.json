@@ -1,0 +1,137 @@
+{
+  "run_id": "hard2-teleport-f432a71a",
+  "task_id": "teleport-f432a71a",
+  "instance_id": "instance_gravitational__teleport-f432a71a13e698b6e1c4672a2e9e9c1f32d35c12",
+  "repo": "gravitational/teleport",
+  "lang": "go",
+  "split": "dev",
+  "task_kind": "swepro",
+  "image": "cs238n/teleport-f432a71a",
+  "image_id": "sha256:94d571e3cca1104460747ebadd03fe0a379289ab5e2cda56022a0c5cb516469b",
+  "prompt": "A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n# Title\nCryptographic key operations in the auth service have no common key store abstraction\n\n## Description\nThe auth service generates RSA keys and parses the private keys held by a `CertAuthority` in place, at each point where a signer for SSH, TLS or JWT is needed. There is no single `KeyStore` abstraction through which a key can be generated, its signer retrieved again from the identifier it was issued under, a key deleted, or the SSH, TLS and JWT signing material of a certificate authority selected. Key storage is therefore tied to the rest of the authentication code, and a different key backend, such as an HSM or a cloud key manager, cannot be introduced without touching every consumer. An initial backend for keys held in raw PEM-encoded form is missing as well.\n\n## Requirements\n- When a raw key store is constructed from a configuration that carries an RSA key pair source, construction must return a usable, non-nil store.\n\n- The key pair source of that configuration must be a function that takes a passphrase string and returns PEM-encoded private key bytes, public key bytes and an error, so that the existing RSA key pair generator of the `native` package can be supplied unchanged.\n\n- When a key is generated through the store, the call must return a key identifier and a signer for the new key.\n\n- For the raw key store, the key identifier returned at generation must be the PEM-encoded private key itself, so that it can be used directly as the private key of a certificate authority key pair.\n\n- When a previously returned key identifier is passed back to the store, the store must return a signer for that key.\n\n- A signature produced by such a signer over a SHA-256 digest must verify with the standard RSA PKCS #1 v1.5 verifier for the signer's public key.\n\n- When private key bytes are classified, they must be reported as PKCS11 if and only if they begin with the literal prefix `pkcs11:`; any other content must be reported as RAW.\n\n- When SSH signing material is selected from a certificate authority whose active SSH key pairs contain both PKCS11 and RAW entries, the store must return, without error, an SSH signer built from a RAW entry's private key.\n\n- When TLS signing material is selected from a certificate authority whose active TLS key pairs contain both PKCS11 and RAW entries, the store must return the certificate bytes and a signer of a RAW entry; the returned certificate must not be the certificate of the PKCS11 entry.\n\n- When JWT signing material is selected from a certificate authority whose active JWT key pairs contain both PKCS11 and RAW entries, the store must return, without error, a signer built from a RAW entry's private key.\n\n- When a certificate authority holds only RAW entries, the SSH, TLS and JWT selections must each succeed and return non-nil material.\n\n- When a key is deleted by its identifier, the call must succeed without error; for the raw key store a no-op is acceptable.\n\n- Provide a keystore module at lib/auth/keystore exposing an abstraction for: generating an RSA key, retrieving a signer from a previously returned key identifier, selecting SSH/TLS/JWT signing material from a certificate authority, and deleting a key by its identifier.\n\n- The keystore must be constructible with an injectable RSA keypair generator that accepts a string argument, and construction must always yield a usable instance (never nil and no construction error required for normal use).\n\n- Generating a key must return an opaque key identifier and a working signer. Using that same identifier later must return an equivalent signer. Signatures produced by this signer over SHA-256 digests must verify with a standard RSA verifier.\n\n- There must be a utility that classifies private-key bytes as PKCS11 if and only if the bytes begin with the literal prefix pkcs11:, otherwise they are classified as RAW.\n\n- When selecting signing material from a certificate authority that contains both PKCS11 and RAW entries, the keystore must use a RAW entry for each of SSH, TLS, and JWT:\n\n\u00a0\u00a0* SSH selection must yield a signer that can be used to derive a valid SSH authorized key.\n\n\u00a0\u00a0* TLS selection must yield certificate bytes and a signer derived from RAW key material; when PKCS11 and RAW entries are both present, the returned certificate bytes must not be the PKCS11 certificate.\n\n\u00a0\u00a0* JWT selection must yield a standard crypto signer derived from RAW key material.\n\n- Deleting a key by its identifier must succeed without error; a no-op is acceptable.\n\n- The keystore interface's RSA key-generation method must be named exactly `GenerateRSA()` (not `GenerateRSAKey`, `GenerateRSAKeyPair`, or variants); callers invoke it by that exact name.\n\n## New Interfaces\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `lib/auth/keystore/keystore.go`\n\n- Type: file\n\n- Input: NA\n\n- Output: NA\n\n- Description: New file containing the key store interface and the key type detection functionality.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyStore.GenerateRSA`\n\n- Type: method\n\n- Input: NA\n\n- Output: `(keyID []byte, signer crypto.Signer, err error)`\n\n- Description: Creates a new RSA private key and returns its identifier together with a signer for it; the identifier can later be passed to `GetSigner` to obtain the same signer.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyStore.GetSigner`\n\n- Type: method\n\n- Input: `keyID []byte`\n\n- Output: `(crypto.Signer, error)`\n\n- Description: Returns a signer for the given key identifier.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyStore.GetTLSCertAndSigner`\n\n- Type: method\n\n- Input: `ca types.CertAuthority`\n\n- Output: `([]byte, crypto.Signer, error)`\n\n- Description: Selects the local TLS key pair of the certificate authority and returns its raw certificate bytes and a signer; returns an error when no usable TLS key pair is found.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyStore.GetSSHSigner`\n\n- Type: method\n\n- Input: `ca types.CertAuthority`\n\n- Output: `(ssh.Signer, error)`\n\n- Description: Selects the local SSH key pair of the certificate authority and returns an SSH signer for it; returns an error when no usable SSH key pair is found.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyStore.GetJWTSigner`\n\n- Type: method\n\n- Input: `ca types.CertAuthority`\n\n- Output: `(crypto.Signer, error)`\n\n- Description: Selects the local JWT key pair of the certificate authority and returns a signer for it; returns an error when no usable JWT key pair is found.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyStore.DeleteKey`\n\n- Type: method\n\n- Input: `keyID []byte`\n\n- Output: `error`\n\n- Description: Deletes the key with the given identifier from the store.\n\n- Path: `lib/auth/keystore/keystore.go`\n\n- Name: `KeyType`\n\n- Type: function\n\n- Input: `key []byte`\n\n- Output: `types.PrivateKeyType`\n\n- Description: Returns the type of the given private key (PKCS11 or RAW) by checking the prefix.\n\n- Path: `lib/auth/keystore/raw.go`\n\n- Name: `lib/auth/keystore/raw.go`\n\n- Type: file\n\n- Input: NA\n\n- Output: NA\n\n- Description: New file containing the raw key store implementation.\n\n- Path: `lib/auth/keystore/raw.go`\n\n- Name: `RawConfig`\n\n- Type: struct\n\n- Input: NA\n\n- Output: NA\n\n- Description: Configuration struct for the raw key store, with the exported field `RSAKeyPairSource` holding the key pair source function.\n\n- Path: `lib/auth/keystore/raw.go`\n\n- Name: `NewRawKeyStore`\n\n- Type: function\n\n- Input: `config *RawConfig`\n\n- Output: `KeyStore`\n\n- Description: Constructs a new raw key store with the given configuration.\n\n- Input: None\n\n- Output: None\n\n- Description: New file containing key store interface and key type detection functionality.\n\n- Input: key []byte\n\n- Output: types.PrivateKeyType\n\n- Description: New file containing raw key store implementation.\n\n- Description: Configuration struct for rawKeyStore containing RSAKeyPairSource.\n\n- Input: config *RawConfig\n\n- Output: KeyStore\n\n- Description: Constructs a new rawKeyStore with the given configuration.\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.",
+  "visible_tests": [],
+  "base_only": false,
+  "extra_arms": [
+    "restart_full"
+  ],
+  "checkpoints_from": null,
+  "schedule": {
+    "step_cap": 30,
+    "checkpoints": [
+      10,
+      20
+    ],
+    "branch_steps": 10,
+    "repeats": 3,
+    "extra_arms": [
+      "restart_full"
+    ],
+    "command_timeout_s": 120
+  },
+  "config": {
+    "worker": {
+      "model": "anthropic/claude-haiku-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "temperature": 1.0,
+      "max_output_tokens": 32768,
+      "prompt_caching": true
+    },
+    "schedule": {
+      "step_cap": 30,
+      "checkpoints": [
+        10,
+        20
+      ],
+      "branch_steps": 10,
+      "repeats": 3,
+      "extra_arms": [
+        "restart_full"
+      ],
+      "command_timeout_s": 120
+    },
+    "budget": {
+      "max_calls": 340,
+      "max_cost_usd": 1.5,
+      "cumulative_ledger": "spend/ledger.jsonl",
+      "max_total_calls": 25000,
+      "max_total_cost_usd": 30.0
+    },
+    "prices": {
+      "fake/scripted": {
+        "input": 0.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0,
+        "output": 0.0,
+        "source": "test model"
+      },
+      "anthropic/claude-haiku-5-5": {
+        "source": "pricing page 2026-11-03; whole request at the higher tier when the prompt exceeds 100k tokens",
+        "tiers": [
+          {
+            "up_to_prompt_tokens": 100000,
+            "input": 0.1,
+            "cache_write": 0.125,
+            "cache_write_1h": 0.2,
+            "cache_read": 0.01,
+            "output": 0.5
+          },
+          {
+            "input": 0.5,
+            "cache_write": 0.625,
+            "cache_write_1h": 1.0,
+            "cache_read": 0.05,
+            "output": 2.5
+          }
+        ]
+      },
+      "anthropic/claude-haiku-4-5-20251001": {
+        "source": "pricing page 2026-11-03",
+        "input": 1.0,
+        "cache_write": 1.25,
+        "cache_write_1h": 2.0,
+        "cache_read": 0.1,
+        "output": 5.0
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "source": "pricing page 2026-11-03",
+        "input": 2.0,
+        "cache_write": 2.5,
+        "cache_write_1h": 4.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      }
+    },
+    "prompts": {
+      "environment_note": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_issue": "## Environment\n\n- The repository is at /workspace. Its package is installed in development mode from /workspace, so your edits take effect immediately.\n- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).\n- There is no network access, and nothing can be installed.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_swepro": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "reset_note": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "reset_note_swepro": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "continue_after_submit": "You still have steps available. If anything in the task remains, keep working; otherwise submit again."
+    },
+    "grading": {
+      "visible_output_chars": 6000
+    },
+    "swepro": {
+      "cpus": 6.0,
+      "memory": "8g",
+      "max_file_bytes": 5000000,
+      "grade_timeout_s": 3000
+    }
+  },
+  "config_path": "/Users/andg/Desktop/cs-238-project/harness/config/pilot.toml",
+  "code": {
+    "commit": "e9e539a0f7b4d63ec3d3f44f769dc89d363b871d",
+    "dirty": false
+  },
+  "restore_semantics": "Files: the overlay of /app relative to the image (files newer than the container start, tracked files git reports modified, tracked files deleted), except node_modules/, __pycache__/, *.pyc and untracked files over max_file_bytes (listed per state). History: the exact message list. Inner .git: the image's, never checkpointed. Outside /app and processes: not kept (a restore starts a fresh container). See harness/docker_env.py.",
+  "container_uname": {
+    "system": "Linux",
+    "release": "7.0.14-linuxkit",
+    "version": "#1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026",
+    "machine": "aarch64",
+    "node": "cs238-hard2-teleport-f432a71a-uname-bddc0d"
+  },
+  "mini_swe_agent": "2.4.6",
+  "started": 1795927062.2407439
+}
