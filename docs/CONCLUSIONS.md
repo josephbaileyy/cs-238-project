@@ -1,32 +1,32 @@
 # Conclusions and what's left (Nov 30)
 
-**Bottom line:** recovery actions (reset, rollback, restart) don't beat just letting the agent continue. The only real savings come from stopping once the task is solved. Data collection is done. What's left is the report.
+**Bottom line:** for a capable coding agent, knowing what state it's in is worth almost nothing for choosing a recovery action, but a lot for deciding when to stop. And the signals a controller can see can't tell when the agent is already done. Recovery is limited by the actions; stopping is limited by what we can observe.
 
 ## What we conclude
 
-- Neither POMDP (the original one or Andres's progress-state one) beats always-continue, or the best simple stopping rule once cost counts.
-- Even with perfect hindsight there is almost nothing to recover. The oracle's apparent gain was noise from choosing and scoring on the same repeats.
-- So a better observation model can't help on this data. Andres's proposed model is already built (`policies/progress.py`) and ties always-continue.
-- Applying one recovery action everywhere is worse than continuing on our dev sets. Cold restarts are worst.
-- Continue is best or tied in almost every state. The exception is "no progress yet," where a full restart is slightly better (7 decision points, so treat it as a hint).
-- The real waste is work after the task is solved. The plain agent, which accepts its own submissions, matches always-continue at lower cost (except on runs cut off by the 4k output limit).
-- Fixing the environment (the 4k output cap) mattered more than any recovery action.
+- **No recovery policy can win here, not just ours.** Scored fairly, even perfect hindsight doesn't beat letting the agent continue. So no POMDP formulation can either: we tried 8 in total, and their few positive results are what chance would give.
+- **Throwing away work is what hurts.** At equal step budgets, continue beats reset context, which beats restart. Restarting from scratch fails even on tasks that were already solved. Continuing from a solved state never broke the solution.
+- **Stopping is where the value is.** Knowing when the agent is already done would save real money at no loss in success. The plain agent (accept its own submit) gets part of that.
+- **But "done" is nearly invisible.** Before the agent submits, our signals detect "already solved" at about chance on two datasets and only moderately on the third. Simple rules capture roughly a quarter to a half of the stopping value.
+- **Flagging for review has the same problem.** If a wrong fix is costly and the controller can hand the task to a human, hindsight shows real value. A pre-registered POMDP with a flag action didn't capture it, for the same reason: it can't tell a passing run from a failing one.
+- **Fixing the environment beat any recovery policy.** Raising the output cap helped far more than the best possible recovery choice.
 
 ## Framing
 
-A measurement study, not a new method. We run every recovery action from the same checkpoint, so we can bound what any recovery policy could gain. That bound is about zero; what's left is in stopping. This confirms Srinivasan et al. (2026) by a different method. We don't claim to improve on it.
+A measurement study. Because we branch every action from the same checkpoint, we can bound what any policy could gain and split it into value for recovery vs value for stopping. The decision problem here is about observation, not action selection. Better detectors of "already done" or "this fix is wrong" are what would help.
 
 ## Don't claim
 
-- That POMDP recovery doesn't work in general (one model, small samples).
+- That this holds for every agent or task set (one model, small samples).
 - That the policies are equivalent (say "no detectable gain").
 - That rollback is useless (we only tested a coarse one-checkpoint rollback).
-- That full restart helps on hard tasks (2 of 9 tasks).
+- That the fair-scoring oracle is our invention (others already do it).
 
 ## What's left
 
+- [ ] Andres (or whoever has the SWE-bench Pro images): run `docs/STOPGRID_PLAN.md`. It measures stopping step by step, for about $1.
 - [ ] Everyone: agree on the framing above.
 - [ ] Everyone: rewrite the report in your own words. Course policy allows AI-written code but not AI-written report text. `docs/final_report/final_report.pdf` is a complete AI draft to work from; it's watermarked so it can't be submitted by accident.
-- [ ] Everyone: confirm the contributions section and update the AI disclosure to match how you wrote it.
+- [ ] Everyone: confirm the contributions section, and update the AI disclosure to match how you wrote it.
 - [ ] Run `python3 docs/final_report/check_facts.py`, then submit on Gradescope by Fri Dec 4.
 - [ ] Peer review by Fri Dec 11.

@@ -10,19 +10,21 @@ This README is the single handoff doc. Update it at each milestone. Older handof
 
 ## Current state (Nov 30)
 
-- **Main is current.** PRs #30, #31 and #32 merged on Nov 30, so everything up to Andres's Nov 29 SWE-bench Pro work is on `main`. Every remote branch is fully merged into main.
-- **Data collection is finished** unless the team decides otherwise. Spend is **$19.97** of the $30 cap, over 21,597 ledger rows (`spend/ledger.jsonl`; caps are in `harness/config/pilot.toml`).
-- **Main result so far:** on every dataset, neither POMDP controller (status-update model or progress-state model) beats always-continue at λ = 0, and neither beats the simple stop rule at λ > 0. Even an oracle that sees held-out results gains little over always-continue (table below).
-- **Offline analyses (merged Nov 30, #34 and #35):**
-  - `results/headroom/`: when the oracle's choice is scored on a repeat it didn't see, its gain over always-continue disappears. SWE-bench Pro 32k: +0.014 in-sample becomes −0.028 [−0.069, 0] cross-fit.
-  - `results/cost_frontier/`: the savings are in stopping. 16–28% of always-continue spend on the dev sets comes after the state already passes held-out. The best simple rule ("stop when the agent submits") captures 14–23% of the possible saving on SWE-bench Pro.
-- **Final report:** a full AI-drafted reference is in `docs/final_report/` (6 pages, IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first.
-- **Report extras (Nov 30, branch `analysis/report-extras`):**
-  - New baseline `accept-submit` (the plain agent: stop at its own submit and at an early exit). Same success as always-continue on 4 of 5 datasets at 5–19% lower cost. On SWE-bench Pro 4k it loses 0.056, all from its 4 early-exit stops.
-  - All-fail share (`results/headroom/` §5): 9% (Pro 32k) to 77% (SWE-rebench held-out) of decision points.
-  - λ = 0–300 table (`results/cost_frontier/` §4). The only POMDP interval above the best baseline is 1 of 100: status-update POMDP on Pro 32k at λ = 10, +[0.001, 0.014].
-  - Figures: `docs/final_report/figures/` (`make_figures.py`).
-- **Frozen held-out report:** `results/heldout` predates the Nov 29 visible-tests fix to `policies/pomdp.py` (adf1873) and is kept as committed on purpose: it is the frozen-policy evaluation run once on Nov 24. Every other report was regenerated on current code on Nov 30 (POMDP rows moved by about 0.001).
+- **Headline:** knowing the agent's hidden state is worth ≈0 for choosing a recovery action, but real value for deciding when to stop, and the signals a controller can see barely detect "already done". See `docs/CONCLUSIONS.md`.
+- **Data collection:** finished for the recovery study. Spend is **$19.97** of the $30 cap (`spend/ledger.jsonl`; caps in `harness/config/pilot.toml`). One optional run is planned: `docs/STOPGRID_PLAN.md` (step-by-step stopping, about $1). It needs the machine with the SWE-bench Pro images.
+- **Analyses** (all offline, each `python -m policies.<name>` → `results/<name>/`):
+
+  | Module | Question |
+  |---|---|
+  | `headroom` | in-sample vs cross-fit oracle; all-fail share |
+  | `cost_frontier` | success vs $ frontier, termination lag, stop rules, λ up to 300 |
+  | `voi` | bound on any policy; value of perfect state info for recovery vs stopping; detectability of "done"; 6 alternative POMDP formulations |
+  | `structure` | actions at equal step budget (work preservation), harm from a solved state, 4k vs 32k, rescue rate |
+  | `false_acceptance` | pre-registered (`docs/FALSE_ACCEPTANCE_PLAN.md`) penalty for accepting a wrong fix plus a flag action; negative |
+  | `progress`, `report_nov25`, `heldout_eval` | the two fitted POMDPs vs baselines |
+
+- **Final report:** a full AI-drafted reference is in `docs/final_report/` (IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first; `check_facts.py` enforces that.
+- **Frozen held-out report:** `results/heldout` predates the Nov 29 visible-tests fix (adf1873) and is kept as committed on purpose: it is the frozen-policy evaluation run once on Nov 24. Every other report runs on current code.
 - **Next deadlines:** final report **Fri Dec 4**, peer review **Fri Dec 11** (5 p.m. Pacific; confirm on Gradescope).
 
 ### Headline numbers (held-out success at λ = 0)
