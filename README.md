@@ -16,7 +16,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
 - **Offline analyses (merged Nov 30, #34 and #35):**
   - `results/headroom/`: when the oracle's choice is scored on a repeat it didn't see, its gain over always-continue disappears. SWE-bench Pro 32k: +0.014 in-sample becomes −0.028 [−0.069, 0] cross-fit.
   - `results/cost_frontier/`: the savings are in stopping. 16–28% of always-continue spend on the dev sets comes after the state already passes held-out. The best simple rule ("stop when the agent submits") captures 14–23% of the possible saving on SWE-bench Pro.
-- **Final report:** skeleton, fact sheet and fact check in `docs/final_report/`. The team writes the prose; every number goes in `FACTS.md` first.
+- **Final report:** a full AI-drafted reference is in `docs/final_report/` (6 pages, IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first.
 - **Report extras (Nov 30, branch `analysis/report-extras`):**
   - New baseline `accept-submit` (the plain agent: stop at its own submit and at an early exit). Same success as always-continue on 4 of 5 datasets at 5–19% lower cost. On SWE-bench Pro 4k it loses 0.056, all from its 4 early-exit stops.
   - All-fail share (`results/headroom/` §5): 9% (Pro 32k) to 77% (SWE-rebench held-out) of decision points.
@@ -37,7 +37,7 @@ The oracle here picks each decision point's best action using the same outcomes 
 
 Held-out sets:
 - **SWE-rebench held-out (9 tasks):** every simple baseline solves 1 of 9; fixed restart_full reaches 0.259 (`results/heldout/REPORT.md`).
-- **SWE-bench Pro held-out (5 tasks):** every policy scores 0.80 (`results/progress/swepro-heldout/REPORT.md`).
+- **SWE-bench Pro held-out (5 tasks):** every policy scores 0.800 except fixed restart_full (0.733) (`results/progress/swepro-heldout/REPORT.md`).
 
 ## Closest prior work (abstracts checked Nov 30)
 
@@ -101,7 +101,7 @@ Every report states the exact run glob it used in its header. Collection command
 |---|---|
 | `proposal/proposal.pdf` | Submitted project proposal (Oct 23) |
 | `docs/status_update/` | Submitted status update (Nov 13), LaTeX + PDF |
-| `docs/final_report/` | Final report draft (Dec 4) |
+| `docs/final_report/` | Final report: AI-drafted reference to rewrite, fact sheet, fact check, figures (Dec 4) |
 | `docs/HANDOFF_*.md`, `docs/HANDCHECK_NOV10.md` | Dated handoffs and the Nov 10 hand-check |
 | `docs/PROJECT_PACKET.md`, `docs/DECISION_MEMO.md`, `docs/CS238_Teammate_Brief.pdf` | Early team brief and project choice (October) |
 | `pilot/` | Frozen exploratory pilot (synthetic fixtures). Don't edit: its records fingerprint the original code. |
@@ -129,7 +129,7 @@ Every report states the exact run glob it used in its header. Collection command
 ## Open items
 
 - Final framing of the contribution, given Srinivasan et al. (Nov 30: under discussion).
-- Final-report figures: drafted (`docs/final_report/figures/`). Review them at print size.
+- Rewrite the final-report prose in our own words (course LLM policy); review the figures at print size.
 - Peer review (Dec 11).
 
 ## Related work (Nov 2)
