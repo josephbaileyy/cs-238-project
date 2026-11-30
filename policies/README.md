@@ -20,6 +20,7 @@ python -m policies.cost_frontier       # success-vs-$ frontier, termination lag,
 | `restart-after-{k}-failures` | restart once visible tests have failed at k consecutive checkpoints (k = 1, 2) |
 | `fixed-{reset_context, rollback, restart, stop}` | that action at the first decision point (README: "each single fixed action") |
 | `reset-at-last` | continue, then reset context at the last decision point (the optional scheduled reset) |
+| `accept-submit` | the plain agent (Nov 30): stop at the agent's own submit (an early submit, or a submit on step 10/20) and at an `early_exit` (the plain run also ends there and its files are graded); continue at step 10/20 otherwise. `always-continue` instead rejects the submit (the harness nudges the agent to keep working). Listed last so ties for "best baseline" still go to the earlier ones. |
 
 A policy sees an `Observation`: step, steps left, whether this is the last decision point, decision kind (fixed / early_submit / early_exit), whether the agent submitted, visible-test pass/fail and failure count, tokens spent so far, and the visible results at earlier checkpoints. It never sees held-out results, and a test checks that no such field exists.
 

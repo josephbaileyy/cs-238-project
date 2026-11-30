@@ -74,13 +74,13 @@ Ablation (exact): none 0.917; momentum 0.917; check 0.917; submitted 0.917; mome
 | Policy | Reward | Success | Cost $ |
 |---|---:|---:|---:|
 | oracle (upper bound) | 0.908 | 0.931 | 0.0226 |
-| stop-on-submit-and-visible-pass | 0.890 | 0.917 | 0.0270 |
+| accept-submit | 0.890 | 0.917 | 0.0263 |
 | always-continue | 0.889 | 0.917 | 0.0275 |
 | old pomdp-exact | 0.889 | 0.917 | 0.0275 |
 | **progress-exact** | 0.889 | 0.917 | 0.0275 |
 | **progress-qmdp** | 0.889 | 0.917 | 0.0275 |
 
-Best baseline: stop-on-submit-and-visible-pass. progress-exact vs. best baseline, paired 95%: [-0.001, -0.000]; vs. always-continue: [+0.000, +0.000].
+Best baseline: accept-submit. progress-exact vs. best baseline, paired 95%: [-0.002, -0.001]; vs. always-continue: [+0.000, +0.000].
 progress-exact choices: continue@cp10 1, continue@cp20 9, continue@early-submit@11 1, continue@early-submit@12 1, continue@early-submit@13 2, continue@early-submit@14 1, continue@early-submit@15 2, continue@early-submit@16 4, continue@early-submit@17 1, continue@early-submit@19 1, continue@early-submit@7 1
 
 Ablation (exact): none 0.889; momentum 0.889; check 0.889; submitted 0.889; momentum+check+submitted 0.889; main+visible 0.890
@@ -90,13 +90,13 @@ Ablation (exact): none 0.889; momentum 0.889; check 0.889; submitted 0.889; mome
 | Policy | Reward | Success | Cost $ |
 |---|---:|---:|---:|
 | oracle (upper bound) | 0.863 | 0.931 | 0.0226 |
-| stop-on-submit-and-visible-pass | 0.836 | 0.917 | 0.0270 |
+| accept-submit | 0.838 | 0.917 | 0.0263 |
 | old pomdp-exact | 0.834 | 0.917 | 0.0275 |
 | always-continue | 0.834 | 0.917 | 0.0275 |
 | **progress-exact** | 0.834 | 0.917 | 0.0276 |
 | **progress-qmdp** | 0.834 | 0.917 | 0.0276 |
 
-Best baseline: stop-on-submit-and-visible-pass. progress-exact vs. best baseline, paired 95%: [-0.003, -0.001]; vs. always-continue: [-0.001, +0.000].
+Best baseline: accept-submit. progress-exact vs. best baseline, paired 95%: [-0.006, -0.002]; vs. always-continue: [-0.001, +0.000].
 progress-exact choices: continue@cp10 1, continue@cp20 9, continue@early-submit@11 1, continue@early-submit@12 1, continue@early-submit@13 2, continue@early-submit@14 1, continue@early-submit@15 1, continue@early-submit@16 3, continue@early-submit@17 1, continue@early-submit@19 1, continue@early-submit@7 1, reset_context@early-submit@15 1, reset_context@early-submit@16 1
 
 Ablation (exact): none 0.834; momentum 0.834; check 0.834; submitted 0.834; momentum+check+submitted 0.834; main+visible 0.837
@@ -107,12 +107,60 @@ Ablation (exact): none 0.834; momentum 0.834; check 0.834; submitted 0.834; mome
 |---|---:|---:|---:|
 | oracle (upper bound) | 0.717 | 0.889 | 0.0172 |
 | old pomdp-exact | 0.661 | 0.917 | 0.0256 |
+| accept-submit | 0.654 | 0.917 | 0.0263 |
 | **progress-exact** | 0.650 | 0.917 | 0.0267 |
 | **progress-qmdp** | 0.650 | 0.917 | 0.0267 |
-| stop-on-submit-and-visible-pass | 0.647 | 0.917 | 0.0270 |
 | always-continue | 0.641 | 0.917 | 0.0275 |
 
-Best baseline: stop-on-submit-and-visible-pass. progress-exact vs. best baseline, paired 95%: [-0.003, +0.009]; vs. always-continue: [+0.004, +0.014].
+Best baseline: accept-submit. progress-exact vs. best baseline, paired 95%: [-0.007, -0.001]; vs. always-continue: [+0.004, +0.014].
 progress-exact choices: continue@cp20 8, continue@early-submit@11 1, continue@early-submit@12 1, continue@early-submit@13 1, continue@early-submit@15 1, reset_context@cp20 1, reset_context@early-submit@16 1, reset_context@early-submit@17 1, stop@cp10 1, stop@early-submit@13 1, stop@early-submit@14 1, stop@early-submit@15 1, stop@early-submit@16 3, stop@early-submit@19 1, stop@early-submit@7 1
 
 Ablation (exact): none 0.641; momentum 0.644; check 0.643; submitted 0.640; momentum+check+submitted 0.650; main+visible 0.659
+
+## lambda = 30
+
+| Policy | Reward | Success | Cost $ |
+|---|---:|---:|---:|
+| oracle (upper bound) | 0.397 | 0.833 | 0.0145 |
+| reference:stop-on-visible-pass-naive | 0.265 | 0.667 | 0.0134 |
+| **progress-exact** | 0.176 | 0.778 | 0.0200 |
+| **progress-qmdp** | 0.176 | 0.778 | 0.0200 |
+| old pomdp-exact | 0.158 | 0.861 | 0.0234 |
+| always-continue | 0.091 | 0.917 | 0.0275 |
+
+Best baseline: reference:stop-on-visible-pass-naive. progress-exact vs. best baseline, paired 95%: [-0.389, +0.114]; vs. always-continue: [-0.002, +0.154].
+progress-exact choices: continue@cp20 1, reset_context@cp20 4, stop@cp10 15, stop@early-submit@15 1, stop@early-submit@16 1, stop@early-submit@17 1, stop@early-submit@7 1
+
+Ablation (exact): none 0.235; momentum 0.126; check 0.284; submitted 0.072; momentum+check+submitted 0.176; main+visible 0.168
+
+## lambda = 100
+
+| Policy | Reward | Success | Cost $ |
+|---|---:|---:|---:|
+| oracle (upper bound) | -0.413 | 0.667 | 0.0108 |
+| fixed-stop | -0.472 | 0.542 | 0.0101 |
+| old pomdp-exact | -0.472 | 0.542 | 0.0101 |
+| **progress-exact** | -0.472 | 0.542 | 0.0101 |
+| **progress-qmdp** | -0.472 | 0.542 | 0.0101 |
+| always-continue | -1.837 | 0.917 | 0.0275 |
+
+Best baseline: fixed-stop. progress-exact vs. best baseline, paired 95%: [+0.000, +0.000]; vs. always-continue: [+0.608, +2.475].
+progress-exact choices: stop@cp10 23, stop@early-submit@7 1
+
+Ablation (exact): none -0.472; momentum -0.472; check -0.472; submitted -0.472; momentum+check+submitted -0.472; main+visible -0.472
+
+## lambda = 300
+
+| Policy | Reward | Success | Cost $ |
+|---|---:|---:|---:|
+| oracle (upper bound) | -2.500 | 0.542 | 0.0101 |
+| fixed-stop | -2.500 | 0.542 | 0.0101 |
+| old pomdp-exact | -2.500 | 0.542 | 0.0101 |
+| **progress-exact** | -2.500 | 0.542 | 0.0101 |
+| **progress-qmdp** | -2.500 | 0.542 | 0.0101 |
+| always-continue | -7.344 | 0.917 | 0.0275 |
+
+Best baseline: fixed-stop. progress-exact vs. best baseline, paired 95%: [+0.000, +0.000]; vs. always-continue: [+2.391, +8.396].
+progress-exact choices: stop@cp10 23, stop@early-submit@7 1
+
+Ablation (exact): none -2.500; momentum -2.500; check -2.500; submitted -2.500; momentum+check+submitted -2.500; main+visible -2.500

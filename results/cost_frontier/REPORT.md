@@ -35,6 +35,7 @@ Runs `runs/stage2-issues/stage2-issues-*`. 24 tasks. Figure: `fig_nov25-dev.png`
 | fixed-stop | 0.708 | 0.0060 |
 | fixed-restart_full | 0.681 | 0.0153 |
 | reset-at-last | 0.778 | 0.0117 |
+| accept-submit | 0.792 | 0.0108 |
 | pomdp-exact (LOTO, lambda 0) | 0.778 | 0.0116 |
 | pomdp-exact (LOTO, lambda 1) | 0.778 | 0.0116 |
 | pomdp-exact (LOTO, lambda 3) | 0.778 | 0.0118 |
@@ -96,6 +97,7 @@ Runs `runs/heldout-issues/heldout-issues-*`, fitted on `runs/stage2-issues/stage
 | fixed-stop | 0.111 | 0.0061 |
 | fixed-restart_full | 0.259 | 0.0162 |
 | reset-at-last | 0.148 | 0.0166 |
+| accept-submit | 0.111 | 0.0097 |
 | pomdp-exact (dev-fit, lambda 0) | 0.111 | 0.0120 |
 | pomdp-exact (dev-fit, lambda 1) | 0.111 | 0.0120 |
 | pomdp-exact (dev-fit, lambda 3) | 0.148 | 0.0166 |
@@ -157,6 +159,7 @@ Runs `runs/swepro-hard/*`. 24 tasks. Figure: `fig_swepro-hard.png`.
 | fixed-stop | 0.333 | 0.0086 |
 | fixed-restart_full | 0.444 | 0.0214 |
 | reset-at-last | 0.556 | 0.0196 |
+| accept-submit | 0.542 | 0.0170 |
 | pomdp-exact (LOTO, lambda 0) | 0.597 | 0.0202 |
 | pomdp-exact (LOTO, lambda 1) | 0.597 | 0.0202 |
 | pomdp-exact (LOTO, lambda 3) | 0.597 | 0.0201 |
@@ -218,6 +221,7 @@ Runs `runs/swepro-hard2/*`. 24 tasks. Figure: `fig_swepro-hard2.png`.
 | fixed-stop | 0.542 | 0.0101 |
 | fixed-restart_full | 0.736 | 0.0296 |
 | reset-at-last | 0.861 | 0.0227 |
+| accept-submit | 0.917 | 0.0263 |
 | pomdp-exact (LOTO, lambda 0) | 0.917 | 0.0275 |
 | pomdp-exact (LOTO, lambda 1) | 0.917 | 0.0275 |
 | pomdp-exact (LOTO, lambda 3) | 0.917 | 0.0275 |
@@ -279,6 +283,7 @@ Runs `runs/swepro-heldout/*`, fitted on `runs/swepro-hard2/*`. 5 tasks. Figure: 
 | fixed-stop | 0.800 | 0.0090 |
 | fixed-restart_full | 0.733 | 0.0221 |
 | reset-at-last | 0.800 | 0.0162 |
+| accept-submit | 0.800 | 0.0135 |
 | pomdp-exact (dev-fit, lambda 0) | 0.800 | 0.0147 |
 | pomdp-exact (dev-fit, lambda 1) | 0.800 | 0.0147 |
 | pomdp-exact (dev-fit, lambda 3) | 0.800 | 0.0143 |
@@ -377,6 +382,42 @@ Rules chosen across folds:
 - swepro-hard (leave-one-task-out): stop if submitted=yes x24
 - swepro-hard2 (leave-one-task-out): stop if submitted=yes x24
 - swepro-heldout (chosen on all of `runs/swepro-hard2/*`, played here): stop if submitted=yes x5
+
+## 4. Reward where cost matters (lambda 0, 10, 30, 100, 300)
+
+Reward = success - lambda x $ per task. At lambda a policy pays at most $1/lambda per extra expected solve (lambda 30: $0.033; 100: $0.01; 300: $0.0033), against $0.01-0.03 per task. `accept-submit` is the plain agent: it stops at the agent's own submit (and at an early exit), and continues at steps 10/20. POMDP = the status-update POMDP (`policies/pomdp.py`), progress = the progress-state POMDP (`policies/progress.py`), both exact, evaluated as in section 1. Brackets: paired 95% bootstrap interval of the POMDP's reward minus the best baseline's at that lambda (tasks resampled, 2,000 draws, seed 238; the best baseline is the highest-reward policy in `policies.baselines`, as in the progress reports). The oracle uses held-out results (upper bound).
+
+| dataset | lambda | always-continue | accept-submit | stop-on-submit-and-visible-pass | best baseline | POMDP (exact) [vs best] | progress (exact) [vs best] | oracle |
+|---|---:|---:|---:|---:|---|---|---|---:|
+| nov25-dev | 0 | 0.792 | 0.792 | 0.792 | always-continue 0.792 | 0.778 [-0.042, +0.000] | 0.778 [-0.056, +0.028] | 0.819 |
+| nov25-dev | 10 | 0.674 | 0.684 | 0.683 | accept-submit 0.684 | 0.661 [-0.063, +0.008] | 0.645 [-0.135, +0.029] | 0.749 |
+| nov25-dev | 30 | 0.439 | 0.469 | 0.467 | reference:stop-on-visible-pass-naive 0.537 | 0.483 [-0.127, -0.002] | 0.520 [-0.105, +0.054] | 0.608 |
+| nov25-dev | 100 | -0.385 | -0.285 | -0.290 | fixed-stop 0.112 | 0.112 [+0.000, +0.000] | 0.112 [+0.000, +0.000] | 0.138 |
+| nov25-dev | 300 | -2.739 | -2.439 | -2.454 | fixed-stop -1.081 | -1.081 [+0.000, +0.000] | -1.081 [+0.000, +0.000] | -1.081 |
+| nov25-heldout | 0 | 0.111 | 0.111 | 0.111 | fixed-restart_full 0.259 | 0.111 [-0.370, +0.000] | 0.111 [-0.370, +0.000] | 0.259 |
+| nov25-heldout | 10 | -0.009 | 0.014 | 0.012 | fixed-restart_full 0.097 | 0.011 [-0.321, +0.067] | -0.025 [-0.354, +0.047] | 0.170 |
+| nov25-heldout | 30 | -0.249 | -0.181 | -0.187 | fixed-stop -0.072 | -0.087 [-0.044, +0.000] | -0.087 [-0.044, +0.000] | 0.000 |
+| nov25-heldout | 100 | -1.090 | -0.863 | -0.883 | fixed-stop -0.499 | -0.499 [+0.000, +0.000] | -0.499 [+0.000, +0.000] | -0.499 |
+| nov25-heldout | 300 | -3.491 | -2.812 | -2.871 | fixed-stop -1.720 | -1.720 [+0.000, +0.000] | -1.720 [+0.000, +0.000] | -1.720 |
+| swepro-hard | 0 | 0.597 | 0.542 | 0.597 | always-continue 0.597 | 0.597 [+0.000, +0.000] | 0.597 [+0.000, +0.000] | 0.681 |
+| swepro-hard | 10 | 0.403 | 0.372 | 0.411 | stop-on-submit-and-visible-pass 0.411 | 0.375 [-0.106, +0.000] | 0.403 [-0.012, -0.003] | 0.544 |
+| swepro-hard | 30 | 0.016 | 0.031 | 0.037 | fixed-stop 0.074 | -0.098 [-0.247, -0.100] | 0.016 [-0.144, +0.024] | 0.271 |
+| swepro-hard | 100 | -1.341 | -1.160 | -1.269 | fixed-stop -0.531 | -0.531 [+0.000, +0.000] | -0.531 [+0.000, +0.000] | -0.464 |
+| swepro-hard | 300 | -5.216 | -4.562 | -5.001 | fixed-stop -2.260 | -2.260 [+0.000, +0.000] | -2.260 [+0.000, +0.000] | -2.256 |
+| swepro-hard2 | 0 | 0.917 | 0.917 | 0.917 | always-continue 0.917 | 0.917 [+0.000, +0.000] | 0.917 [+0.000, +0.000] | 0.931 |
+| swepro-hard2 | 10 | 0.641 | 0.654 | 0.647 | accept-submit 0.654 | 0.661 [+0.001, +0.014] | 0.650 [-0.007, -0.001] | 0.717 |
+| swepro-hard2 | 30 | 0.091 | 0.128 | 0.108 | reference:stop-on-visible-pass-naive 0.265 | 0.158 [-0.398, +0.097] | 0.176 [-0.389, +0.114] | 0.397 |
+| swepro-hard2 | 100 | -1.837 | -1.712 | -1.778 | fixed-stop -0.472 | -0.472 [+0.000, +0.000] | -0.472 [+0.000, +0.000] | -0.413 |
+| swepro-hard2 | 300 | -7.344 | -6.968 | -7.168 | fixed-stop -2.500 | -2.500 [+0.000, +0.000] | -2.500 [+0.000, +0.000] | -2.500 |
+| swepro-heldout | 0 | 0.800 | 0.800 | 0.800 | always-continue 0.800 | 0.800 [+0.000, +0.000] | 0.800 [+0.000, +0.000] | 0.800 |
+| swepro-heldout | 10 | 0.653 | 0.665 | 0.660 | fixed-stop 0.710 | 0.679 [-0.068, -0.001] | 0.661 [-0.083, -0.018] | 0.710 |
+| swepro-heldout | 30 | 0.360 | 0.395 | 0.381 | fixed-stop 0.530 | 0.427 [-0.228, -0.002] | 0.528 [-0.006, +0.000] | 0.530 |
+| swepro-heldout | 100 | -0.666 | -0.551 | -0.598 | fixed-stop -0.101 | -0.101 [+0.000, +0.000] | -0.101 [+0.000, +0.000] | -0.101 |
+| swepro-heldout | 300 | -3.597 | -3.253 | -3.393 | fixed-stop -1.903 | -1.903 [+0.000, +0.000] | -1.903 [+0.000, +0.000] | -1.903 |
+
+POMDP rows whose whole interval vs. the best baseline is above 0 (exact and QMDP, all datasets): swepro-hard2 lambda 10 pomdp-exact. QMDP rewards and intervals are in `results.json` (`lambda_table`).
+
+accept-submit stops at early exits (the plain agent's run ends there too); it equals section 3's "stop on agent submit" rule, which continues there, on every dataset without early exits (checked by the script). With early exits: swepro-hard (4 early-exit points): accept-submit 0.542 / $0.0170, continuing at early exits 0.597 / $0.0185.
 
 ## Caveats
 

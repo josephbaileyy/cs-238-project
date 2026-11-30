@@ -166,6 +166,18 @@ Tasks where always-continue fails at least once in either batch (swepro-hard: 4k
 | environment (4k label truncation/timeout) | 6 | 0.222 | 1.000 | +1.667 | +0.000 |
 | agent (4k label nothing_collected/test_failure) | 5 | 0.000 | 0.600 | +0.333 | +0.333 |
 
+## 5. All-fail share
+
+Xu et al. (arXiv 2609.34215) recommend reporting how often every action fails, since rankings over such points look stable while success is zero. A decision point is **all-fail** when every recorded outcome there fails the held-out tests: every action (stop, continue, reset_context, rollback, restart, restart_full) on every repeat, continue's base-segment repeat included. A task is all-fail when every one of its decision points is. No recovery choice can help on an all-fail point.
+
+| Dataset | Decision points | all-fail | share | Tasks | all-fail at every point | share | All-fail tasks |
+|---|---:|---:|---:|---:|---:|---:|---|
+| nov25-dev | 42 | 9 | 0.214 | 24 | 4 | 0.167 | graphistry__pygraphistry-1277, nesquena__hermes-webui-2056, pallets__click-3239, python-wheel-build__fromager-1124 |
+| nov25-heldout | 17 | 13 | 0.765 | 9 | 6 | 0.667 | copier-org__copier-2646, deepset-ai__haystack-10547, harumiweb__exstruct-113, nesquena__hermes-webui-1818, pennylaneai__pennylane-9298, strands-agents__sdk-python-1719 |
+| swepro-hard | 45 | 14 | 0.311 | 24 | 6 | 0.250 | ansible-40ade1f8, element-66d0b318, openlibrary-322d7a46, openlibrary-53d376b1, openlibrary-6e889f4a, openlibrary-b67138b3 |
+| swepro-hard2 | 46 | 4 | 0.087 | 24 | 1 | 0.042 | openlibrary-6e889f4a |
+| swepro-heldout | 9 | 1 | 0.111 | 5 | 1 | 0.200 | openlibrary-7cbfb812 |
+
 ## Caveats printed by the script
 
 - swepro-hard: 11 of 24 episodes have any always-continue failure; every label row rests on at most 5 episodes.

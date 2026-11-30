@@ -16,6 +16,10 @@ For each dataset behind results/progress/*/REPORT.md (same run globs, same suppl
 3. Stopper: rules "stop at the first decision point where <conditions on run-time signals>,
    else continue", chosen to minimize cost at no loss of success on the training tasks
    (leave-one-task-out, or the dev set for the held-out sets).
+4. Lambda table (Nov 30): reward of always-continue, accept-submit, the primary stop
+   baseline, both POMDPs and the oracle at lambda 0, 10, 30, 100, 300, with the paired
+   95% interval of each POMDP vs. the best baseline. Checked against
+   results/progress/*/results.json, which must include those lambdas.
 
 Every number in REPORT.md comes from results.json, which this script writes. The script
 first checks that its numbers reproduce results/progress/*/results.json at the reports'
@@ -138,14 +142,15 @@ def oracle_frontier(cands: list[list[dict]]) -> list[dict]:
 
 
 def fitted(spec: dict, lambdas) -> dict:
-    """pomdp-exact/qmdp and progress-exact/qmdp at each lambda, as their reports evaluate them."""
+    """pomdp-exact/qmdp and progress-exact/qmdp at each lambda, as their reports evaluate them.
+    Each entry is the evaluator's result ({"summary", "per_task", ...})."""
     tr_eps, actions, tr_pts = load(spec["train"])
     out = defaultdict(dict)
     if spec["loto"]:
         for lam in lambdas:
             for m in ("exact", "qmdp"):
-                out[f"pomdp-{m}"][str(lam)] = pomdp.loto(tr_eps, actions, lam, m, lambdas)["summary"]
-                out[f"progress-{m}"][str(lam)] = progress.loto(tr_eps, tr_pts, actions, lam, m, lambdas)["summary"]
+                out[f"pomdp-{m}"][str(lam)] = pomdp.loto(tr_eps, actions, lam, m, lambdas)
+                out[f"progress-{m}"][str(lam)] = progress.loto(tr_eps, tr_pts, actions, lam, m, lambdas)
         return out
     te_eps = [Episode.load(d) for d in _dirs(spec["test"])]     # as progress.run loads --test
     te_pts = {id(e): progress.points(e) for e in te_eps}
@@ -153,8 +158,42 @@ def fitted(spec: dict, lambdas) -> dict:
     new = progress.fit([p for e in tr_eps for p in tr_pts[id(e)]], actions)
     for lam in lambdas:
         for m in ("exact", "qmdp"):
-            out[f"pomdp-{m}"][str(lam)] = evaluate([pomdp.BeliefPolicy(old, lam, m)], te_eps, lambdas)[f"pomdp-{m}"]["summary"]
-            out[f"progress-{m}"][str(lam)] = progress._play(new, te_eps, te_pts, lam, m, lambdas)["summary"]
+            out[f"pomdp-{m}"][str(lam)] = evaluate([pomdp.BeliefPolicy(old, lam, m)], te_eps, lambdas)[f"pomdp-{m}"]
+            out[f"progress-{m}"][str(lam)] = progress._play(new, te_eps, te_pts, lam, m, lambdas)
+    return out
+
+
+# --- reward at the lambdas where cost matters (Nov 30) ----------------------------------
+
+# Tasks cost $0.01-0.03, so lambda x cost is small below lambda ~ 10; the oracle's choices
+# first change at lambda ~ 7.8 (swepro-hard2) to 25-42 (the other sets).
+TABLE_LAMBDAS = (0.0, 10.0, 30.0, 100.0, 300.0)
+TABLE_BASELINES = ("always-continue", "accept-submit", "stop-on-submit-and-visible-pass")
+TABLE_POMDPS = ("pomdp-exact", "progress-exact", "pomdp-qmdp", "progress-qmdp")
+
+
+def _reward(s: dict, lam: float) -> float:
+    return s["success_fixed"] - lam * s["cost_usd"]
+
+
+def lambda_table(base: dict, fit_res: dict, oracle_res: dict) -> dict:
+    """Reward of the named baselines, the oracle and the POMDPs at TABLE_LAMBDAS, with the
+    paired 95% interval (tasks resampled, pomdp.paired_bootstrap) of each POMDP minus the
+    best baseline at that lambda. The best baseline is chosen as policies.progress.run does
+    (max reward over every baseline; ties go to the earlier one in policies.baselines)."""
+    out = {}
+    for lam in TABLE_LAMBDAS:
+        L = str(lam)
+        best = max(base, key=lambda n: _reward(base[n]["summary"], lam))
+        row = {"best_baseline": best, "best_baseline_reward": _reward(base[best]["summary"], lam),
+               "baselines": {n: _reward(base[n]["summary"], lam) for n in TABLE_BASELINES},
+               "oracle": _reward(oracle_res[L], lam)}
+        for k in TABLE_POMDPS:
+            r = fit_res[k][L]
+            row[k] = {"reward": _reward(r["summary"], lam), "success_fixed": r["summary"]["success_fixed"],
+                      "cost_usd": r["summary"]["cost_usd"],
+                      "vs_best_baseline": pomdp.paired_bootstrap(r["per_task"], base[best]["per_task"], lam)}
+        out[L] = row
     return out
 
 
@@ -380,6 +419,19 @@ def check_against_reports(name: str, res: dict) -> list[str]:
             for m in ("success_fixed", "cost_usd"):
                 if not math.isclose(mine[k][m], theirs[k][m], rel_tol=1e-9, abs_tol=1e-12):
                     errs.append(f"{name} lambda={lam} {k} {m}: {mine[k][m]} != report {theirs[k][m]}")
+    # the lambda table: best baseline and progress-exact's paired interval as the progress report has them
+    for L, t in res["lambda_table"].items():
+        if L not in rep:
+            errs.append(f"{name}: results/progress has no lambda {L}; regenerate it with --lambdas incl. {L}")
+            continue
+        row = rep[L]
+        if t["best_baseline"] != row["best_baseline"]:
+            errs.append(f"{name} lambda={L}: best baseline {t['best_baseline']} != report {row['best_baseline']}")
+        for k in ("progress-exact", "progress-qmdp"):
+            if not all(math.isclose(a, b, abs_tol=1e-12) for a, b in zip(t[k]["vs_best_baseline"], row[k]["vs_best_baseline"])):
+                errs.append(f"{name} lambda={L} {k}: interval {t[k]['vs_best_baseline']} != report {row[k]['vs_best_baseline']}")
+        if not math.isclose(t["oracle"], row["oracle"]["reward"][L], abs_tol=1e-12):
+            errs.append(f"{name} lambda={L}: oracle reward {t['oracle']} != report {row['oracle']['reward'][L]}")
     return errs
 
 
@@ -404,7 +456,8 @@ def run_dataset(name: str, lambdas=POMDP_LAMBDAS) -> dict:
         if not (math.isclose(s, ref["success_fixed"]) and math.isclose(c, ref["cost_usd"])):
             raise AssertionError(f"{name}: fast oracle differs from pomdp.oracle at lambda={lam}")
         res["oracle_at_report_lambdas"][str(lam)] = {"success_fixed": s, "cost_usd": c, "choices": dict(ch)}
-    res["fitted"] = {k: {L: {m: v[m] for m in ("success_fixed", "cost_usd")} for L, v in d.items()}
+    res["lambda_table"] = lambda_table(base, res["fitted"], res["oracle_at_report_lambdas"])
+    res["fitted"] = {k: {L: {m: v["summary"][m] for m in ("success_fixed", "cost_usd")} for L, v in d.items()}
                      for k, d in res["fitted"].items()}
     res["stopper"] = stopper(spec)
     res["termination_lag"] = termination_lag(spec)
@@ -413,6 +466,12 @@ def run_dataset(name: str, lambdas=POMDP_LAMBDAS) -> dict:
     b = res["baselines"]["stop-on-submit-and-visible-pass"]
     if not (math.isclose(sv["success"], b["success_fixed"]) and math.isclose(sv["cost_usd"], b["cost_usd"])):
         raise AssertionError(f"{name}: stopper rule replay differs from the stop-on-submit-and-visible-pass baseline")
+    # accept-submit = the "stop on agent submit" rule, except that it also stops at early exits
+    res["early_exit_points"] = sum(c.get("kind") == "early_exit" for e in eps for c in e.checkpoints)
+    sa, b = res["stopper"]["stop_on_agent_submit"], res["baselines"]["accept-submit"]
+    same = math.isclose(sa["success"], b["success_fixed"]) and math.isclose(sa["cost_usd"], b["cost_usd"])
+    if res["early_exit_points"] == 0 and not same:
+        raise AssertionError(f"{name}: accept-submit differs from the stop-on-agent-submit rule with no early exits")
     return res
 
 
@@ -592,6 +651,38 @@ def write_report(all_res: dict, out: Path) -> None:
     L += ["", "Rules chosen across folds:", ""]
     for n, r in all_res.items():
         L.append(f"- {n} ({r['stopper']['mode']}): " + "; ".join(f"{k} x{v}" for k, v in sorted(r["stopper"]["chosen"].items(), key=lambda x: -x[1])))
+    L += ["", "## 4. Reward where cost matters (lambda 0, 10, 30, 100, 300)", "",
+          "Reward = success - lambda x $ per task. At lambda a policy pays at most $1/lambda per extra expected solve "
+          "(lambda 30: $0.033; 100: $0.01; 300: $0.0033), against $0.01-0.03 per task. `accept-submit` is the plain "
+          "agent: it stops at the agent's own submit (and at an early exit), and continues at steps 10/20. "
+          "POMDP = the status-update POMDP (`policies/pomdp.py`), progress = the progress-state POMDP "
+          "(`policies/progress.py`), both exact, evaluated as in section 1. Brackets: paired 95% bootstrap interval "
+          "of the POMDP's reward minus the best baseline's at that lambda (tasks resampled, 2,000 draws, seed 238; "
+          "the best baseline is the highest-reward policy in `policies.baselines`, as in the progress reports). "
+          "The oracle uses held-out results (upper bound).", "",
+          "| dataset | lambda | always-continue | accept-submit | stop-on-submit-and-visible-pass | best baseline | "
+          "POMDP (exact) [vs best] | progress (exact) [vs best] | oracle |",
+          "|---|---:|---:|---:|---:|---|---|---|---:|"]
+    for n, r in all_res.items():
+        for lam, t in r["lambda_table"].items():
+            b = t["baselines"]
+            pp = lambda k: (f"{t[k]['reward']:.3f} [{t[k]['vs_best_baseline'][0]:+.3f}, "
+                            f"{t[k]['vs_best_baseline'][1]:+.3f}]")
+            L.append(f"| {n} | {float(lam):g} | {b['always-continue']:.3f} | {b['accept-submit']:.3f} | "
+                     f"{b['stop-on-submit-and-visible-pass']:.3f} | {t['best_baseline']} {t['best_baseline_reward']:.3f} | "
+                     f"{pp('pomdp-exact')} | {pp('progress-exact')} | {t['oracle']:.3f} |")
+    pos = [f"{n} lambda {float(lam):g} {k}" for n, r in all_res.items() for lam, t in r["lambda_table"].items()
+           for k in TABLE_POMDPS if t[k]["vs_best_baseline"][0] > 0]
+    L += ["", "POMDP rows whose whole interval vs. the best baseline is above 0 (exact and QMDP, all datasets): "
+          + ("; ".join(pos) if pos else "none") + ". QMDP rewards and intervals are in `results.json` (`lambda_table`)."]
+    ee = {n: r for n, r in all_res.items() if r["early_exit_points"]}
+    L += ["", "accept-submit stops at early exits (the plain agent's run ends there too); it equals section 3's "
+          "\"stop on agent submit\" rule, which continues there, on every dataset without early exits (checked by the "
+          "script). With early exits: " + ("; ".join(
+              f"{n} ({r['early_exit_points']} early-exit points): accept-submit "
+              f"{r['baselines']['accept-submit']['success_fixed']:.3f} / ${r['baselines']['accept-submit']['cost_usd']:.4f}, "
+              f"continuing at early exits {r['stopper']['stop_on_agent_submit']['success']:.3f} / "
+              f"${r['stopper']['stop_on_agent_submit']['cost_usd']:.4f}" for n, r in ee.items()) or "none") + "."]
     L += ["", "## Caveats", "",
           "- Small samples: 24 dev tasks per set, 9 and 5 held-out tasks, ~3 repeats per branch. No intervals here; "
           "see the progress reports for bootstrap intervals.",

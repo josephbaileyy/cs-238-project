@@ -15,7 +15,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from policies.baselines import (AlwaysContinue, FixedAction, Observation, ResetOnSchedule,  # noqa: E402
+from policies.baselines import (AcceptSubmit, AlwaysContinue, FixedAction, Observation, ResetOnSchedule,  # noqa: E402
                                 RestartAfterKFailures, StopOnSubmitAndVisiblePass, StopOnVisiblePass,
                                 baselines)
 from policies.evaluate import Episode, evaluate, frontier, rollout  # noqa: E402
@@ -90,6 +90,7 @@ def episode(tmp_path):
     (FixedAction("reset_context"), "reset_context@cp10", 1.0, 0.010 + 0.005),
     (FixedAction("rollback"), "rollback@cp10", 0.5, 0.010 + 0.003),   # reused restart at cp10
     (ResetOnSchedule(), "reset_context@cp20", 1.0, 0.020 + 0.005),
+    (AcceptSubmit(), "continue@cp20", 0.5, 0.030),           # never submitted: same as always-continue
 ])
 def test_rollout_choices_and_expected_values(episode, policy, where, success, cost):
     r = rollout(policy, episode)
@@ -194,3 +195,28 @@ def test_primary_stop_requires_submission():
     assert p.act(sub) == "stop"
     assert p.act(obs(True)) == "continue"                       # visible pass but not submitted
     assert p.act(Observation(**{**sub.__dict__, "visible_pass": False, "visible_failed": 2})) == "continue"
+
+
+def test_accept_submit_is_the_plain_agent():
+    p = AcceptSubmit()
+    sub = Observation(label="early-submit@7", kind="early_submit", step=7, steps_left=23, is_last=True,
+                      submitted=True, visible_pass=False, visible_failed=2, tokens_so_far=0)
+    assert p.act(sub) == "stop"                                    # accepts its own submit, visible tests or not
+    assert p.act(Observation(**{**sub.__dict__, "label": "cp20", "kind": "fixed", "step": 20})) == "stop"   # submit on step 20
+    exit_ = Observation(**{**sub.__dict__, "label": "early-exit@12", "kind": "early_exit", "submitted": False})
+    assert p.act(exit_) == "stop"                                  # the plain run ends on the error too
+    assert p.act(obs(False)) == "continue" and p.act(obs(True, step=20, is_last=True)) == "continue"
+    # last in the baseline set, so ties for the best baseline still go to the earlier ones
+    assert baselines()[-1].name == "accept-submit"
+    assert len({b.name for b in baselines()}) == len(baselines())
+
+
+def test_accept_submit_stops_at_a_submit_where_always_continue_continues(tmp_path):
+    root = write_episode(tmp_path / "run")
+    cp = json.loads((root / "checkpoints" / "cp20.json").read_text())
+    (root / "checkpoints" / "cp20.json").write_text(json.dumps({**cp, "submitted": True}))
+    ep = Episode.load(root)
+    r = rollout(AcceptSubmit(), ep)
+    assert (r["action"], r["decision_point"]) == ("stop", "cp20")
+    assert r["success_fixed"] == 0.0 and r["cost_usd"] == pytest.approx(0.020)   # graded as submitted, no branch
+    assert rollout(AlwaysContinue(), ep)["action"] == "continue"

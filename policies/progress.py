@@ -396,7 +396,8 @@ def main() -> None:
     ap.add_argument("--supplements", default="", help="extra-arm runs for --runs ('' for none)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title", default="Progress-state POMDP")
-    ap.add_argument("--lambdas", nargs="*", type=float, default=[0.0, 1.0, 3.0, 10.0])
+    # 30, 100, 300 added Nov 30: tasks cost $0.01-0.03, so cost only matters at lambda >= ~10
+    ap.add_argument("--lambdas", nargs="*", type=float, default=[0.0, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0])
     args = ap.parse_args()
     res = run(args.runs, Path(args.supplements) if args.supplements else None, args.lambdas, args.test)
     write(res, args.out, args.title)
