@@ -26,7 +26,7 @@ A measurement study, not a new method. We run every recovery action from the sam
 ## What's left
 
 - [ ] Everyone: agree on the framing above.
-- [ ] Everyone: read and edit the draft in `docs/final_report/` (prose, figures, limitations).
-- [ ] Everyone: confirm the contributions and AI-disclosure sections.
+- [ ] Everyone: rewrite the report in your own words. Course policy allows AI-written code but not AI-written report text. `docs/final_report/final_report.pdf` is a complete AI draft to work from; it's watermarked so it can't be submitted by accident.
+- [ ] Everyone: confirm the contributions section and update the AI disclosure to match how you wrote it.
 - [ ] Run `python3 docs/final_report/check_facts.py`, then submit on Gradescope by Fri Dec 4.
 - [ ] Peer review by Fri Dec 11.
