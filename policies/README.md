@@ -6,6 +6,7 @@ AI-assisted code (Claude), reviewed by the team; disclose it in the report.
 python -m policies.evaluate RUN_DIR [RUN_DIR ...] --lambdas 0 1 10 100 --json results.json
 python -m policies.report_nov25        # fit + leave-one-task-out comparison + figures -> results/nov25/
 python -m policies.headroom            # in-sample vs cross-fit oracle, task/decision-point split, failure causes -> results/headroom/
+python -m policies.cost_frontier       # success-vs-$ frontier, termination lag, cross-fitted stop rule -> results/cost_frontier/
 ~/.cache/cs238/venvs/harness/bin/python -m pytest policies/tests -q     # ~40 s, no model calls
 ```
 
