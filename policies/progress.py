@@ -314,6 +314,8 @@ def run(runs: str, supplements, lambdas, test: str | None = None) -> dict:
            "success_by_state": {s: {a: (round(mean(p.success[a] for p in allp if p.state == s and a in p.success), 3)
                                         if any(p.state == s and a in p.success for p in allp) else None)
                                     for a in actions} for s in STATES},
+           # decision points behind each success_by_state cell (Nov 30, for the report figure)
+           "n_by_state": {s: {a: sum(p.state == s and a in p.success for p in allp) for a in actions} for s in STATES},
            "sweep": {}}
     full = fit(allp, actions)
     for lam in lambdas:

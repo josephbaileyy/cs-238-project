@@ -15,6 +15,12 @@ This README is the single handoff doc. Update it at each milestone. Older handof
   - `results/headroom/`: when the oracle's choice is scored on a repeat it didn't see, its gain over always-continue disappears. SWE-bench Pro 32k: +0.014 in-sample becomes −0.028 [−0.069, 0] cross-fit.
   - `results/cost_frontier/`: the savings are in stopping. 16–28% of always-continue spend on the dev sets comes after the state already passes held-out. The best simple rule ("stop when the agent submits") captures 14–23% of the possible saving on SWE-bench Pro.
 - **Final report:** skeleton, fact sheet and fact check in `docs/final_report/`. The team writes the prose; every number goes in `FACTS.md` first.
+- **Report extras (Nov 30, branch `analysis/report-extras`):**
+  - New baseline `accept-submit` (the plain agent: stop at its own submit and at an early exit). Same success as always-continue on 4 of 5 datasets at 5–19% lower cost. On SWE-bench Pro 4k it loses 0.056, all from its 4 early-exit stops.
+  - All-fail share (`results/headroom/` §5): 9% (Pro 32k) to 77% (SWE-rebench held-out) of decision points.
+  - λ = 0–300 table (`results/cost_frontier/` §4). The only POMDP interval above the best baseline is 1 of 100: status-update POMDP on Pro 32k at λ = 10, +[0.001, 0.014].
+  - Figures: `docs/final_report/figures/` (`make_figures.py`).
+- **Stale reports:** `results/nov25`, `results/swepro`, `results/swepro2` and `results/heldout` predate the Nov 29 visible-tests fix to `policies/pomdp.py` (adf1873). They do not reproduce on current code, so their POMDP rows are out of date, and they have no `accept-submit` row. Their baseline rows match the progress reports. Cite `results/progress/*` and `results/cost_frontier` instead, or regenerate them after a team decision.
 - **Next deadlines:** final report **Fri Dec 4**, peer review **Fri Dec 11** (5 p.m. Pacific; confirm on Gradescope).
 
 ### Headline numbers (held-out success at λ = 0)
@@ -60,12 +66,30 @@ uv venv -p 3.12 ~/.cache/cs238/venvs/harness
 VIRTUAL_ENV=~/.cache/cs238/venvs/harness uv pip install mini-swe-agent==2.4.6 pytest==8.3.5
 PY=~/.cache/cs238/venvs/harness/bin/python
 
-$PY -m pytest -q harness/tests policies/tests --ignore=harness/tests/test_docker.py   # Nov 30 on macOS: 54 passed, 26 skipped (skips need Linux bubblewrap)
+$PY -m pytest -q harness/tests policies/tests --ignore=harness/tests/test_docker.py   # Nov 30 on macOS: 59 passed, 26 skipped (skips need Linux bubblewrap)
 $PY -m policies.report_nov25                    # status-update POMDP vs baselines -> results/nov25/ (see the report header for the swepro variants)
 $PY -m policies.heldout_eval                    # frozen-policy held-out evaluation
 $PY -m policies.headroom                        # cross-fit oracle, decomposition, failure causes -> results/headroom/
 $PY -m policies.cost_frontier                   # frontier, termination lag, stop rule -> results/cost_frontier/
-$PY -m policies.progress --runs 'runs/swepro-hard2/*' --out results/progress/swepro-hard2 --title "..."   # progress-state POMDP
+$PY docs/final_report/make_figures.py         # final-report figures from the results.json files
+```
+
+Exact commands for every generated report (Nov 30; the progress reports must exist before headroom and cost_frontier run):
+
+```sh
+$PY -m policies.progress --runs 'runs/stage2-issues/stage2-issues-*' --supplements runs/stage2-restart-full --out results/progress/nov25-dev --title "SWE-rebench dev (Nov 25)"
+$PY -m policies.progress --runs 'runs/stage2-issues/stage2-issues-*' --supplements runs/stage2-restart-full --test 'runs/heldout-issues/heldout-issues-*' --out results/progress/nov25-heldout --title "SWE-rebench held-out (Nov 25), fitted on dev"
+$PY -m policies.progress --runs 'runs/swepro-hard/*' --supplements '' --out results/progress/swepro-hard --title "SWE-bench Pro, old batch (4k output, 2 CPUs)"
+$PY -m policies.progress --runs 'runs/swepro-hard2/*' --supplements '' --out results/progress/swepro-hard2 --title "SWE-bench Pro, new batch (32k output, 6 CPUs)"
+$PY -m policies.progress --runs 'runs/swepro-hard2/*' --supplements '' --test 'runs/swepro-heldout/*' --out results/progress/swepro-heldout --title "SWE-bench Pro held-out, fitted on the new batch"
+$PY -m policies.heldout_eval --runs runs/swepro-heldout --dev 'runs/swepro-hard2/*' --supplements '' --out results/swepro2/heldout
+$PY -m policies.headroom
+$PY -m policies.cost_frontier
+# stale (see Current state); these reproduce the committed files only on code before adf1873:
+$PY -m policies.report_nov25
+$PY -m policies.report_nov25 --runs 'runs/swepro-hard/*' --supplements '' --out results/swepro --title "SWE-bench Pro hard (Nov 28)" --data "24 SWE-bench Pro dev tasks" --notes results/swepro/NOTES.md
+$PY -m policies.report_nov25 --runs 'runs/swepro-hard2/*' --supplements '' --out results/swepro2 --title "SWE-bench Pro hard tasks, 32k output and 6 CPUs (Nov 29)" --data "24 SWE-bench Pro dev tasks, Haiku 5.5, 32,768 output tokens, 6 CPUs" --notes results/swepro/NOTES.md
+$PY -m policies.heldout_eval
 ```
 
 Every report states the exact run glob it used in its header. Collection commands (these spend money) are in `harness/README.md`.
@@ -104,7 +128,8 @@ Every report states the exact run glob it used in its header. Collection command
 ## Open items
 
 - Final framing of the contribution, given Srinivasan et al. (Nov 30: under discussion).
-- Final-report figures: frontier, action values by state, headroom.
+- Final-report figures: drafted (`docs/final_report/figures/`). Review them at print size.
+- Whether to regenerate the four stale status-update-POMDP reports (see Current state).
 - Peer review (Dec 11).
 
 ## Related work (Nov 2)
