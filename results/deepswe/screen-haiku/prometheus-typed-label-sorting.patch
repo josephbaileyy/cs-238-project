@@ -1,0 +1,477 @@
+diff --git a/docs/querying/functions.md b/docs/querying/functions.md
+index 68a003359..be391302f 100644
+--- a/docs/querying/functions.md
++++ b/docs/querying/functions.md
+@@ -816,8 +816,16 @@ label values are equal, elements are sorted by their full label sets.
+ Please note that `sort_by_label` only affects the results of instant queries, as
+ range query results always have a fixed output ordering.
+ 
+-`sort_by_label` uses [natural sort
+-order](https://en.wikipedia.org/wiki/Natural_sort_order).
++`sort_by_label` compares label values as follows:
++
++- Values with leading whitespace sort first, in [natural sort
++  order](https://en.wikipedia.org/wiki/Natural_sort_order).
++- Values that parse as a typed value are grouped by type, in this order:
++  positive infinity, finite numbers, negative infinity, durations (e.g. `1.5h`),
++  byte sizes (e.g. `2KiB`), semantic versions (e.g. `v1.2.3`), IP addresses
++  (IPv4 before IPv6), CIDR prefixes, and RFC 3339 timestamps. Equal typed values
++  are ordered by natural sort order of the original strings.
++- All other values, including the empty string, sort in natural sort order.
+ 
+ ## `sort_by_label_desc()`
+ 
+diff --git a/promql/functions.go b/promql/functions.go
+index 546f94df1..ef177ddc7 100644
+--- a/promql/functions.go
++++ b/promql/functions.go
+@@ -23,7 +23,6 @@ import (
+ 	"strings"
+ 	"time"
+ 
+-	"github.com/facette/natsort"
+ 	"github.com/grafana/regexp"
+ 	"github.com/prometheus/common/model"
+ 
+@@ -642,6 +641,7 @@ func funcSortDesc(vectorVals []Vector, _ Matrix, _ parser.Expressions, _ *EvalNo
+ // === sort_by_label(vector parser.ValueTypeVector, label parser.ValueTypeString...) (Vector, Annotations) ===
+ func funcSortByLabel(vectorVals []Vector, _ Matrix, args parser.Expressions, _ *EvalNodeHelper) (Vector, annotations.Annotations) {
+ 	lbls := stringSliceFromArgs(args[1:])
++	compareValues := newLabelValueComparer()
+ 	slices.SortFunc(vectorVals[0], func(a, b Sample) int {
+ 		for _, label := range lbls {
+ 			lv1 := a.Metric.Get(label)
+@@ -651,11 +651,7 @@ func funcSortByLabel(vectorVals []Vector, _ Matrix, args parser.Expressions, _ *
+ 				continue
+ 			}
+ 
+-			if natsort.Compare(lv1, lv2) {
+-				return -1
+-			}
+-
+-			return +1
++			return compareValues(lv1, lv2)
+ 		}
+ 
+ 		// If all labels provided as arguments were equal, sort by the full label set. This ensures a consistent ordering.
+@@ -668,6 +664,7 @@ func funcSortByLabel(vectorVals []Vector, _ Matrix, args parser.Expressions, _ *
+ // === sort_by_label_desc(vector parser.ValueTypeVector, label parser.ValueTypeString...) (Vector, Annotations) ===
+ func funcSortByLabelDesc(vectorVals []Vector, _ Matrix, args parser.Expressions, _ *EvalNodeHelper) (Vector, annotations.Annotations) {
+ 	lbls := stringSliceFromArgs(args[1:])
++	compareValues := newLabelValueComparer()
+ 	slices.SortFunc(vectorVals[0], func(a, b Sample) int {
+ 		for _, label := range lbls {
+ 			lv1 := a.Metric.Get(label)
+@@ -677,11 +674,7 @@ func funcSortByLabelDesc(vectorVals []Vector, _ Matrix, args parser.Expressions,
+ 				continue
+ 			}
+ 
+-			if natsort.Compare(lv1, lv2) {
+-				return +1
+-			}
+-
+-			return -1
++			return -compareValues(lv1, lv2)
+ 		}
+ 
+ 		// If all labels provided as arguments were equal, sort by the full label set. This ensures a consistent ordering.
+diff --git a/promql/label_sort.go b/promql/label_sort.go
+new file mode 100644
+index 000000000..c8897e866
+--- /dev/null
++++ b/promql/label_sort.go
+@@ -0,0 +1,394 @@
++// Copyright The Prometheus Authors
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++// http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package promql
++
++import (
++	"cmp"
++	"math/big"
++	"net/netip"
++	"strings"
++	"time"
++	"unicode"
++	"unicode/utf8"
++
++	"github.com/facette/natsort"
++	"github.com/grafana/regexp"
++)
++
++// labelValueClass is the class a label value is sorted into. Values in
++// different classes are ordered by class, in declaration order.
++type labelValueClass int
++
++const (
++	// classLeadingWhitespace holds values starting with whitespace. They are
++	// never parsed as typed values and sort before everything else.
++	classLeadingWhitespace labelValueClass = iota
++	classPositiveInfinity
++	classFinite
++	classNegativeInfinity
++	classDuration
++	classBytes
++	classSemver
++	classIP
++	classCIDR
++	classTimestamp
++	// classUntyped holds all remaining values, including the empty string.
++	classUntyped
++)
++
++var (
++	infinityRe = regexp.MustCompile(`^([+-]?)(?i:inf|infinity)$`)
++	// numberRe matches decimal numbers with optional sign and exponent.
++	// A bare exponent marker without digits does not match.
++	numberRe = regexp.MustCompile(`^([+-]?)([0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE]([+-]?[0-9]+))?$`)
++	// semverRe matches semantic versions as defined by semver.org, with an
++	// optional leading "v".
++	semverRe = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
++)
++
++// durationUnits maps duration units to their length in nanoseconds.
++var durationUnits = map[string]*big.Int{
++	"ns": big.NewInt(1),
++	"us": big.NewInt(1e3),
++	"µs": big.NewInt(1e3),
++	"ms": big.NewInt(1e6),
++	"s":  big.NewInt(1e9),
++	"m":  big.NewInt(60 * 1e9),
++	"h":  big.NewInt(3600 * 1e9),
++	"d":  big.NewInt(24 * 3600 * 1e9),
++	"w":  big.NewInt(7 * 24 * 3600 * 1e9),
++	"y":  big.NewInt(365 * 24 * 3600 * 1e9),
++}
++
++// byteUnits maps byte units to their size in bytes.
++var byteUnits = map[string]*big.Int{
++	"B":   big.NewInt(1),
++	"KB":  big.NewInt(1e3),
++	"MB":  big.NewInt(1e6),
++	"GB":  big.NewInt(1e9),
++	"TB":  big.NewInt(1e12),
++	"PB":  big.NewInt(1e15),
++	"EB":  big.NewInt(1e18),
++	"KiB": big.NewInt(1 << 10),
++	"MiB": big.NewInt(1 << 20),
++	"GiB": big.NewInt(1 << 30),
++	"TiB": big.NewInt(1 << 40),
++	"PiB": big.NewInt(1 << 50),
++	"EiB": big.NewInt(1 << 60),
++}
++
++// exactDecimal is an arbitrary-precision decimal number. Non-zero values are
++// represented as sign * 0.digits * 10^exp, which allows exact comparison
++// without any loss of precision, regardless of magnitude.
++type exactDecimal struct {
++	sign   int      // -1, 0, or +1.
++	digits string   // Significant digits, without leading or trailing zeros.
++	exp    *big.Int // Decimal exponent; only meaningful if sign != 0.
++}
++
++// newExactDecimal builds an exactDecimal from the parts of a number literal.
++// mantissa is a non-empty string of digits with an optional decimal point, and
++// expStr is an optional signed exponent (empty if absent).
++func newExactDecimal(neg bool, mantissa, expStr string) exactDecimal {
++	intPart, fracPart, _ := strings.Cut(mantissa, ".")
++	all := intPart + fracPart
++
++	exp := new(big.Int)
++	if expStr != "" {
++		exp.SetString(expStr, 10)
++	}
++	exp.Add(exp, big.NewInt(int64(len(intPart))))
++
++	trimmed := strings.TrimLeft(all, "0")
++	exp.Sub(exp, big.NewInt(int64(len(all)-len(trimmed))))
++
++	digits := strings.TrimRight(trimmed, "0")
++	if digits == "" {
++		return exactDecimal{sign: 0}
++	}
++	sign := 1
++	if neg {
++		sign = -1
++	}
++	return exactDecimal{sign: sign, digits: digits, exp: exp}
++}
++
++// scale returns d multiplied by the positive integer factor.
++func (d exactDecimal) scale(factor *big.Int) exactDecimal {
++	if d.sign == 0 {
++		return d
++	}
++	coef, _ := new(big.Int).SetString(d.digits, 10)
++	coef.Mul(coef, factor)
++	product := coef.String()
++	exp := new(big.Int).Add(d.exp, big.NewInt(int64(len(product)-len(d.digits))))
++	return exactDecimal{
++		sign:   d.sign,
++		digits: strings.TrimRight(product, "0"),
++		exp:    exp,
++	}
++}
++
++// compare returns -1, 0, or +1 depending on whether d is less than, equal to,
++// or greater than o.
++func (d exactDecimal) compare(o exactDecimal) int {
++	if d.sign != o.sign {
++		return cmp.Compare(d.sign, o.sign)
++	}
++	if d.sign == 0 {
++		return 0
++	}
++	// Both have the same sign. For positive values, a larger exponent means a
++	// larger magnitude, and for equal exponents the digit strings (which have
++	// no trailing zeros) compare lexicographically.
++	c := d.exp.Cmp(o.exp)
++	if c == 0 {
++		c = strings.Compare(d.digits, o.digits)
++	}
++	if d.sign < 0 {
++		return -c
++	}
++	return c
++}
++
++// semanticVersion is a parsed semantic version, used for precedence ordering.
++type semanticVersion struct {
++	major, minor, patch string
++	prerelease          []string
++}
++
++func compareNumericString(a, b string) int {
++	if c := cmp.Compare(len(a), len(b)); c != 0 {
++		return c
++	}
++	return strings.Compare(a, b)
++}
++
++func isNumericIdentifier(s string) bool {
++	return s != "" && strings.Trim(s, "0123456789") == ""
++}
++
++func (v semanticVersion) compare(o semanticVersion) int {
++	if c := compareNumericString(v.major, o.major); c != 0 {
++		return c
++	}
++	if c := compareNumericString(v.minor, o.minor); c != 0 {
++		return c
++	}
++	if c := compareNumericString(v.patch, o.patch); c != 0 {
++		return c
++	}
++	// A version without prerelease identifiers has higher precedence.
++	switch {
++	case len(v.prerelease) == 0 && len(o.prerelease) == 0:
++		return 0
++	case len(v.prerelease) == 0:
++		return 1
++	case len(o.prerelease) == 0:
++		return -1
++	}
++	for i := 0; i < len(v.prerelease) && i < len(o.prerelease); i++ {
++		a, b := v.prerelease[i], o.prerelease[i]
++		aNum, bNum := isNumericIdentifier(a), isNumericIdentifier(b)
++		var c int
++		switch {
++		case aNum && bNum:
++			c = compareNumericString(a, b)
++		case aNum:
++			// Numeric identifiers have lower precedence than alphanumeric ones.
++			return -1
++		case bNum:
++			return 1
++		default:
++			c = strings.Compare(a, b)
++		}
++		if c != 0 {
++			return c
++		}
++	}
++	return cmp.Compare(len(v.prerelease), len(o.prerelease))
++}
++
++// labelValueKey is the parsed, typed form of a label value.
++type labelValueKey struct {
++	class labelValueClass
++
++	num exactDecimal // classFinite, classDuration, classBytes.
++
++	semver semanticVersion // classSemver.
++
++	addr netip.Addr // classIP, and the network address for classCIDR.
++	bits int        // classCIDR.
++
++	ts time.Time // classTimestamp.
++}
++
++// splitNumberUnit splits a value such as "1.5e3ms" into its numeric part
++// ("1.5e3") and its unit ("ms"). The unit is everything after the last digit.
++func splitNumberUnit(s string) (number, unit string, ok bool) {
++	i := strings.LastIndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' })
++	if i < 0 {
++		return "", "", false
++	}
++	return s[:i+1], s[i+1:], true
++}
++
++// parseNumber parses a decimal literal matched by numberRe.
++func parseNumber(s string) (exactDecimal, bool) {
++	m := numberRe.FindStringSubmatch(s)
++	if m == nil {
++		return exactDecimal{}, false
++	}
++	return newExactDecimal(m[1] == "-", m[2], m[3]), true
++}
++
++// parseLabelValueKey classifies a label value and parses it into its typed
++// form. Values that match no typed form are classUntyped.
++func parseLabelValueKey(s string) labelValueKey {
++	if s == "" {
++		return labelValueKey{class: classUntyped}
++	}
++	if r, _ := utf8.DecodeRuneInString(s); unicode.IsSpace(r) {
++		return labelValueKey{class: classLeadingWhitespace}
++	}
++
++	if m := infinityRe.FindStringSubmatch(s); m != nil {
++		if m[1] == "-" {
++			return labelValueKey{class: classNegativeInfinity}
++		}
++		return labelValueKey{class: classPositiveInfinity}
++	}
++
++	if num, ok := parseNumber(s); ok {
++		return labelValueKey{class: classFinite, num: num}
++	}
++
++	if number, unit, ok := splitNumberUnit(s); ok {
++		if factor, ok := durationUnits[unit]; ok {
++			if num, ok := parseNumber(number); ok {
++				return labelValueKey{class: classDuration, num: num.scale(factor)}
++			}
++		}
++		if factor, ok := byteUnits[unit]; ok {
++			if num, ok := parseNumber(number); ok {
++				return labelValueKey{class: classBytes, num: num.scale(factor)}
++			}
++		}
++	}
++
++	if m := semverRe.FindStringSubmatch(s); m != nil {
++		return labelValueKey{class: classSemver, semver: semanticVersion{
++			major:      m[1],
++			minor:      m[2],
++			patch:      m[3],
++			prerelease: prereleaseIdentifiers(m[4]),
++		}}
++	}
++
++	if addr, err := netip.ParseAddr(s); err == nil {
++		return labelValueKey{class: classIP, addr: addr}
++	}
++
++	if prefix, err := netip.ParsePrefix(s); err == nil {
++		masked := prefix.Masked()
++		return labelValueKey{class: classCIDR, addr: masked.Addr(), bits: masked.Bits()}
++	}
++
++	if ts, err := time.Parse(time.RFC3339Nano, s); err == nil {
++		return labelValueKey{class: classTimestamp, ts: ts}
++	}
++
++	return labelValueKey{class: classUntyped}
++}
++
++func prereleaseIdentifiers(s string) []string {
++	if s == "" {
++		return nil
++	}
++	return strings.Split(s, ".")
++}
++
++// compareTypedLabelValues compares two keys of the same class by their parsed
++// values. It returns 0 if the values are equal, or if both are infinite of the
++// same sign.
++func compareTypedLabelValues(a, b labelValueKey) int {
++	switch a.class {
++	case classFinite, classDuration, classBytes:
++		return a.num.compare(b.num)
++	case classSemver:
++		return a.semver.compare(b.semver)
++	case classIP:
++		return a.addr.Compare(b.addr)
++	case classCIDR:
++		if c := a.addr.Compare(b.addr); c != 0 {
++			return c
++		}
++		return cmp.Compare(a.bits, b.bits)
++	case classTimestamp:
++		return a.ts.Compare(b.ts)
++	}
++	return 0
++}
++
++// naturalCompare returns a three-way natural order of two strings. It only
++// returns 0 for identical strings, so it yields a total order.
++func naturalCompare(a, b string) int {
++	switch {
++	case a == b:
++		return 0
++	case natsort.Compare(a, b):
++		return -1
++	case natsort.Compare(b, a):
++		return 1
++	}
++	return strings.Compare(a, b)
++}
++
++// newLabelValueComparer returns a three-way comparison function for label
++// values, which defines a total order:
++//   - values with leading whitespace come first, in natural order;
++//   - then typed values, grouped by class: positive infinity, finite numbers,
++//     negative infinity, durations, byte sizes, semantic versions, IP
++//     addresses, CIDR prefixes, and timestamps;
++//   - then all other values, in natural order.
++//
++// Equal typed values are ordered by natural order of their original strings.
++// Parsed results are cached, so the returned function is not safe for
++// concurrent use.
++func newLabelValueComparer() func(a, b string) int {
++	cache := map[string]labelValueKey{}
++	key := func(s string) labelValueKey {
++		k, ok := cache[s]
++		if !ok {
++			k = parseLabelValueKey(s)
++			cache[s] = k
++		}
++		return k
++	}
++
++	return func(a, b string) int {
++		ka, kb := key(a), key(b)
++		if ka.class != kb.class {
++			return cmp.Compare(ka.class, kb.class)
++		}
++		switch ka.class {
++		case classLeadingWhitespace, classUntyped:
++			return naturalCompare(a, b)
++		}
++		if c := compareTypedLabelValues(ka, kb); c != 0 {
++			return c
++		}
++		return naturalCompare(a, b)
++	}
++}

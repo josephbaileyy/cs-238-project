@@ -1,0 +1,354 @@
+diff --git a/packages/query-core/src/index.ts b/packages/query-core/src/index.ts
+index a4267aabc..4133b7cf6 100644
+--- a/packages/query-core/src/index.ts
++++ b/packages/query-core/src/index.ts
+@@ -31,6 +31,7 @@ export {
+   isServer,
+   keepPreviousData,
+   matchMutation,
++  createPersisterRestoreResult,
+   matchQuery,
+   noop,
+   partialMatchKey,
+@@ -38,7 +39,13 @@ export {
+   shouldThrowError,
+   skipToken,
+ } from './utils'
+-export type { MutationFilters, QueryFilters, SkipToken, Updater } from './utils'
++export type {
++  MutationFilters,
++  PersisterRestoreResult,
++  QueryFilters,
++  SkipToken,
++  Updater,
++} from './utils'
+ 
+ export { streamedQuery as experimental_streamedQuery } from './streamedQuery'
+ 
+diff --git a/packages/query-core/src/query.ts b/packages/query-core/src/query.ts
+index 7dfaa5877..dfd25bbaa 100644
+--- a/packages/query-core/src/query.ts
++++ b/packages/query-core/src/query.ts
+@@ -1,5 +1,6 @@
+ import {
+   ensureQueryFn,
++  isPersisterRestoreResult,
+   noop,
+   replaceData,
+   resolveEnabled,
+@@ -28,6 +29,7 @@ import type {
+ } from './types'
+ import type { QueryObserver } from './queryObserver'
+ import type { Retryer } from './retryer'
++import type { PersisterRestoreResult } from './utils'
+ 
+ // TYPES
+ 
+@@ -554,9 +556,24 @@ export class Query<
+     })
+ 
+     try {
+-      const data = await this.#retryer.start()
++      const result = (await this.#retryer.start()) as
++        | TData
++        | PersisterRestoreResult<TData>
++
++      if (isPersisterRestoreResult<TData>(result)) {
++        // A persister restored a snapshot: adopt its state as-is instead of
++        // treating it as a fresh successful fetch (no success callbacks).
++        this.setState({
++          ...result.state,
++          data: result.data,
++          fetchStatus: 'idle',
++          fetchMeta: null,
++        })
++        return result.data
++      }
++
++      const data = result
+       // this is more of a runtime guard
+-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+       if (data === undefined) {
+         if (process.env.NODE_ENV !== 'production') {
+           console.error(
+diff --git a/packages/query-core/src/types.ts b/packages/query-core/src/types.ts
+index 4f3f4caed..343c95cc3 100644
+--- a/packages/query-core/src/types.ts
++++ b/packages/query-core/src/types.ts
+@@ -5,7 +5,12 @@ import type { DehydrateOptions, HydrateOptions } from './hydration'
+ import type { MutationState } from './mutation'
+ import type { FetchDirection, Query, QueryBehavior } from './query'
+ import type { RetryDelayValue, RetryValue } from './retryer'
+-import type { QueryFilters, QueryTypeFilter, SkipToken } from './utils'
++import type {
++  PersisterRestoreResult,
++  QueryFilters,
++  QueryTypeFilter,
++  SkipToken,
++} from './utils'
+ import type { QueryCache } from './queryCache'
+ import type { MutationCache } from './mutationCache'
+ 
+@@ -128,12 +133,18 @@ export type QueryPersister<
+       queryFn: QueryFunction<T, TQueryKey, never>,
+       context: QueryFunctionContext<TQueryKey>,
+       query: Query,
+-    ) => T | Promise<T>
++    ) => QueryPersisterResult<T>
+   : (
+       queryFn: QueryFunction<T, TQueryKey, TPageParam>,
+       context: QueryFunctionContext<TQueryKey>,
+       query: Query,
+-    ) => T | Promise<T>
++    ) => QueryPersisterResult<T>
++
++export type QueryPersisterResult<T> =
++  | T
++  | Promise<T>
++  | PersisterRestoreResult<T>
++  | Promise<PersisterRestoreResult<T>>
+ 
+ export type QueryFunctionContext<
+   TQueryKey extends QueryKey = QueryKey,
+diff --git a/packages/query-core/src/utils.ts b/packages/query-core/src/utils.ts
+index b29e8ded4..74aa3e4e7 100644
+--- a/packages/query-core/src/utils.ts
++++ b/packages/query-core/src/utils.ts
+@@ -12,7 +12,7 @@ import type {
+   StaleTimeFunction,
+ } from './types'
+ import type { Mutation } from './mutation'
+-import type { FetchOptions, Query } from './query'
++import type { FetchOptions, Query, QueryState } from './query'
+ 
+ // TYPES
+ 
+@@ -500,3 +500,44 @@ export function addConsumeAwareSignal<T>(
+ 
+   return object as T & { signal: AbortSignal }
+ }
++
++// PERSISTER RESTORE
++
++const PERSISTER_RESTORE_RESULT = Symbol.for(
++  'TANSTACK_QUERY_PERSISTER_RESTORE_RESULT',
++)
++
++export interface PersisterRestoreResult<TData = unknown> {
++  readonly [PERSISTER_RESTORE_RESULT]: true
++  readonly data: TData
++  readonly state: Partial<QueryState<TData, any>>
++}
++
++/**
++ * Creates a marker that can be returned from a `persister` to indicate that
++ * a persisted snapshot was restored instead of freshly fetched.
++ * The provided `state` is adopted as the active query state.
++ */
++export function createPersisterRestoreResult<TData>({
++  data,
++  state,
++}: {
++  data: TData
++  state: Partial<QueryState<TData, any>>
++}): PersisterRestoreResult<TData> {
++  return {
++    [PERSISTER_RESTORE_RESULT]: true,
++    data,
++    state,
++  }
++}
++
++export function isPersisterRestoreResult<TData = unknown>(
++  value: unknown,
++): value is PersisterRestoreResult<TData> {
++  return (
++    typeof value === 'object' &&
++    value !== null &&
++    (value as Record<symbol, unknown>)[PERSISTER_RESTORE_RESULT] === true
++  )
++}
+diff --git a/packages/query-persist-client-core/src/createPersister.ts b/packages/query-persist-client-core/src/createPersister.ts
+index 16fa8c431..9f70c112d 100644
+--- a/packages/query-persist-client-core/src/createPersister.ts
++++ b/packages/query-persist-client-core/src/createPersister.ts
+@@ -1,10 +1,12 @@
+ import {
++  createPersisterRestoreResult,
+   hashKey,
+   matchQuery,
+   notifyManager,
+   partialMatchKey,
+ } from '@tanstack/query-core'
+ import type {
++  PersisterRestoreResult,
+   Query,
+   QueryClient,
+   QueryFilters,
+@@ -77,6 +79,60 @@ export interface StoragePersisterOptions<TStorageValue = string> {
+ 
+ export const PERSISTER_KEY_PREFIX = 'tanstack-query'
+ 
++/**
++ * Merges a persisted snapshot into an existing in-memory query state.
++ * Data freshness (`dataUpdatedAt`) and error freshness (`errorUpdatedAt`) are
++ * reconciled independently, so newer data is kept even when the other side has
++ * newer error metadata, and vice versa.
++ */
++function mergeRestoredState(
++  current: QueryState,
++  persisted: Partial<QueryState>,
++): Partial<QueryState> {
++  const persistedDataUpdatedAt = persisted.dataUpdatedAt ?? 0
++  const persistedErrorUpdatedAt = persisted.errorUpdatedAt ?? 0
++
++  const takeData =
++    persisted.data !== undefined &&
++    (current.data === undefined ||
++      persistedDataUpdatedAt > current.dataUpdatedAt)
++
++  const takeError = persistedErrorUpdatedAt > current.errorUpdatedAt
++  const errorSource = takeError ? persisted : current
++
++  const data = takeData ? persisted.data : current.data
++  const status: QueryState['status'] =
++    errorSource.status === 'error'
++      ? 'error'
++      : data !== undefined
++        ? 'success'
++        : 'pending'
++
++  return {
++    data,
++    dataUpdateCount: takeData
++      ? (persisted.dataUpdateCount ?? current.dataUpdateCount)
++      : current.dataUpdateCount,
++    dataUpdatedAt: takeData ? persistedDataUpdatedAt : current.dataUpdatedAt,
++    error: errorSource.error ?? null,
++    errorUpdateCount: takeError
++      ? (persisted.errorUpdateCount ?? current.errorUpdateCount)
++      : current.errorUpdateCount,
++    errorUpdatedAt: takeError
++      ? persistedErrorUpdatedAt
++      : current.errorUpdatedAt,
++    fetchFailureCount: errorSource.fetchFailureCount ?? 0,
++    fetchFailureReason: errorSource.fetchFailureReason ?? null,
++    isInvalidated: takeData
++      ? (persisted.isInvalidated ?? false)
++      : current.isInvalidated ||
++        (takeError && persisted.isInvalidated === true),
++    status,
++    fetchStatus: 'idle',
++    fetchMeta: null,
++  }
++}
++
+ /**
+  * Warning: experimental feature.
+  * This utility function enables fine-grained query persistence.
+@@ -122,10 +178,10 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+     return true
+   }
+ 
+-  async function retrieveQuery<T>(
++  async function retrieveQueryState(
+     queryHash: string,
+     afterRestoreMacroTask?: (persistedQuery: PersistedQuery) => void,
+-  ) {
++  ): Promise<PersistedQuery['state'] | undefined> {
+     if (storage != null) {
+       const storageKey = `${prefix}-${queryHash}`
+       try {
+@@ -149,7 +205,7 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+               )
+             }
+             // We must resolve the promise here, as otherwise we will have `loading` state in the app until `queryFn` resolves
+-            return persistedQuery.state.data as T
++            return persistedQuery.state
+           }
+         }
+       } catch (err) {
+@@ -166,6 +222,14 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+     return
+   }
+ 
++  async function retrieveQuery<T>(
++    queryHash: string,
++    afterRestoreMacroTask?: (persistedQuery: PersistedQuery) => void,
++  ) {
++    const state = await retrieveQueryState(queryHash, afterRestoreMacroTask)
++    return state?.data as T | undefined
++  }
++
+   async function persistQueryByKey(
+     queryKey: QueryKey,
+     queryClient: QueryClient,
+@@ -204,12 +268,12 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+     queryFn: (context: QueryFunctionContext<TQueryKey>) => T | Promise<T>,
+     ctx: QueryFunctionContext<TQueryKey>,
+     query: Query,
+-  ) {
++  ): Promise<T | PersisterRestoreResult<T>> {
+     const matchesFilter = filters ? matchQuery(filters, query) : true
+ 
+     // Try to restore only if we do not have any data in the cache and we have persister defined
+     if (matchesFilter && query.state.data === undefined && storage != null) {
+-      const restoredData = await retrieveQuery(
++      const restoredState = await retrieveQueryState(
+         query.queryHash,
+         (persistedQuery: PersistedQuery) => {
+           // Set proper updatedAt, since resolving in the first pass overrides those values
+@@ -227,8 +291,11 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+         },
+       )
+ 
+-      if (restoredData !== undefined) {
+-        return Promise.resolve(restoredData as T)
++      if (restoredState?.data !== undefined) {
++        return createPersisterRestoreResult({
++          data: restoredState.data as T,
++          state: restoredState,
++        })
+       }
+     }
+ 
+@@ -303,13 +370,7 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+             }
+           }
+ 
+-          queryClient.setQueryData(
+-            persistedQuery.queryKey,
+-            persistedQuery.state.data,
+-            {
+-              updatedAt: persistedQuery.state.dataUpdatedAt,
+-            },
+-          )
++          restorePersistedQuery(queryClient, persistedQuery)
+         }
+       }
+     } else if (process.env.NODE_ENV === 'development') {
+@@ -360,6 +421,24 @@ export function experimental_createQueryPersister<TStorageValue = string>({
+     }
+   }
+ 
++  function restorePersistedQuery(
++    queryClient: QueryClient,
++    persistedQuery: PersistedQuery,
++  ) {
++    const queryCache = queryClient.getQueryCache()
++    const persistedState = persistedQuery.state
++    const query = queryCache.get(persistedQuery.queryHash)
++
++    const target =
++      query ??
++      queryCache.build(queryClient, {
++        queryKey: persistedQuery.queryKey,
++        queryHash: persistedQuery.queryHash,
++      })
++
++    target.setState(mergeRestoredState(target.state, persistedState))
++  }
++
+   return {
+     persisterFn,
+     persistQuery,

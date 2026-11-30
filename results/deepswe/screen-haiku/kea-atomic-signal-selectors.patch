@@ -1,0 +1,594 @@
+diff --git a/src/core/reducers.ts b/src/core/reducers.ts
+index b53967c..1df6ba2 100644
+--- a/src/core/reducers.ts
++++ b/src/core/reducers.ts
+@@ -18,6 +18,7 @@ import { getStoreState } from '../kea/context'
+ import { createSelector } from 'reselect'
+ import { getContextDefaults } from './defaults'
+ import { addSelectorAndValue } from './selectors'
++import { tagReducerSelector } from '../kea/atomic'
+ 
+ export function rootReducer<L extends Logic = Logic>(): LogicBuilder<L> {
+   return (logic) => {
+@@ -133,7 +134,10 @@ export function reducers<L extends Logic = Logic>(
+         addSelectorAndValue(
+           logic,
+           key,
+-          createSelector(logic.selector!, (state) => state[key]),
++          tagReducerSelector(
++            createSelector(logic.selector!, (state) => state[key]),
++            key,
++          ),
+         )
+       }
+     }
+diff --git a/src/core/selectors.ts b/src/core/selectors.ts
+index 41c5b1c..08c77b8 100644
+--- a/src/core/selectors.ts
++++ b/src/core/selectors.ts
+@@ -1,6 +1,7 @@
+ import { Logic, LogicBuilder, LogicPropSelectors, Selector, SelectorDefinition, SelectorDefinitions } from '../types'
+ import { createSelector, createSelectorCreator, defaultMemoize, ParametricSelector } from 'reselect'
+-import { getStoreState } from '../kea/context'
++import { getContext, getStoreState } from '../kea/context'
++import { assertNoCircularSelectors, createAtomicSelector, tagPropSelector, tagSelector } from '../kea/atomic'
+ 
+ /**
+   Logic builder:
+@@ -25,6 +26,7 @@ export function selectors<L extends Logic = Logic>(
+ ): LogicBuilder<L> {
+   return (logic) => {
+     const selectorInputs = typeof input === 'function' ? input(logic) : input
++    const atomic = !!getContext().options.atomicSelectors
+ 
+     // small cache so the order would not count
+     const builtSelectors: Record<string, Selector> = {}
+@@ -32,7 +34,11 @@ export function selectors<L extends Logic = Logic>(
+       if (typeof logic.selectors[key] !== 'undefined') {
+         throw new Error(`[KEA] Logic "${logic.pathString}" selector "${key}" already exists`)
+       }
+-      addSelectorAndValue(logic, key, (...args) => builtSelectors[key](...args))
++      addSelectorAndValue(
++        logic,
++        key,
++        tagSelector((...args: any[]) => builtSelectors[key](...(args as [any, any])), logic.pathString, key),
++      )
+     }
+ 
+     const propSelectors =
+@@ -48,11 +54,11 @@ export function selectors<L extends Logic = Logic>(
+                   )}: '' }) to resolve.`,
+                 )
+               }
+-              return () => target[prop]
++              return tagPropSelector(() => target[prop], String(prop))
+             },
+           })
+         : (Object.fromEntries(
+-            Object.keys(logic.props).map((key) => [key, () => logic.props[key]]),
++            Object.keys(logic.props).map((key) => [key, tagPropSelector(() => logic.props[key], key)]),
+           ) as LogicPropSelectors<L>)
+ 
+     for (const entry of Object.entries(selectorInputs)) {
+@@ -68,10 +74,18 @@ export function selectors<L extends Logic = Logic>(
+         const msg = `[KEA] Logic "${logic.pathString}", selector "${key}" has incorrect input: [${argTypes}].`
+         throw new Error(msg)
+       }
+-      builtSelectors[key] = createSelector(args, func, { memoizeOptions })
++      builtSelectors[key] = atomic
++        ? createAtomicSelector(logic, key, args, func, memoizeOptions)
++        : createSelector(args, func, { memoizeOptions })
+ 
+-      addSelectorAndValue(logic, key, (state = getStoreState(), props = logic.props) =>
+-        builtSelectors[key](state, props),
++      addSelectorAndValue(
++        logic,
++        key,
++        tagSelector(
++          (state = getStoreState(), props = logic.props) => builtSelectors[key](state, props),
++          logic.pathString,
++          key,
++        ),
+       )
+ 
+       if (!logic.values.hasOwnProperty(key)) {
+@@ -83,6 +97,10 @@ export function selectors<L extends Logic = Logic>(
+         })
+       }
+     }
++
++    if (atomic) {
++      assertNoCircularSelectors(logic, Object.keys(selectorInputs))
++    }
+   }
+ }
+ 
+diff --git a/src/kea/atomic.ts b/src/kea/atomic.ts
+new file mode 100644
+index 0000000..2363990
+--- /dev/null
++++ b/src/kea/atomic.ts
+@@ -0,0 +1,381 @@
++import { createSelector, ParametricSelector } from 'reselect'
++import { BuiltLogic, Logic, SelectorHealth } from '../types'
++import { getContext } from './context'
++
++/*
++  Atomic Signal Selector Engine
++
++  When `resetContext({ atomicSelectors: true })` is enabled, selectors defined with `selectors({})`
++  track the exact leaf paths they read from reducer state (e.g. `user.name`, `data.map:a`,
++  `data.set:a`, `list.0`). On each evaluation, the recorded leaves are compared against the new state.
++  If none of them changed, the previous result is returned and the compute function is not invoked.
++*/
++
++const TAG = '__keaAtomic'
++const MISSING = Symbol('kea-missing')
++
++type Probe = (value: any) => any
++
++interface AtomicDependency {
++  argIndex: number
++  /** name used in `dependencies` of the health report */
++  label: string
++  /** identifier used in `dirtyCause` of the health report */
++  cause: string
++  probe: Probe
++  value: any
++}
++
++interface AtomicInput {
++  selector?: { pathString: string; name: string }
++  reducerKey?: string
++  label: string
++  cause: string
++}
++
++export interface AtomicSelectorNode {
++  pathString: string
++  name: string
++  inputs: AtomicInput[]
++  func: (...args: any[]) => any
++  evaluations: number
++  dirtyCause: string | null
++  deps: AtomicDependency[]
++  result: any
++  evaluated: boolean
++}
++
++type Tag =
++  | { kind: 'selector'; pathString: string; name: string }
++  | { kind: 'reducer'; key: string }
++  | { kind: 'prop'; key: string }
++
++function tag<T extends Function>(fn: T, meta: Tag): T {
++  Object.defineProperty(fn, TAG, { value: meta, enumerable: false, configurable: true })
++  return fn
++}
++
++/** Marks a selector wrapper as belonging to a named selector of a logic */
++export function tagSelector<T extends Function>(fn: T, pathString: string, name: string): T {
++  return tag(fn, { kind: 'selector', pathString, name })
++}
++
++/** Marks a selector as a reducer-backed selector (state[key]) */
++export function tagReducerSelector<T extends Function>(fn: T, key: string): T {
++  return tag(fn, { kind: 'reducer', key })
++}
++
++/** Marks a prop selector */
++export function tagPropSelector<T extends Function>(fn: T, key: string): T {
++  return tag(fn, { kind: 'prop', key })
++}
++
++function nodeKey(pathString: string, name: string): string {
++  return `${pathString}:${name}`
++}
++
++function getRegistry(): Map<string, AtomicSelectorNode> {
++  return getContext().atomicSelectorNodes
++}
++
++function describeInput(fn: any, index: number): AtomicInput {
++  const meta: Tag | undefined = fn?.[TAG]
++  if (meta?.kind === 'selector') {
++    return {
++      selector: { pathString: meta.pathString, name: meta.name },
++      label: meta.name,
++      cause: `selector:${meta.name}`,
++    }
++  }
++  if (meta?.kind === 'reducer') {
++    return { reducerKey: meta.key, label: meta.key, cause: meta.key }
++  }
++  if (meta?.kind === 'prop') {
++    return { label: `props.${meta.key}`, cause: `props.${meta.key}` }
++  }
++  return { label: `input.${index}`, cause: `input.${index}` }
++}
++
++const isArrayIndex = (prop: string) => /^(0|[1-9]\d*)$/.test(prop)
++
++function isTrackable(value: any): boolean {
++  if (value === null || typeof value !== 'object') {
++    return false
++  }
++  if (Array.isArray(value) || value instanceof Map || value instanceof Set) {
++    return true
++  }
++  const proto = Object.getPrototypeOf(value)
++  return proto === Object.prototype || proto === null
++}
++
++const readProp = (prop: string | number) => (value: any) =>
++  value === null || value === undefined ? MISSING : value[prop]
++
++/**
++ * Wraps a reducer value in a proxy that reports every leaf read to `record`.
++ * Anything that can not be tracked precisely (iteration, key listing, unknown methods) reports
++ * an identity dependency on the whole value through `identity`.
++ */
++function trackValue(
++  target: any,
++  key: string,
++  record: (id: string, probe: Probe, value: any) => void,
++  identity: () => void,
++): any {
++  if (target instanceof Map) {
++    const probe = (k: any) => (value: any) => value instanceof Map && value.has(k) ? value.get(k) : MISSING
++    return new Proxy(target, {
++      get(t, prop) {
++        if (prop === 'get' || prop === 'has') {
++          return (k: any) => {
++            const current = t.has(k) ? t.get(k) : MISSING
++            record(`${key}.map:${String(k)}`, probe(k), current)
++            return prop === 'has' ? t.has(k) : current === MISSING ? undefined : current
++          }
++        }
++        identity()
++        const value = Reflect.get(t, prop, t)
++        return typeof value === 'function' ? value.bind(t) : value
++      },
++    })
++  }
++
++  if (target instanceof Set) {
++    return new Proxy(target, {
++      get(t, prop) {
++        if (prop === 'has') {
++          return (k: any) => {
++            const present = t.has(k)
++            record(`${key}.set:${String(k)}`, (value: any) => value instanceof Set && value.has(k), present)
++            return present
++          }
++        }
++        identity()
++        const value = Reflect.get(t, prop, t)
++        return typeof value === 'function' ? value.bind(t) : value
++      },
++    })
++  }
++
++  return new Proxy(target, {
++    get(t, prop, receiver) {
++      if (typeof prop === 'symbol') {
++        identity()
++        return Reflect.get(t, prop, receiver)
++      }
++      if (Array.isArray(t) && isArrayIndex(prop)) {
++        const index = Number(prop)
++        record(`${key}.${index}`, readProp(index), t[index])
++        return t[index]
++      }
++      if (Array.isArray(t) && prop === 'length') {
++        record(`${key}.length`, readProp('length'), t.length)
++        return t.length
++      }
++      if (!Array.isArray(t)) {
++        record(`${key}.${prop}`, readProp(prop), (t as any)[prop])
++        return (t as any)[prop]
++      }
++      return Reflect.get(t, prop, receiver)
++    },
++    ownKeys(t) {
++      identity()
++      return Reflect.ownKeys(t)
++    },
++    has(t, prop) {
++      identity()
++      return Reflect.has(t, prop)
++    },
++    getOwnPropertyDescriptor(t, prop) {
++      identity()
++      return Reflect.getOwnPropertyDescriptor(t, prop)
++    },
++    getPrototypeOf(t) {
++      identity()
++      return Reflect.getPrototypeOf(t)
++    },
++  })
++}
++
++function addDependency(
++  deps: Map<string, AtomicDependency>,
++  argIndex: number,
++  label: string,
++  cause: string,
++  probe: Probe,
++  value: any,
++): void {
++  const id = `${argIndex}|${label}`
++  if (!deps.has(id)) {
++    deps.set(id, { argIndex, label, cause, probe, value })
++  }
++}
++
++const identityProbe: Probe = (value) => value
++
++function evaluate(node: AtomicSelectorNode, args: any[]): any {
++  const deps = new Map<string, AtomicDependency>()
++  const proxies: (any | undefined)[] = []
++
++  const identityFor = (argIndex: number) => {
++    const input = node.inputs[argIndex]
++    addDependency(deps, argIndex, input.label, input.cause, identityProbe, args[argIndex])
++  }
++
++  const callArgs = args.map((arg, i) => {
++    const input = node.inputs[i]
++    if (input.reducerKey !== undefined && isTrackable(arg)) {
++      const proxy = trackValue(
++        arg,
++        input.reducerKey,
++        (id, probe, value) => addDependency(deps, i, id, id, probe, value),
++        () => identityFor(i),
++      )
++      proxies[i] = proxy
++      return proxy
++    }
++    identityFor(i)
++    return arg
++  })
++
++  node.evaluations++
++  const result = node.func(...callArgs)
++
++  // if the compute function returned a tracked proxy as-is, it depends on the whole value
++  proxies.forEach((proxy, i) => {
++    if (proxy !== undefined && result === proxy) {
++      identityFor(i)
++    }
++  })
++
++  node.deps = Array.from(deps.values())
++  node.result = result
++  node.evaluated = true
++  return result
++}
++
++function isValid(node: AtomicSelectorNode, args: any[]): boolean {
++  for (const dep of node.deps) {
++    if (!Object.is(dep.probe(args[dep.argIndex]), dep.value)) {
++      node.dirtyCause = dep.cause
++      return false
++    }
++  }
++  return true
++}
++
++/**
++ * Creates the reselect selector for a derived selector. Reselect still memoizes on the input values,
++ * but when its inputs change we only re-run the compute function if a leaf that was read changed.
++ */
++export function createAtomicSelector(
++  logic: Logic,
++  name: string,
++  inputs: ParametricSelector<any, any, any>[],
++  func: (...args: any[]) => any,
++  memoizeOptions: any,
++): any {
++  const node: AtomicSelectorNode = {
++    pathString: logic.pathString,
++    name,
++    inputs: inputs.map((input, i) => describeInput(input, i)),
++    func,
++    evaluations: 0,
++    dirtyCause: null,
++    deps: [],
++    result: undefined,
++    evaluated: false,
++  }
++  getRegistry().set(nodeKey(logic.pathString, name), node)
++
++  const atomicFunc = (...args: any[]) => {
++    if (node.evaluated && isValid(node, args)) {
++      return node.result
++    }
++    return evaluate(node, args)
++  }
++
++  return createSelector(inputs as any, atomicFunc as any, { memoizeOptions } as any)
++}
++
++/**
++ * Throws if the selectors with the given names (of this logic) form a cycle.
++ * Runs at build time, so the loop is found before anything is ever evaluated.
++ */
++export function assertNoCircularSelectors(logic: Logic, names: string[]): void {
++  const visiting = new Set<string>()
++  const visited = new Set<string>()
++
++  const visit = (name: string, path: string[]) => {
++    const key = nodeKey(logic.pathString, name)
++    if (visited.has(key)) {
++      return
++    }
++    if (visiting.has(key)) {
++      throw new Error(
++        `[KEA] Circular dependency detected in logic "${logic.pathString}": ${[...path, name].join(' -> ')}`,
++      )
++    }
++    visiting.add(key)
++    const node = getRegistry().get(key)
++    for (const input of node?.inputs ?? []) {
++      if (input.selector && input.selector.pathString === logic.pathString) {
++        visit(input.selector.name, [...path, name])
++      }
++    }
++    visiting.delete(key)
++    visited.add(key)
++  }
++
++  for (const name of names) {
++    visit(name, [])
++  }
++}
++
++/** All atomic selector nodes that belong to the logic, in definition order */
++function getLogicNodes(logic: BuiltLogic): AtomicSelectorNode[] {
++  return Array.from(getRegistry().values()).filter((node) => node.pathString === logic.pathString)
++}
++
++export function getSelectorHealth(logic: BuiltLogic): SelectorHealth {
++  const nodes = getLogicNodes(logic)
++  const byName = new Map(nodes.map((node) => [node.name, node]))
++
++  const dependentsOf = (name: string) =>
++    nodes
++      .filter((node) =>
++        node.inputs.some((input) => input.selector?.pathString === logic.pathString && input.selector.name === name),
++      )
++      .map((node) => node.name)
++
++  const selectors: SelectorHealth['selectors'] = {}
++  for (const node of nodes) {
++    selectors[node.name] = {
++      dependencies: Array.from(new Set(node.deps.map((dep) => dep.label))),
++      dependents: dependentsOf(node.name),
++      evaluations: node.evaluations,
++      dirtyCause: node.dirtyCause,
++    }
++  }
++
++  // dependencies first, then the selectors that use them
++  const topologicalOrder: string[] = []
++  const seen = new Set<string>()
++  const visit = (name: string) => {
++    if (seen.has(name)) {
++      return
++    }
++    seen.add(name)
++    const node = byName.get(name)
++    for (const input of node?.inputs ?? []) {
++      if (input.selector && input.selector.pathString === logic.pathString) {
++        visit(input.selector.name)
++      }
++    }
++    topologicalOrder.push(name)
++  }
++  nodes.forEach((node) => visit(node.name))
++
++  return { selectors, topologicalOrder }
++}
+diff --git a/src/kea/build.ts b/src/kea/build.ts
+index 27a3b4f..90969ea 100644
+--- a/src/kea/build.ts
++++ b/src/kea/build.ts
+@@ -8,6 +8,7 @@ import { addConnection } from '../core/connect'
+ import { key, path, props } from '../core'
+ import { shallowCompare } from '../utils'
+ import { batchChanges } from '../react/hooks'
++import { getSelectorHealth } from './atomic'
+ 
+ // Converts `input` into `logic` by running all build steps in succession
+ function applyInputToLogic(logic: BuiltLogic, input: LogicInput | LogicBuilder) {
+@@ -118,6 +119,10 @@ export function getBuiltLogic<L extends Logic = Logic>(
+     },
+   } as any as BuiltLogic<L>
+ 
++  if (getContext().options.atomicSelectors) {
++    logic.selectorHealth = () => getSelectorHealth(logic)
++  }
++
+   const { buildHeap } = getContext()
+   try {
+     buildHeap.push(logic)
+diff --git a/src/kea/context.ts b/src/kea/context.ts
+index 64ae850..25c260d 100644
+--- a/src/kea/context.ts
++++ b/src/kea/context.ts
+@@ -38,6 +38,7 @@ export function openContext(options: ContextOptions = {}, initial = false): Cont
+     reducerDefaults: defaults,
+     wrapperContexts: new WeakMap(),
+     buildHeap: [],
++    atomicSelectorNodes: new Map(),
+ 
+     mount: {
+       counter: {},
+@@ -61,6 +62,7 @@ export function openContext(options: ContextOptions = {}, initial = false): Cont
+ 
+     options: {
+       debug: false,
++      atomicSelectors: false,
+       proxyFields: true,
+       flatDefaults: false,
+       attachStrategy: 'dispatch',
+diff --git a/src/types.ts b/src/types.ts
+index fd16a4f..0cdc86f 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -1,6 +1,7 @@
+ import type { Reducer, Store, Middleware, StoreEnhancer, compose, AnyAction } from 'redux'
+ import { Context as ReactContext, ComponentType, FunctionComponent } from 'react'
+ import { DefaultMemoizeOptions } from 'reselect'
++import type { AtomicSelectorNode } from './kea/atomic'
+ 
+ // universal helpers
+ export type AnyComponent = ComponentType | FunctionComponent
+@@ -11,6 +12,22 @@ export type Props = Record<string, any> // nb! used in kea and react
+ export type PartialRecord<K extends keyof any, T> = Partial<Record<K, T>>
+ 
+ // logic base class
++export interface SelectorHealthEntry {
++  /** leaf paths read by the selector (e.g. `user.name`), or local names of input selectors */
++  dependencies: string[]
++  /** local names of the selectors that depend on this one */
++  dependents: string[]
++  /** number of times the compute function has been invoked */
++  evaluations: number
++  /** the identifier that caused the most recent invalidation */
++  dirtyCause: string | null
++}
++
++export interface SelectorHealth {
++  selectors: Record<string, SelectorHealthEntry>
++  topologicalOrder: string[]
++}
++
+ export interface Logic {
+   // logic
+   path: PathType
+@@ -34,6 +51,8 @@ export interface Logic {
+   reducerOptions: Record<string, any>
+   selector?: Selector
+   selectors: Record<string, Selector>
++  /** only available with `resetContext({ atomicSelectors: true })` */
++  selectorHealth?: () => SelectorHealth
+   values: Record<string, any>
+   events: {
+     beforeMount?: () => void
+@@ -532,6 +551,7 @@ export interface CreateStoreOptions {
+ 
+ export interface InternalContextOptions {
+   debug: boolean
++  atomicSelectors: boolean
+   proxyFields: boolean
+   flatDefaults: boolean
+   attachStrategy: 'dispatch' | 'replace'
+@@ -660,4 +680,6 @@ export interface Context {
+   __store: Store | undefined
+ 
+   options: InternalContextOptions
++
++  atomicSelectorNodes: Map<string, AtomicSelectorNode>
+ }

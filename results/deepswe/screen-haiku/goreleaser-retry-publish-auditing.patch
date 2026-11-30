@@ -1,0 +1,815 @@
+diff --git a/internal/http/http.go b/internal/http/http.go
+index 9977c3a9..3504c045 100644
+--- a/internal/http/http.go
++++ b/internal/http/http.go
+@@ -4,17 +4,22 @@ package http
+ import (
+ 	"crypto/tls"
+ 	"crypto/x509"
++	"errors"
+ 	"fmt"
+ 	"io"
++	"maps"
+ 	h "net/http"
+ 	"os"
+ 	"runtime"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/caarlos0/log"
+ 	"github.com/goreleaser/goreleaser/v2/internal/artifact"
+ 	"github.com/goreleaser/goreleaser/v2/internal/extrafiles"
+ 	"github.com/goreleaser/goreleaser/v2/internal/pipe"
++	"github.com/goreleaser/goreleaser/v2/internal/publishaudit"
++	"github.com/goreleaser/goreleaser/v2/internal/retrypolicy"
+ 	"github.com/goreleaser/goreleaser/v2/internal/semerrgroup"
+ 	"github.com/goreleaser/goreleaser/v2/internal/tmpl"
+ 	"github.com/goreleaser/goreleaser/v2/pkg/config"
+@@ -308,13 +313,6 @@ func uploadAsset(ctx *context.Context, upload *config.Upload, artifact *artifact
+ 		return fmt.Errorf("%s: %s: error while building target URL: %w", upload.Name, kind, err)
+ 	}
+ 
+-	// Handle the artifact
+-	asset, err := assetOpen(kind, artifact)
+-	if err != nil {
+-		return err
+-	}
+-	defer asset.ReadCloser.Close()
+-
+ 	// target url need to contain the artifact name unless the custom
+ 	// artifact name is used
+ 	if !upload.CustomArtifactName {
+@@ -333,21 +331,17 @@ func uploadAsset(ctx *context.Context, upload *config.Upload, artifact *artifact
+ 		}
+ 		headers[name] = resolvedValue
+ 	}
+-	if upload.ChecksumHeader != "" {
+-		sum, err := artifact.Checksum("sha256")
+-		if err != nil {
+-			return err
+-		}
+-		headers[upload.ChecksumHeader] = sum
+-	}
+-
+ 	log.WithField("instance", upload.Name).
+ 		WithField("mode", upload.Mode).
+ 		WithField("file", artifact.Name).
+ 		Info("uploading")
+ 
+-	res, err := uploadAssetToServer(ctx, upload, targetURL, username, secret, headers, asset, check)
++	res, err := uploadAssetToServer(ctx, upload, targetURL, username, secret, headers, artifact, kind, check)
+ 	if err != nil {
++		var localErr *localError
++		if errors.As(err, &localErr) {
++			return localErr.err
++		}
+ 		return fmt.Errorf("%s: %s: upload failed: %w", upload.Name, kind, err)
+ 	}
+ 	if err := res.Body.Close(); err != nil {
+@@ -357,14 +351,123 @@ func uploadAsset(ctx *context.Context, upload *config.Upload, artifact *artifact
+ 	return nil
+ }
+ 
+-// uploadAssetToServer uploads the asset file to target.
+-func uploadAssetToServer(ctx *context.Context, upload *config.Upload, target, username, secret string, headers map[string]string, a *asset, check ResponseChecker) (*h.Response, error) {
+-	req, err := newUploadRequest(ctx, upload.Method, target, username, secret, headers, a)
++// uploadAssetToServer uploads the asset file to target, retrying transient
++// failures according to the upload's retry configuration. Every attempt
++// reopens the artifact so the full content is always sent.
++func uploadAssetToServer(ctx *context.Context, upload *config.Upload, target, username, secret string, headers map[string]string, a *artifact.Artifact, kind string, check ResponseChecker) (*h.Response, error) {
++	client, err := getHTTPClient(upload)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 
+-	return executeHTTPRequest(ctx, upload, req, check)
++	var res *h.Response
++	err = retrypolicy.Do(ctx, retrypolicy.New(upload.Retry), func(attempt int) (time.Duration, bool, error) {
++		r, retryable, err := uploadOnce(ctx, client, upload, target, username, secret, headers, a, kind, check, attempt)
++		res = r
++		var retryAfter time.Duration
++		if r != nil {
++			retryAfter = retryAfterOf(r)
++		}
++		return retryAfter, retryable, err
++	})
++	if err != nil {
++		return nil, err
++	}
++	return res, nil
++}
++
++// localError marks a failure that happens before any request is sent (for
++// example, opening or checksumming the artifact). It is not retried and is
++// reported as-is.
++type localError struct {
++	err error
++}
++
++func (e *localError) Error() string { return e.err.Error() }
++func (e *localError) Unwrap() error { return e.err }
++
++// uploadOnce performs a single upload attempt. It returns the response (if
++// one was received), whether the failure is retryable, and the error.
++func uploadOnce(ctx *context.Context, client *h.Client, upload *config.Upload, target, username, secret string, headers map[string]string, a *artifact.Artifact, kind string, check ResponseChecker, attempt int) (*h.Response, bool, error) {
++	asset, err := assetOpen(kind, a)
++	if err != nil {
++		return nil, false, &localError{err: err}
++	}
++	defer asset.ReadCloser.Close()
++
++	reqHeaders := headers
++	if upload.ChecksumHeader != "" {
++		sum, err := a.Checksum("sha256")
++		if err != nil {
++			return nil, false, &localError{err: err}
++		}
++		reqHeaders = make(map[string]string, len(headers)+1)
++		maps.Copy(reqHeaders, headers)
++		reqHeaders[upload.ChecksumHeader] = sum
++	}
++
++	req, err := newUploadRequest(ctx, upload.Method, target, username, secret, reqHeaders, asset)
++	if err != nil {
++		return nil, false, err
++	}
++
++	res, err := executeHTTPRequest(ctx, client, req, check)
++	status := publishaudit.StatusSuccess
++	errMsg := ""
++	if err != nil {
++		status = publishaudit.StatusFailure
++		errMsg = err.Error()
++	}
++	ctx.PublishAttempts.Record(publishaudit.Attempt{
++		Publisher: kind,
++		Instance:  upload.Name,
++		Target:    target,
++		Attempt:   attempt,
++		Status:    status,
++		Error:     errMsg,
++	})
++	if err != nil {
++		if ctxErr := ctx.Err(); ctxErr != nil {
++			return nil, false, ctxErr
++		}
++		log.WithError(err).WithField("instance", upload.Name).WithField("attempt", attempt).Debug("upload attempt failed")
++	}
++	return res, isRetryable(res, err), err
++}
++
++// isRetryable reports whether a failed upload attempt should be retried:
++// transport errors and the transient HTTP statuses.
++func isRetryable(res *h.Response, err error) bool {
++	if err == nil {
++		return false
++	}
++	if res == nil {
++		// no response at all: transport error
++		return true
++	}
++	switch res.StatusCode {
++	case h.StatusRequestTimeout,
++		h.StatusTooManyRequests,
++		h.StatusInternalServerError,
++		h.StatusBadGateway,
++		h.StatusServiceUnavailable,
++		h.StatusGatewayTimeout:
++		return true
++	default:
++		return false
++	}
++}
++
++// retryAfterOf returns the Retry-After wait for 429 and 503 responses, or zero.
++func retryAfterOf(res *h.Response) time.Duration {
++	if res.StatusCode != h.StatusTooManyRequests && res.StatusCode != h.StatusServiceUnavailable {
++		return 0
++	}
++	d, ok := retrypolicy.RetryAfter(res.Header.Get("Retry-After"), time.Now())
++	if !ok {
++		return 0
++	}
++	return d
+ }
+ 
+ // newUploadRequest creates a new h.Request for uploading.
+@@ -418,11 +521,7 @@ func getHTTPClient(upload *config.Upload) (*h.Client, error) {
+ }
+ 
+ // executeHTTPRequest processes the http call with respect of context ctx.
+-func executeHTTPRequest(ctx *context.Context, upload *config.Upload, req *h.Request, check ResponseChecker) (*h.Response, error) {
+-	client, err := getHTTPClient(upload)
+-	if err != nil {
+-		return nil, err
+-	}
++func executeHTTPRequest(ctx *context.Context, client *h.Client, req *h.Request, check ResponseChecker) (*h.Response, error) {
+ 	log.Debugf("executing request: %s %s (headers: %v)", req.Method, req.URL, req.Header)
+ 	resp, err := client.Do(req)
+ 	if err != nil {
+diff --git a/internal/pipe/blob/upload.go b/internal/pipe/blob/upload.go
+index 82de9593..080a4ecb 100644
+--- a/internal/pipe/blob/upload.go
++++ b/internal/pipe/blob/upload.go
+@@ -9,12 +9,15 @@ import (
+ 	"path"
+ 	"strconv"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/aws/aws-sdk-go-v2/service/s3"
+ 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+ 	"github.com/caarlos0/log"
+ 	"github.com/goreleaser/goreleaser/v2/internal/artifact"
+ 	"github.com/goreleaser/goreleaser/v2/internal/extrafiles"
++	"github.com/goreleaser/goreleaser/v2/internal/publishaudit"
++	"github.com/goreleaser/goreleaser/v2/internal/retrypolicy"
+ 	"github.com/goreleaser/goreleaser/v2/internal/semerrgroup"
+ 	"github.com/goreleaser/goreleaser/v2/internal/tmpl"
+ 	"github.com/goreleaser/goreleaser/v2/pkg/config"
+@@ -98,6 +101,11 @@ func doUpload(ctx *context.Context, conf config.Blob) error {
+ 		return err
+ 	}
+ 
++	instance, err := instanceFor(ctx, conf)
++	if err != nil {
++		return err
++	}
++
+ 	up := &productionUploader{
+ 		cacheControl:       conf.CacheControl,
+ 		contentDisposition: conf.ContentDisposition,
+@@ -125,7 +133,12 @@ func doUpload(ctx *context.Context, conf config.Blob) error {
+ 		}
+ 	}
+ 
+-	if err := up.Open(ctx, bucketURL); err != nil {
++	policy := retrypolicy.New(conf.Retry)
++	// Bucket-open retries are not recorded as publish attempts.
++	if err := retrypolicy.Do(ctx, policy, func(int) (time.Duration, bool, error) {
++		err := up.Open(ctx, bucketURL)
++		return 0, isTransient(err), err
++	}); err != nil {
+ 		return handleError(err, bucketURL)
+ 	}
+ 	defer up.Close()
+@@ -137,7 +150,7 @@ func doUpload(ctx *context.Context, conf config.Blob) error {
+ 			dataFile := artifact.Path
+ 			uploadFile := path.Join(dir, artifact.Name)
+ 
+-			return uploadData(ctx, conf, up, dataFile, uploadFile, bucketURL)
++			return uploadData(ctx, conf, up, dataFile, uploadFile, bucketURL, instance, policy)
+ 		})
+ 	}
+ 
+@@ -148,13 +161,40 @@ func doUpload(ctx *context.Context, conf config.Blob) error {
+ 	for name, fullpath := range files {
+ 		g.Go(func() error {
+ 			uploadFile := path.Join(dir, name)
+-			return uploadData(ctx, conf, up, fullpath, uploadFile, bucketURL)
++			return uploadData(ctx, conf, up, fullpath, uploadFile, bucketURL, instance, policy)
+ 		})
+ 	}
+ 
+ 	return g.Wait()
+ }
+ 
++// instanceFor returns the resolved provider://bucket of the configuration.
++func instanceFor(ctx *context.Context, conf config.Blob) (string, error) {
++	bucket, err := tmpl.New(ctx).Apply(conf.Bucket)
++	if err != nil {
++		return "", err
++	}
++	provider, err := tmpl.New(ctx).Apply(conf.Provider)
++	if err != nil {
++		return "", err
++	}
++	return fmt.Sprintf("%s://%s", provider, bucket), nil
++}
++
++// isTransient reports whether any error in the chain implements Timeout() bool
++// or Temporary() bool and returns true for it.
++func isTransient(err error) bool {
++	for e := err; e != nil; e = errors.Unwrap(e) {
++		if t, ok := e.(interface{ Timeout() bool }); ok && t.Timeout() {
++			return true
++		}
++		if t, ok := e.(interface{ Temporary() bool }); ok && t.Temporary() {
++			return true
++		}
++	}
++	return false
++}
++
+ func artifactList(ctx *context.Context, conf config.Blob) []*artifact.Artifact {
+ 	if conf.ExtraFilesOnly {
+ 		return nil
+@@ -182,13 +222,31 @@ func artifactList(ctx *context.Context, conf config.Blob) []*artifact.Artifact {
+ 	)).List()
+ }
+ 
+-func uploadData(ctx *context.Context, conf config.Blob, up uploader, dataFile, uploadFile, bucketURL string) error {
++func uploadData(ctx *context.Context, conf config.Blob, up uploader, dataFile, uploadFile, bucketURL, instance string, policy retrypolicy.Policy) error {
+ 	data, err := getData(ctx, conf, dataFile)
+ 	if err != nil {
+ 		return err
+ 	}
+ 
+-	if err := up.Upload(ctx, uploadFile, data); err != nil {
++	err = retrypolicy.Do(ctx, policy, func(attempt int) (time.Duration, bool, error) {
++		err := up.Upload(ctx, uploadFile, data)
++		status := publishaudit.StatusSuccess
++		errMsg := ""
++		if err != nil {
++			status = publishaudit.StatusFailure
++			errMsg = err.Error()
++		}
++		ctx.PublishAttempts.Record(publishaudit.Attempt{
++			Publisher: "blob",
++			Instance:  instance,
++			Target:    uploadFile,
++			Attempt:   attempt,
++			Status:    status,
++			Error:     errMsg,
++		})
++		return 0, isTransient(err), err
++	})
++	if err != nil {
+ 		return handleError(err, bucketURL)
+ 	}
+ 	return nil
+diff --git a/internal/pipe/metadata/metadata.go b/internal/pipe/metadata/metadata.go
+index d9d32723..0e182f90 100644
+--- a/internal/pipe/metadata/metadata.go
++++ b/internal/pipe/metadata/metadata.go
+@@ -31,12 +31,27 @@ func (Pipe) Run(ctx *context.Context) error {
+ func (MetaPipe) String() string                 { return "writing release metadata" }
+ func (MetaPipe) Run(ctx *context.Context) error { return writeMetadata(ctx) }
+ 
+-func (ArtifactsPipe) String() string                 { return "writing artifacts metadata" }
+-func (ArtifactsPipe) Run(ctx *context.Context) error { return writeArtifacts(ctx) }
++func (ArtifactsPipe) String() string { return "writing artifacts metadata" }
++func (ArtifactsPipe) Run(ctx *context.Context) error {
++	if err := writePublishAttempts(ctx); err != nil {
++		return err
++	}
++	return writeArtifacts(ctx)
++}
+ 
+ func writeMetadata(ctx *context.Context) error {
+ 	const name = "metadata.json"
+-	path, err := writeJSON(ctx, metadata{
++	path, err := writeJSON(ctx, buildMetadata(ctx), name)
++	ctx.Artifacts.Add(&artifact.Artifact{
++		Name: name,
++		Path: path,
++		Type: artifact.Metadata,
++	})
++	return err
++}
++
++func buildMetadata(ctx *context.Context) metadata {
++	return metadata{
+ 		ProjectName: ctx.Config.ProjectName,
+ 		Tag:         ctx.Git.CurrentTag,
+ 		PreviousTag: ctx.Git.PreviousTag,
+@@ -47,12 +62,22 @@ func writeMetadata(ctx *context.Context) error {
+ 			Goos:   ctx.Runtime.Goos,
+ 			Goarch: ctx.Runtime.Goarch,
+ 		},
+-	}, name)
+-	ctx.Artifacts.Add(&artifact.Artifact{
+-		Name: name,
+-		Path: path,
+-		Type: artifact.Metadata,
+-	})
++	}
++}
++
++// writePublishAttempts rewrites metadata.json with the recorded publish
++// attempts under extra.publish_attempts. It does nothing when no attempts were
++// recorded, so the file is left untouched in that case.
++func writePublishAttempts(ctx *context.Context) error {
++	attempts := ctx.PublishAttempts.List()
++	if len(attempts) == 0 {
++		return nil
++	}
++	m := buildMetadata(ctx)
++	m.Extra = map[string]any{
++		"publish_attempts": attempts,
++	}
++	_, err := writeJSON(ctx, m, "metadata.json")
+ 	return err
+ }
+ 
+@@ -81,13 +106,14 @@ func writeJSON(ctx *context.Context, j any, name string) (string, error) {
+ }
+ 
+ type metadata struct {
+-	ProjectName string      `json:"project_name"`
+-	Tag         string      `json:"tag"`
+-	PreviousTag string      `json:"previous_tag"`
+-	Version     string      `json:"version"`
+-	Commit      string      `json:"commit"`
+-	Date        time.Time   `json:"date"`
+-	Runtime     metaRuntime `json:"runtime"`
++	ProjectName string         `json:"project_name"`
++	Tag         string         `json:"tag"`
++	PreviousTag string         `json:"previous_tag"`
++	Version     string         `json:"version"`
++	Commit      string         `json:"commit"`
++	Date        time.Time      `json:"date"`
++	Runtime     metaRuntime    `json:"runtime"`
++	Extra       map[string]any `json:"extra,omitempty"`
+ }
+ 
+ type metaRuntime struct {
+diff --git a/internal/publishaudit/publishaudit.go b/internal/publishaudit/publishaudit.go
+new file mode 100644
+index 00000000..96d89f1e
+--- /dev/null
++++ b/internal/publishaudit/publishaudit.go
+@@ -0,0 +1,66 @@
++// Package publishaudit records every publish attempt made by the publishers.
++package publishaudit
++
++import (
++	"cmp"
++	"slices"
++	"sync"
++)
++
++const (
++	// StatusSuccess marks an attempt that succeeded.
++	StatusSuccess = "success"
++	// StatusFailure marks an attempt that failed.
++	StatusFailure = "failure"
++)
++
++// Attempt is a single publish attempt.
++type Attempt struct {
++	Publisher string `json:"publisher"`
++	Instance  string `json:"instance"`
++	Target    string `json:"target"`
++	Attempt   int    `json:"attempt"`
++	Status    string `json:"status"`
++	Error     string `json:"error,omitempty"`
++}
++
++// Recorder collects publish attempts. It is safe for concurrent use. A nil
++// Recorder silently discards everything.
++type Recorder struct {
++	mu       sync.Mutex
++	attempts []Attempt
++}
++
++// Record stores an attempt. The error is only kept for failures.
++func (r *Recorder) Record(a Attempt) {
++	if r == nil {
++		return
++	}
++	if a.Status != StatusFailure {
++		a.Status = StatusSuccess
++		a.Error = ""
++	}
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	r.attempts = append(r.attempts, a)
++}
++
++// List returns a copy of all recorded attempts, sorted by publisher, instance,
++// target and attempt number.
++func (r *Recorder) List() []Attempt {
++	if r == nil {
++		return nil
++	}
++	r.mu.Lock()
++	out := slices.Clone(r.attempts)
++	r.mu.Unlock()
++	slices.SortFunc(out, func(a, b Attempt) int {
++		return cmp.Or(
++			cmp.Compare(a.Publisher, b.Publisher),
++			cmp.Compare(a.Instance, b.Instance),
++			cmp.Compare(a.Target, b.Target),
++			cmp.Compare(a.Attempt, b.Attempt),
++		)
++	})
++	return out
++}
+diff --git a/internal/retrypolicy/retrypolicy.go b/internal/retrypolicy/retrypolicy.go
+new file mode 100644
+index 00000000..c9665697
+--- /dev/null
++++ b/internal/retrypolicy/retrypolicy.go
+@@ -0,0 +1,144 @@
++// Package retrypolicy implements the retry behavior shared by the publishers
++// that support the `retry` configuration.
++package retrypolicy
++
++import (
++	"context"
++	"math"
++	"net/http"
++	"strconv"
++	"strings"
++	"time"
++
++	"github.com/goreleaser/goreleaser/v2/pkg/config"
++)
++
++const (
++	defaultDelay    = 10 * time.Second
++	defaultMaxDelay = 5 * time.Minute
++)
++
++// Policy is a resolved retry configuration.
++type Policy struct {
++	// Attempts is the total number of attempts, including the first one.
++	Attempts int
++	// Delay is the base delay used for exponential backoff.
++	Delay time.Duration
++	// MaxDelay caps every wait between attempts.
++	MaxDelay time.Duration
++}
++
++// New resolves a retry configuration into a Policy, filling in defaults.
++// The default number of attempts is 1, meaning no retries.
++func New(r config.Retry) Policy {
++	attempts := int(r.Attempts)
++	if attempts < 1 {
++		attempts = 1
++	}
++	delay := r.Delay
++	if delay <= 0 {
++		delay = defaultDelay
++	}
++	maxDelay := r.MaxDelay
++	if maxDelay <= 0 {
++		maxDelay = defaultMaxDelay
++	}
++	return Policy{Attempts: attempts, Delay: delay, MaxDelay: maxDelay}
++}
++
++// Backoff returns how long to wait after the given failed attempt (1-based).
++// The wait is the exponential backoff, raised to retryAfter when that is
++// larger, and finally capped by MaxDelay.
++func (p Policy) Backoff(failedAttempt int, retryAfter time.Duration) time.Duration {
++	d := p.Delay
++	for i := 1; i < failedAttempt && d < p.MaxDelay; i++ {
++		d *= 2
++	}
++	if retryAfter > d {
++		d = retryAfter
++	}
++	if d > p.MaxDelay {
++		d = p.MaxDelay
++	}
++	return d
++}
++
++// Op performs one attempt. It returns the server-suggested wait (zero when
++// none), whether the error is retryable, and the error itself.
++type Op func(attempt int) (retryAfter time.Duration, retryable bool, err error)
++
++// Do runs op until it succeeds, fails with a non-retryable error, or the
++// attempts are exhausted. Context cancellation stops retrying and returns the
++// context error.
++func Do(ctx context.Context, p Policy, op Op) error {
++	for attempt := 1; ; attempt++ {
++		retryAfter, retryable, err := op(attempt)
++		if err == nil {
++			return nil
++		}
++		if ctxErr := ctx.Err(); ctxErr != nil {
++			return ctxErr
++		}
++		if !retryable || attempt >= p.Attempts {
++			return err
++		}
++		if err := sleep(ctx, p.Backoff(attempt, retryAfter)); err != nil {
++			return err
++		}
++	}
++}
++
++func sleep(ctx context.Context, d time.Duration) error {
++	if d <= 0 {
++		return ctx.Err()
++	}
++	t := time.NewTimer(d)
++	defer t.Stop()
++	select {
++	case <-ctx.Done():
++		return ctx.Err()
++	case <-t.C:
++		return nil
++	}
++}
++
++// RetryAfter returns the wait suggested by a Retry-After header value, which
++// may be either delta-seconds or an HTTP-date. Invalid values yield false.
++func RetryAfter(value string, now time.Time) (time.Duration, bool) {
++	value = strings.TrimSpace(value)
++	if value == "" {
++		return 0, false
++	}
++	if isDigits(value) {
++		n, err := strconv.ParseInt(value, 10, 64)
++		if err != nil || n > int64(math.MaxInt64/time.Second) {
++			// too large to represent: effectively "wait as long as allowed"
++			return time.Duration(math.MaxInt64), true
++		}
++		return time.Duration(n) * time.Second, true
++	}
++	if strings.HasPrefix(value, "-") {
++		return 0, false
++	}
++	t, err := http.ParseTime(value)
++	if err != nil {
++		return 0, false
++	}
++	d := t.Sub(now)
++	if d < 0 {
++		d = 0
++	}
++	return d, true
++}
++
++func isDigits(s string) bool {
++	if s == "" {
++		return false
++	}
++	for _, c := range s {
++		if c < '0' || c > '9' {
++			return false
++		}
++	}
++	return true
++}
+diff --git a/pkg/config/config.go b/pkg/config/config.go
+index 185779be..e3b032d1 100644
+--- a/pkg/config/config.go
++++ b/pkg/config/config.go
+@@ -1173,6 +1173,7 @@ type Blob struct {
+ 	ContentDisposition string      `yaml:"content_disposition,omitempty" json:"content_disposition,omitempty"`
+ 	IncludeMeta        bool        `yaml:"include_meta,omitempty" json:"include_meta,omitempty"`
+ 	ExtraFilesOnly     bool        `yaml:"extra_files_only,omitempty" json:"extra_files_only,omitempty"`
++	Retry              Retry       `yaml:"retry,omitempty" json:"retry,omitempty"`
+ }
+ 
+ // Upload configuration.
+@@ -1199,6 +1200,9 @@ type Upload struct {
+ 
+ 	// Since v2.12
+ 	Password string `yaml:"password,omitempty" json:"password,omitempty"`
++
++	// Retry configuration for uploads.
++	Retry Retry `yaml:"retry,omitempty" json:"retry,omitempty"`
+ }
+ 
+ // Publisher configuration.
+diff --git a/pkg/context/context.go b/pkg/context/context.go
+index b003843a..c9a0d369 100644
+--- a/pkg/context/context.go
++++ b/pkg/context/context.go
+@@ -15,6 +15,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/goreleaser/goreleaser/v2/internal/artifact"
++	"github.com/goreleaser/goreleaser/v2/internal/publishaudit"
+ 	"github.com/goreleaser/goreleaser/v2/pkg/config"
+ )
+ 
+@@ -110,6 +111,7 @@ type Context struct {
+ 	Semver            Semver
+ 	Runtime           Runtime
+ 	Skips             map[string]bool
++	PublishAttempts   *publishaudit.Recorder
+ 
+ 	NotifiedDeprecations map[string]struct{}
+ }
+@@ -141,6 +143,7 @@ func Wrap(ctx stdctx.Context, config config.Project) *Context {
+ 		Env:                  ToEnv(append(os.Environ(), config.Env...)),
+ 		Parallelism:          4,
+ 		Artifacts:            artifact.New(),
++		PublishAttempts:      &publishaudit.Recorder{},
+ 		Date:                 time.Now(),
+ 		Skips:                map[string]bool{},
+ 		NotifiedDeprecations: map[string]struct{}{},
+diff --git a/www/docs/customization/artifactory.md b/www/docs/customization/artifactory.md
+index 03f13332..546af611 100644
+--- a/www/docs/customization/artifactory.md
++++ b/www/docs/customization/artifactory.md
+@@ -271,6 +271,26 @@ artifactories:
+     #
+     # <!-- md:inline_version v2.1 -->.
+     extra_files_only: true
++
++    # Retry configuration for each artifact upload, including extra_files.
++    #
++    # Only transport errors and HTTP statuses 408, 429, 500, 502, 503 and 504
++    # are retried. The Retry-After header is honored for 429 and 503.
++    retry:
++      # Total number of attempts.
++      #
++      # Default: 1 (no retries).
++      attempts: 5
++
++      # Base delay for exponential backoff between attempts.
++      #
++      # Default: 10s.
++      delay: 5s
++
++      # Maximum wait between attempts.
++      #
++      # Default: 5m.
++      max_delay: 2m
+ ```
+ 
+ <!-- md:pro -->
+diff --git a/www/docs/customization/blob.md b/www/docs/customization/blob.md
+index 2c1864d6..4cdb135d 100644
+--- a/www/docs/customization/blob.md
++++ b/www/docs/customization/blob.md
+@@ -127,6 +127,26 @@ blobs:
+ 
+     # Upload only the files defined in extra_files.
+     extra_files_only: true
++
++    # Retry configuration for each artifact upload, including extra_files.
++    #
++    # Only transient errors are retried: errors whose Timeout() or Temporary()
++    # method returns true. Bucket-open retries are not recorded as publish attempts.
++    retry:
++      # Total number of attempts.
++      #
++      # Default: 1 (no retries).
++      attempts: 5
++
++      # Base delay for exponential backoff between attempts.
++      #
++      # Default: 10s.
++      delay: 5s
++
++      # Maximum wait between attempts.
++      #
++      # Default: 5m.
++      max_delay: 2m
+ ```
+ 
+ <!-- md:templates -->
+diff --git a/www/docs/customization/upload.md b/www/docs/customization/upload.md
+index c077174d..bf44d6c5 100644
+--- a/www/docs/customization/upload.md
++++ b/www/docs/customization/upload.md
+@@ -281,6 +281,26 @@ uploads:
+     #
+     # <!-- md:inline_version v2.1 -->.
+     extra_files_only: true
++
++    # Retry configuration for each artifact upload, including extra_files.
++    #
++    # Only transport errors and HTTP statuses 408, 429, 500, 502, 503 and 504
++    # are retried. The Retry-After header is honored for 429 and 503.
++    retry:
++      # Total number of attempts.
++      #
++      # Default: 1 (no retries).
++      attempts: 5
++
++      # Base delay for exponential backoff between attempts.
++      #
++      # Default: 10s.
++      delay: 5s
++
++      # Maximum wait between attempts.
++      #
++      # Default: 5m.
++      max_delay: 2m
+ ```
+ 
+ <!-- md:pro -->
+diff --git a/www/docs/static/schema.json b/www/docs/static/schema.json
+index c008de45..088b4970 100644
+--- a/www/docs/static/schema.json
++++ b/www/docs/static/schema.json
+@@ -528,6 +528,9 @@
+ 					},
+ 					"extra_files_only": {
+ 						"type": "boolean"
++					},
++					"retry": {
++						"$ref": "#/$defs/Retry"
+ 					}
+ 				},
+ 				"additionalProperties": false,
+@@ -5025,6 +5028,9 @@
+ 					},
+ 					"password": {
+ 						"type": "string"
++					},
++					"retry": {
++						"$ref": "#/$defs/Retry"
+ 					}
+ 				},
+ 				"additionalProperties": false,
