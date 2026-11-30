@@ -57,7 +57,7 @@ EXEC_ENV = {"PAGER": "cat", "MANPAGER": "cat", "LESS": "-R", "GIT_PAGER": "cat",
 HELPER = r'''
 import io, json, os, subprocess, sys, tarfile, time
 APP = "/app"
-PRUNE = {".git", "node_modules", "__pycache__"}
+PRUNE = {".git", "node_modules", "__pycache__"} | set(filter(None, os.environ.get("CS238_PRUNE", "").split(",")))
 def git(*a):
     return subprocess.run(["git", *a], cwd=APP, capture_output=True).stdout.decode("utf-8", "replace")
 def snap(epoch, max_bytes):
@@ -170,6 +170,7 @@ class Container:
     volumes: dict[str, str] = field(default_factory=dict)   # named volume -> container path
     epoch: float = 0.0
     head: str = ""
+    platform: str = ""   # e.g. "linux/amd64" for images with no arm64 build (DeepSWE)
 
     def start(self) -> "Container":
         docker("rm", "-f", self.name, check=False)
@@ -177,6 +178,8 @@ class Container:
                 "--network", self.network, "--cpus", str(self.cpus), "--memory", self.memory, "-w", APP]
         for vol, path in self.volumes.items():
             args += ["-v", f"{vol}:{path}"]
+        if self.platform:
+            args += ["--platform", self.platform]
         docker(*args, "--entrypoint", "", self.image, "tail", "-f", "/dev/null")
         out = self.sh("python3 -c 'import time; print(repr(time.time()))'; git -C /app rev-parse HEAD")
         epoch, self.head = out.split()[:2]
@@ -270,8 +273,10 @@ class DockerStore:
     """
 
     def __init__(self, path: Path, image: str, *, run_id: str, max_file_bytes: int = 5_000_000,
-                 cpus: float = 2.0, memory: str = "8g"):
+                 cpus: float = 2.0, memory: str = "8g", platform: str = "", prune: tuple[str, ...] = ()):
         self.path, self.image, self.run_id = path, image, run_id
+        # prune: extra directory names left out of checkpoints, like node_modules (e.g. Rust's target/)
+        self.platform, self.prune = platform, tuple(prune)
         self.base_commit = BASE_STATE
         self.max_file_bytes, self.cpus, self.memory = max_file_bytes, cpus, memory
         (path / "states").mkdir(parents=True, exist_ok=True)
@@ -282,7 +287,7 @@ class DockerStore:
     def container(self, label: str, *, network: str = "none", volumes: dict | None = None) -> Container:
         name = _name(self.run_id[-40:], label, uuid.uuid4().hex[:6])
         return Container(self.image, name, self.run_id, network=network, cpus=self.cpus,
-                         memory=self.memory, volumes=dict(volumes or {})).start()
+                         memory=self.memory, volumes=dict(volumes or {}), platform=self.platform).start()
 
     def new_workspace(self, dest: Path) -> Container:
         return self.container(Path(dest).name)
@@ -315,7 +320,8 @@ class DockerStore:
         return json.loads((self.path / "states" / f"{state}.json").read_text())
 
     def snapshot(self, c: Container, parent: str | None, message: str, ref: str | None = None) -> str:
-        proc = docker("exec", "-w", APP, c.name, "python3", "-c", HELPER, "snap", repr(c.epoch),
+        proc = docker("exec", "-w", APP, "-e", "CS238_PRUNE=" + ",".join(self.prune), c.name,
+                      "python3", "-c", HELPER, "snap", repr(c.epoch),
                       str(self.max_file_bytes), timeout=1800)
         data = proc.stdout
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:

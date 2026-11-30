@@ -217,6 +217,8 @@ def heldout(store: DockerStore, state: str, task: SweProTask, *, timeout: int) -
 
 class DockerTaskRun(TaskRun):
     """TaskRun with containers for workspaces and SWE-bench Pro grading."""
+    task_kind = "swepro"
+    section = "swepro"       # config table with cpus, memory, grade_timeout_s
 
     def __init__(self, task: SweProTask, cfg: dict, out_dir: Path, *, run_id: str, script_for=None,
                  repeats: int | None = None, base_only: bool = False, checkpoints_from: Path | None = None,
@@ -225,7 +227,7 @@ class DockerTaskRun(TaskRun):
         cfg = dict(cfg, prompts=dict(p, environment_note=p["environment_note_swepro"], reset_note=p["reset_note_swepro"]))
         self.task, self.cfg, self.out, self.run_id = task, cfg, out_dir, run_id
         self.checkpoints_from = Path(checkpoints_from) if checkpoints_from else None
-        self.kind = "swepro"
+        self.kind = self.task_kind
         self.templates = hconfig.templates(cfg)
         self.sched = dict(cfg["schedule"], **({"repeats": repeats} if repeats else {}))
         self.variant, self.base_only = "base", base_only
@@ -234,14 +236,15 @@ class DockerTaskRun(TaskRun):
             raise ValueError("checkpoints_from needs [schedule] extra_arms")
         self.prompt = task.prompt()
         self.script_for = script_for
-        sw = cfg.get("swepro", {})
+        sw = cfg.get(self.section, {})
         out_dir.mkdir(parents=True, exist_ok=True)
         self.store = DockerStore(out_dir / "states", task.image, run_id=run_id,
                                  max_file_bytes=sw.get("max_file_bytes", 5_000_000),
-                                 cpus=sw.get("cpus", 2.0), memory=sw.get("memory", "8g"))
+                                 cpus=sw.get("cpus", 2.0), memory=sw.get("memory", "8g"),
+                                 platform=getattr(task, "platform", ""), prune=getattr(task, "prune", ()))
         self.base_commit = BASE_STATE
         self.grade_timeout = sw.get("grade_timeout_s", 3000)
-        self.visible_args = visible_tests(self.store, task)
+        self.visible_args = self._visible_tests()
         probe = self.store.container("uname")
         try:
             self.uname = probe.uname()
@@ -259,6 +262,9 @@ class DockerTaskRun(TaskRun):
                              max_output_tokens=w["max_output_tokens"], spend=self.spend)
         self.timeout = self.sched["command_timeout_s"]
         self.out_chars = cfg["grading"]["visible_output_chars"]
+
+    def _visible_tests(self) -> list[str]:
+        return visible_tests(self.store, self.task)
 
     def _agent(self, branch: str, workspace) -> BranchAgent:
         script = self.script_for(branch) if self.script_for else None
@@ -312,7 +318,7 @@ def _gold_script(task: SweProTask, at_step: int = 2):
 
 
 def batch(cfg: dict, tasks: list[SweProTask], runs_dir: Path, *, jobs: int, stage: str, script_maker=None,
-          repeats: int | None = None, base_only: bool = False) -> list[dict]:
+          repeats: int | None = None, base_only: bool = False, run_cls=None) -> list[dict]:
     """Run several tasks at once, one thread each (containers do the work; threads mostly wait).
 
     Paid calls from every thread go through one SharedSpendLog, so the cumulative caps hold.
@@ -338,7 +344,7 @@ def batch(cfg: dict, tasks: list[SweProTask], runs_dir: Path, *, jobs: int, stag
             out.rename(out.with_name(f"{task.id}.partial-{time.strftime('%Y%m%d-%H%M%S')}"))
         t0 = time.time()
         try:
-            summary = DockerTaskRun(task, copy.deepcopy(cfg), out, run_id=f"{stage}-{task.id}",
+            summary = (run_cls or DockerTaskRun)(task, copy.deepcopy(cfg), out, run_id=f"{stage}-{task.id}",
                                     script_for=script_maker(task) if script_maker else None, repeats=repeats,
                                     base_only=base_only, spend=spend).run()
             row = {"task": task.id, "status": summary["status"], "ledger": summary["ledger"]}
