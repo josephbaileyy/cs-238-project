@@ -54,11 +54,11 @@ Definitions (per task, then averaged over tasks; each task has one episode in ev
 - Ocf = cross-fit oracle (section 2): any plan, i.e. also *when* to act (first or last decision point) given the run that happened.
 - Ois = in-sample oracle.
 
-Ois - C = (T - C) task-level + (Ocf - T) decision-point-level + (Ois - Ocf) selection on the scoring repeats.
+Ois - C = (T - C) task-level + (Ocf - T) decision-point-level + (Ois - Ocf) in-sample optimism (choosing and scoring on the same repeats).
 
-Note: every episode has at most 2 decision points, so per-task rules that may also name the last decision point would cover every plan and T would equal Ocf. The split is identified only by fixing *when* a task-level rule acts (here: at the first point, as the FixedAction baselines do). T-last (rules 'action a at the last point', cross-fit) is shown for comparison. This decomposition is defined here; it was not checked against the definitions in Srinivasan et al. (arXiv 2610.35971).
+Note: every episode has at most 2 decision points, so per-task rules that may also name the last decision point would cover every plan and T would equal Ocf. The split is identified only by fixing *when* a task-level rule acts (here: at the first point, as the FixedAction baselines do). T-last (rules 'action a at the last point', cross-fit) is shown for comparison. The split is in the spirit of Srinivasan et al. (arXiv 2610.35971, Sec. III-F, Eqs. 5-6) but is not their decomposition: theirs is a covariance split of a learned restart policy's gain over matched random restarting, ours is a telescoping sum over policy classes against always-continue. Their 'within-task selection' is unrelated to our in-sample optimism term.
 
-| Dataset | C | T (cross-fit) | T-last (cross-fit) | Ocf | Ois | task-level T-C [95%] | decision-point Ocf-T [95%] | selection Ois-Ocf [95%] |
+| Dataset | C | T (cross-fit) | T-last (cross-fit) | Ocf | Ois | task-level T-C [95%] | decision-point Ocf-T [95%] | in-sample optimism Ois-Ocf [95%] |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | nov25-dev | 0.792 | 0.778 | 0.792 | 0.792 | 0.819 | -0.014 [-0.056, +0.028] | +0.014 [+0.000, +0.042] | +0.028 [+0.000, +0.069] |
 | nov25-heldout | 0.111 | 0.222 | 0.111 | 0.222 | 0.259 | +0.111 [+0.000, +0.333] | +0.000 [+0.000, +0.000] | +0.037 [+0.000, +0.111] |
