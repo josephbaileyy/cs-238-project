@@ -161,7 +161,7 @@ class Episode:
                            submitted=bool(cp.get("submitted")), visible_pass=bool(vis.get("all_passed")),
                            visible_failed=counts.get("failed", 0) + counts.get("error", 0),
                            tokens_so_far=_tokens([e for e in self.base_entries if e["step"] <= cp["step"]]),
-                           history=history)
+                           history=history, visible_passed=counts.get("passed", -1))
 
 
 def rollout(policy: Policy, ep: Episode) -> dict:

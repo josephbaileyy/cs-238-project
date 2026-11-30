@@ -40,7 +40,8 @@ from . import config as hconfig
 from .models import FAKE_MODEL
 from .run import REPO_ROOT, TaskRun, bmanifest
 
-STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues", "stage2-issues", "stage2-restart-full")
+STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues", "stage2-issues", "stage2-restart-full",
+          "heldout-issues")
 # Difficulty probes (Nov 10): combined RefactorBench tasks get a longer horizon, since each
 # part took about 8 steps in stage 1. Issue tasks keep the original schedule.
 PROBE_SCHEDULES = {"probe-combined": {"checkpoints": [20, 40], "branch_steps": 20}, "probe-issues": {}}
@@ -87,6 +88,12 @@ def jobs(stage: str, *, variant: str | None, repeats: int, task_ids: list[str] |
         import issues  # noqa: PLC0415
         return [dict(run_id=f"{stage}-{t.id}", task=t, variant="base", base_only=False, checkpoints=None)
                 for t in issues.load_tasks() if t.split == "dev" and (not task_ids or t.id in task_ids)]
+    if stage == "heldout-issues":
+        # Team, Nov 24: the 9 held-out issue tasks, run ONCE after the policy was fixed on the
+        # dev tasks (results/nov25). Same schedule as stage2-issues, restart_full included.
+        import issues  # noqa: PLC0415
+        return [dict(run_id=f"{stage}-{t.id}", task=t, variant="base", base_only=False, checkpoints=None)
+                for t in issues.load_tasks() if t.split == "heldout" and (not task_ids or t.id in task_ids)]
     if stage == "stage2-restart-full":
         # Team, Nov 18: add restart_full to the stage2-issues runs made before the arm existed,
         # from their saved decision points (no new base trajectories). Later stage2-issues runs
@@ -119,6 +126,8 @@ def check_gate(stage: str, runs_dir: Path, variant: str | None) -> None:
         sys.exit("gate: stage2-issues needs runs/probe-issues/REPORT.md")
     if stage == "stage2-restart-full" and not (runs_dir / "stage2-issues" / "REPORT.md").exists():
         sys.exit("gate: stage2-restart-full needs runs/stage2-issues/REPORT.md")
+    if stage == "heldout-issues" and not (REPO_ROOT / "results" / "nov25" / "REPORT.md").exists():
+        sys.exit("gate: heldout-issues needs results/nov25/REPORT.md (the policy fixed on the dev tasks)")
 
 
 def check_real_run_allowed(cfg: dict, approved: bool) -> None:

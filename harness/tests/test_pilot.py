@@ -54,8 +54,10 @@ def test_gates(tmp_path):
 
 def test_restart_full_jobs_are_the_finished_stage2_issues_runs_without_the_arm():
     runs = REPO / "runs" / "stage2-issues"
+    # the 10 runs from before the arm existed (the 14 later ones ran with it)
     done = {d.name.removeprefix("stage2-issues-") for d in runs.iterdir() if (d / "summary.json").exists()
-            and json.loads((d / "summary.json").read_text())["status"] == "complete"}
+            and json.loads((d / "summary.json").read_text())["status"] == "complete"
+            and "restart_full" not in json.loads((d / "manifest.json").read_text()).get("extra_arms", [])}
     jobs = pilot.jobs("stage2-restart-full", variant=None, repeats=3, task_ids=None)
     assert {j["task"].id for j in jobs} == done and len(done) == 10
     assert all(j["checkpoints_from"] == runs / f"stage2-issues-{j['task'].id}" for j in jobs)
@@ -159,3 +161,11 @@ def test_runs_whose_worst_case_exceeds_the_per_run_cap_are_refused():
     pilot.check_run_caps(cfg, [extra])                  # restart_full only: at most 117
     cfg["budget"]["max_calls"] = 337
     pilot.check_run_caps(cfg, [full, extra])
+
+
+def test_heldout_stage_is_the_nine_heldout_tasks_and_needs_the_fixed_policy(monkeypatch, tmp_path):
+    jobs = pilot.jobs("heldout-issues", variant=None, repeats=3, task_ids=None)
+    assert len(jobs) == 9 and all(j["task"].split == "heldout" and not j["base_only"] for j in jobs)
+    monkeypatch.setattr(pilot, "REPO_ROOT", tmp_path)
+    with pytest.raises(SystemExit, match="heldout-issues needs results/nov25/REPORT.md"):
+        pilot.check_gate("heldout-issues", tmp_path, None)
