@@ -4,6 +4,8 @@ AA228/CS238 (Decision Making under Uncertainty), Fall 2026. Team: Andres Garcia,
 
 **Question:** when a coding agent stalls, should it continue, reset its context, roll back to a checkpoint, restart from scratch, or stop? And how should it decide when compute has a cost? We model the choice as a POMDP. At each decision point we branch every action from the same checkpoint and grade each branch on held-out tests.
 
+**Start here:** [`docs/CONCLUSIONS.md`](docs/CONCLUSIONS.md) has the conclusions and what's left, in one page.
+
 This README is the single handoff doc. Update it at each milestone. Older handoffs (`docs/HANDOFF_NOV10.md`, `NOV20`, `NOV25`) are kept as dated records.
 
 ## Current state (Nov 30)
