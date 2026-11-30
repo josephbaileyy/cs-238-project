@@ -7,7 +7,7 @@ Writes docs/final_report/figures/{headroom,frontier,state_action}.{pdf,png}, siz
 column (3.3 in wide). Reads:
   results/headroom/results.json                 fig. headroom
   results/cost_frontier/results.json            fig. frontier
-  results/progress/swepro-hard2/results.json    fig. state_action
+  results/structure/results.json                fig. state_action (equal step budget; policies/structure.py)
 Each figure's numbers are printed to stdout so they can be checked against FACTS.md.
 """
 
@@ -157,54 +157,74 @@ def fig_frontier() -> list[Path]:
     return save(fig, "frontier")
 
 
-# --- c. success by progress state and action ---------------------------------------------------
+# --- c. success by progress state and action, at equal step budget ---------------------------
 
-ACTIONS = ("continue", "reset_context", "rollback", "restart", "restart_full", "stop")
+# Nov 30: the earlier version put the 10-step continue branch next to restart_full, which gets the
+# rest of the step cap (20 steps at cp10). Columns are now grouped by budget (policies/structure.py):
+# 10-step branches; the rest of the run where both arms may run to step 30 ("equal horizon":
+# always-continue from the point vs. restart_full, only at points whose base run reached step 20); stop.
+GROUPS = (("10 steps each", (("continue", "continue"), ("reset_context", "reset_\ncontext"),
+                             ("rollback", "rollback"), ("restart", "restart"))),
+          ("to step 30, both", (("continue_to_end_eq", "continue\nto end"), ("restart_full_eq", "restart_\nfull"))),
+          ("0 steps", (("stop", "stop"),)))
 STATES = ("done", "partial", "none", "broken")
+GAP = 0.35
 
 
 def fig_state_action() -> list[Path]:
-    r = load("results/progress/swepro-hard2/results.json")
-    S, N = r["success_by_state"], r["n_by_state"]
+    R = load("results/structure/results.json")
+    F = R["figure"]
     cmap = LinearSegmentedColormap.from_list("seq", SEQ)
-    fig, ax = plt.subplots(figsize=(WIDTH, 1.95))
-    best_note = []
-    print("state_action swepro-hard2: state, best action(s), continue")
+    fig, ax = plt.subplots(figsize=(WIDTH, 2.25))
+    xs, x = [], 0.0
+    for gi, (_, cols) in enumerate(GROUPS):
+        xs.append([x + j for j in range(len(cols))])
+        x += len(cols) + GAP
+    print("state_action swepro-hard2 (equal budget): state, group, cells")
     for i, s in enumerate(STATES):
-        vals = {a: S[s][a] for a in ACTIONS if S[s].get(a) is not None and N[s][a] > 0}
-        top = max(vals.values())
-        best = [a for a, v in vals.items() if abs(v - top) < 1e-9]
-        print(f"  {s}: best {best} {top:.3f}; continue {vals['continue']:.3f}; n {N[s]}")
-        if "continue" not in best:
-            best_note.append(f"{s}: {', '.join(best)} {top:.2f} > continue {vals['continue']:.2f}")
-        for j, a in enumerate(ACTIONS):
-            v, n = S[s].get(a), N[s][a]
-            if v is None or n == 0:
-                ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fc=SURFACE, ec=GRID, lw=0.6))
-                ax.text(j, i, "no data", ha="center", va="center", fontsize=5.5, color=INK2)
-                continue
-            ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fc=cmap(float(v)), ec=SURFACE, lw=1.5))   # float: cmap(int) indexes the LUT
-            txt = "white" if v > 0.55 else INK
-            ax.text(j, i - 0.12, f"{v:.2f}", ha="center", va="center", fontsize=6.8, color=txt,
-                    fontweight="bold" if a in best else "normal")
-            ax.text(j, i + 0.24, f"n={n}", ha="center", va="center", fontsize=5.2, color=txt)
-            if a in best:
-                ax.add_patch(plt.Rectangle((j - 0.46, i - 0.46), 0.92, 0.92, fc="none", ec=ORANGE, lw=1.4))
-    ax.set_xlim(-0.5, len(ACTIONS) - 0.5)
+        for (gname, cols), gx in zip(GROUPS, xs):
+            vals = {k: F[s][k]["mean"] for k, _ in cols if F[s][k]["n"] > 0 and F[s][k]["mean"] is not None}
+            top = max(vals.values()) if vals else None
+            best = [k for k, v in vals.items() if len(cols) > 1 and abs(v - top) < 1e-9]
+            print(f"  {s} | {gname}: " + ", ".join(f"{k} {F[s][k]['mean']:.3f} (n={F[s][k]['n']})" if k in vals
+                                                 else f"{k} no data" for k, _ in cols) + f"; best {best}")
+            for (k, _), xj in zip(cols, gx):
+                c = F[s][k]
+                if k not in vals:
+                    ax.add_patch(plt.Rectangle((xj - 0.5, i - 0.5), 1, 1, fc=SURFACE, ec=GRID, lw=0.6))
+                    ax.text(xj, i, "no\ndata", ha="center", va="center", fontsize=5.2, color=INK2, linespacing=0.9)
+                    continue
+                v = float(c["mean"])
+                ax.add_patch(plt.Rectangle((xj - 0.5, i - 0.5), 1, 1, fc=cmap(v), ec=SURFACE, lw=1.5))   # float: cmap(int) indexes the LUT
+                txt = "white" if v > 0.55 else INK
+                ax.text(xj, i - 0.13, f"{v:.2f}", ha="center", va="center", fontsize=6.6, color=txt,
+                        fontweight="bold" if k in best else "normal")
+                ax.text(xj, i + 0.25, f"n={c['n']}", ha="center", va="center", fontsize=5.0, color=txt)
+                if k in best:
+                    ax.add_patch(plt.Rectangle((xj - 0.45, i - 0.45), 0.9, 0.9, fc="none", ec=ORANGE, lw=1.3))
+    allx = [xj for gx in xs for xj in gx]
+    ax.set_xlim(-0.5, allx[-1] + 0.5)
     ax.set_ylim(len(STATES) - 0.5, -0.5)
-    ax.set_xticks(range(len(ACTIONS)))
-    ax.set_xticklabels([a.replace("_", "_\n") for a in ACTIONS], fontsize=6)
-    ax.xaxis.tick_top()
+    ax.set_xticks([])
+    for (gname, cols), gx in zip(GROUPS, xs):     # column labels, then the budget-group header above them
+        for (_, lab), xj in zip(cols, gx):
+            ax.text(xj, -0.58, lab, ha="center", va="bottom", fontsize=5.8, color=INK2, linespacing=0.95)
+        ax.plot([gx[0] - 0.45, gx[-1] + 0.45], [-1.12, -1.12], color=INK2, lw=0.6, clip_on=False)
+        ax.text((gx[0] + gx[-1]) / 2, -1.18, gname, ha="center", va="bottom", fontsize=6.3, color=INK)
     ax.set_yticks(range(len(STATES)))
     ax.set_yticklabels(STATES)
     ax.tick_params(length=0)
     for sp in ax.spines.values():
         sp.set_visible(False)
-    note = ("Rows: progress state at the decision point. Outlined: best in the row (ties included).\n"
-            + ("Continue is best or tied in every state." if not best_note else
-               "Continue is not best in " + "; ".join(best_note) + "."))
-    ax.set_xlabel(note, fontsize=5.8, color=INK2, labelpad=4, linespacing=1.4)
-    print("  note:", note)
+    # points left out of the equal-horizon group (restart_full had more steps there)
+    P = R["preservation"]["swepro-hard2"]
+    eq, lt = P["all"]["rest_equal"], P["all"]["rest_longer_restart"]
+    note = ("Rows: progress state at the point. Outlined: best in its budget group.\n"
+            f"'To step 30': the {eq['n']} of {eq['n'] + lt['n']} points whose base run reached step 20.\n"
+            f"At the other {lt['n']}, restart_full had {lt['extra_steps_b']['mean']:.1f} more steps on average\n"
+            f"and beat continuing to the end at {lt['b_better']} (lost {lt['a_better']}, tied {lt['tie']}).")
+    ax.set_xlabel(note, fontsize=5.6, color=INK2, labelpad=4, linespacing=1.35)
+    print("  note:", note.replace("\n", " "))
     return save(fig, "state_action")
 
 
