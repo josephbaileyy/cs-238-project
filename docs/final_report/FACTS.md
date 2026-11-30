@@ -32,7 +32,31 @@ Format: one fact per row. The **Value** column holds the exact string used in th
 | SWE-rebench held-out: always-continue / fixed restart_full | 0.111 / 0.259 [0.04, 0.56] | `results/heldout/REPORT.md` |
 | SWE-bench Pro held-out: every policy | 0.800 | `results/progress/swepro-heldout/REPORT.md` |
 
-Cross-fit headroom, decomposition and cost frontier: to be added from `analysis/headroom` and `analysis/cost-frontier` once they're reviewed.
+## Headroom (`results/headroom/REPORT.md`, section 2; paired task bootstrap, 2,000 resamples)
+
+Cross-fit oracle = choose on 2 of 3 repeats, score on the third. It is slightly pessimistic (it chooses on fewer repeats), so the true headroom lies between the cross-fit and in-sample values.
+
+| Fact | Value | Source |
+|---|---|---|
+| SWE-rebench dev: in-sample oracle − continue / cross-fit oracle − continue | +0.028 [+0.000, +0.083] / +0.000 [-0.042, +0.042] | headroom §2 |
+| SWE-rebench held-out: same | +0.148 [+0.000, +0.370] / +0.111 [+0.000, +0.333] | headroom §2 |
+| SWE-bench Pro 4k: same | +0.083 [+0.000, +0.194] / +0.028 [-0.042, +0.125] | headroom §2 |
+| SWE-bench Pro 32k: same | +0.014 [+0.000, +0.042] / -0.028 [-0.069, +0.000] | headroom §2 |
+| SWE-bench Pro 32k: cross-fit oracle / with ties broken toward continue | 0.889 / 0.917 | headroom §2 |
+| SWE-bench Pro 32k: best fixed action at the first point | fixed-restart_full 0.736, -0.181 [-0.306, -0.069] | headroom §2 |
+| Tasks where the in-sample oracle beats continue | 1 of 24 (rebench dev), 3 of 24 (Pro 4k), 1 of 24 (Pro 32k) | headroom §2 |
+| Environment-failure hypothesis (Pro 4k) | not supported: exact permutation p = 0.455 | headroom §4 |
+
+## Cost and stopping (`results/cost_frontier/REPORT.md`)
+
+| Fact | Value | Source |
+|---|---|---|
+| λ units | at λ a policy pays at most $1/λ per extra expected solve | cost_frontier "Units of lambda" |
+| SWE-bench Pro 32k: always-continue vs stop/continue-only oracle at equal success | 0.917 / $0.0275 vs 0.917 / $0.0221 | cost_frontier §1 |
+| Tasks done at the first decision point | 17 of 24 (rebench dev), 8 of 24 (Pro 4k), 13 of 24 (Pro 32k) | cost_frontier §2 |
+| Share of always-continue spend after the first done point | 28% (rebench dev), 16% (Pro 4k), 18% (Pro 32k) | cost_frontier §2 |
+| Continue samples from a done point that ended unsolved | 0 in every dataset | cost_frontier §2 |
+| Best cross-fit stop rule on SWE-bench Pro | stop when the agent submits; captures 14% (4k) and 23% (32k) of the stop/continue oracle's saving | cost_frontier §3 |
 
 ## Citations (abstracts opened Nov 30)
 

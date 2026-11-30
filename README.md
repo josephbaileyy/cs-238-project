@@ -11,9 +11,10 @@ This README is the single handoff doc. Update it at each milestone. Older handof
 - **Main is current.** PRs #30, #31 and #32 merged on Nov 30, so everything up to Andres's Nov 29 SWE-bench Pro work is on `main`. Every remote branch is fully merged into main.
 - **Data collection is finished** unless the team decides otherwise. Spend is **$19.97** of the $30 cap, over 21,597 ledger rows (`spend/ledger.jsonl`; caps are in `harness/config/pilot.toml`).
 - **Main result so far:** on every dataset, neither POMDP controller (status-update model or progress-state model) beats always-continue at λ = 0, and neither beats the simple stop rule at λ > 0. Even an oracle that sees held-out results gains little over always-continue (table below).
-- **In progress (Nov 30):**
-  - offline analyses on branches `analysis/headroom` and `analysis/cost-frontier` (cross-fit oracle headroom, task-vs-run decomposition, cost–success frontier, termination lag);
-  - the final-report draft in `docs/final_report/`.
+- **Offline analyses (merged Nov 30, #34 and #35):**
+  - `results/headroom/`: when the oracle's choice is scored on a repeat it didn't see, its gain over always-continue disappears. SWE-bench Pro 32k: +0.014 in-sample becomes −0.028 [−0.069, 0] cross-fit.
+  - `results/cost_frontier/`: the savings are in stopping. 16–28% of always-continue spend on the dev sets comes after the state already passes held-out. The best simple rule ("stop when the agent submits") captures 14–23% of the possible saving on SWE-bench Pro.
+- **Final report:** skeleton, fact sheet and fact check in `docs/final_report/`. The team writes the prose; every number goes in `FACTS.md` first.
 - **Next deadlines:** final report **Fri Dec 4**, peer review **Fri Dec 11** (5 p.m. Pacific; confirm on Gradescope).
 
 ### Headline numbers (held-out success at λ = 0)
@@ -24,7 +25,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
 | SWE-bench Pro dev, 4k output cap | 24 | 0.597 | 0.681 | `results/progress/swepro-hard/REPORT.md` |
 | SWE-bench Pro dev, 32k output cap | 24 | 0.917 | 0.931 | `results/progress/swepro-hard2/REPORT.md` |
 
-The oracle here picks each decision point's best action using the same outcomes it is scored on, so it overstates the headroom. The `analysis/headroom` branch computes a cross-fit version.
+The oracle here picks each decision point's best action using the same outcomes it is scored on, so it overstates the headroom. See `results/headroom/REPORT.md` for the cross-fit version.
 
 Held-out sets:
 - **SWE-rebench held-out (9 tasks):** every simple baseline solves 1 of 9; fixed restart_full reaches 0.259 (`results/heldout/REPORT.md`).
@@ -59,9 +60,11 @@ uv venv -p 3.12 ~/.cache/cs238/venvs/harness
 VIRTUAL_ENV=~/.cache/cs238/venvs/harness uv pip install mini-swe-agent==2.4.6 pytest==8.3.5
 PY=~/.cache/cs238/venvs/harness/bin/python
 
-$PY -m pytest -q harness/tests policies/tests --ignore=harness/tests/test_docker.py   # Nov 30 on macOS: 37 passed, 26 skipped (skips need Linux bubblewrap)
+$PY -m pytest -q harness/tests policies/tests --ignore=harness/tests/test_docker.py   # Nov 30 on macOS: 54 passed, 26 skipped (skips need Linux bubblewrap)
 $PY -m policies.report_nov25                    # status-update POMDP vs baselines -> results/nov25/ (see the report header for the swepro variants)
 $PY -m policies.heldout_eval                    # frozen-policy held-out evaluation
+$PY -m policies.headroom                        # cross-fit oracle, decomposition, failure causes -> results/headroom/
+$PY -m policies.cost_frontier                   # frontier, termination lag, stop rule -> results/cost_frontier/
 $PY -m policies.progress --runs 'runs/swepro-hard2/*' --out results/progress/swepro-hard2 --title "..."   # progress-state POMDP
 ```
 
