@@ -621,6 +621,25 @@ def exploratory(res: dict, data: dict) -> dict:
         out[d] = {"reference": b, "oracle_cf_minus_ref": single(sub(r["oracle-cross-fit"], r[b])),
                   "R1_reward": mean(r["R1 flag-unless-check-passed"].values()),
                   "always_continue_reward": mean(r["always-continue"].values())}
+    # Added after the held-out results were seen (post hoc, labelled so in the report):
+    # 1. base rate vs threshold: always-continue's success S against tau = c/(1+c);
+    #    at lambda = 0, always-flag beats always-continue iff S < tau.
+    out["base_rate"] = {d: res[d]["grid"][key(0, 0)]["policies"]["always-continue"]["success_fixed"]
+                        for d in DEV + HELDOUT if d in res}
+    if all(d in res for d in HELDOUT):
+        # 2. held-out, c = 1, lambda = 0: every flag policy vs always-continue (not the in-sample best baseline)
+        g0 = res[HELDOUT[0]]["grid"][P]["policies"]
+        names = [n for n, p in g0.items() if p["family"] in ("rules", "pomdp")]
+        hv = {}
+        for nm in names:
+            diffs = {d: sub(res[d]["grid"][P]["per_task_reward"][nm], res[d]["grid"][P]["per_task_reward"]["always-continue"])
+                     for d in HELDOUT}
+            hv[nm] = {"pooled": pooled(diffs, HELDOUT), **{d: single(diffs[d]) for d in HELDOUT}}
+        out["heldout_vs_always_continue"] = hv
+        # 3. held-out signal quality (POMDP fitted on dev)
+        out["heldout_signals"] = {d: {"base_rate": res[d]["calibration"]["base_rate"], "raw_auc": res[d]["calibration"]["raw_auc"],
+                                      "end_auc": {k: v["auc"] for k, v in res[d]["calibration"]["end_of_run"].items()}}
+                                  for d in HELDOUT}
     return out
 
 
@@ -659,8 +678,27 @@ def write(res: dict, out: Path) -> None:
          "bootstrap, 95%, 2,000 draws, seed 238. Pooled = equal weight per dataset; the two SWE-bench Pro dev sets "
          "(same 24 tasks) are resampled together.", "",
          "**The hypothesis came from a post-hoc look at SWE-bench Pro 4k** (see the plan). Dev results re-derive it; "
-         "only the held-out rows can confirm it.", "",
-         "## Primary comparison (pre-registered)", "",
+         "only the held-out rows can confirm it.", ""]
+    ocf = res["pooled_dev"][P]["oracle-cross-fit"]
+    S_ac = {d: res[d]["grid"][key(0, 0)]["policies"]["always-continue"]["success_fixed"] for d in DEV}
+    raw = [v for d in DEV for v in res[d]["calibration"]["raw_auc"].values() if v is not None]
+    t = res["tally"]
+    pol_fams = [f for f in t if not f.startswith("S4")]
+    L += ["## Bottom line", "",
+          f"- **Primary (dev, pre-registered): not positive.** POMDP+flag − best baseline at c = 1, λ = 0, pooled: {fci(prim)}.",
+          f"- **Held-out confirmation: not confirmed.** C1 (POMDP+flag) {fci(c1)}; C2 ({sel}, chosen on dev) {fci(c2)}.",
+          f"- **The room is real only in hindsight.** Cross-fit oracle − best baseline at c = 1, λ = 0, pooled dev: {fci(ocf)}. "
+          "Knowing which runs fail is worth a lot once wrong fixes are penalized; the run-time signals don't know it.",
+          f"- **Why:** flag is optimal iff P(pass | observations) < τ = (c + λκ)/(1 + c) (1/2 at c = 1, λ = 0). Dev base rates "
+          f"are {', '.join(f'{S_ac[d]:.2f}' for d in DEV)}, above 1/2, so a flag needs a signal that isolates runs with "
+          f"P < 1/2. The last-point signals' raw AUCs are {min(raw):.2f}–{max(raw):.2f}. The POMDP's leave-one-out P̂ "
+          "(AUC; Brier vs base-rate Brier; share of last points with P̂ < 1/2): " + "; ".join(
+              f"{d} {f3(res[d]['calibration']['estimators']['pomdp']['auc'])}, {res[d]['calibration']['estimators']['pomdp']['brier']:.3f} vs "
+              f"{res[d]['calibration']['estimators']['pomdp']['brier_base_rate']:.3f}, {res[d]['calibration']['share_below_tau']['1']['pomdp']:.2f}"
+              for d in DEV) + ". Whether flagging pays is set mostly by the dataset's base rate against τ, not by within-run signals.",
+          f"- **Tally (policy comparisons):** " + "; ".join(f"{f}: {t[f]['above']} of {t[f]['n']} above 0, {t[f]['below']} below"
+                                                          for f in pol_fams) + ".", "",
+          "## Primary comparison (pre-registered)", "",
          f"Progress-POMDP+flag (exact, leave-one-task-out) minus the best baseline, c = 1, λ = 0, pooled over the "
          f"three dev sets: **{fci(prim)}**. Positive on dev: **{'yes' if prim['ci'][0] > 1e-12 else 'no'}**.", ""]
     L += ["| Dev set | Best baseline | its R | POMDP+flag exact R | diff [95%] |", "|---|---|---:|---:|---:|"]
@@ -731,8 +769,11 @@ def write(res: dict, out: Path) -> None:
     for f, t in res["tally"].items():
         L.append(f"| {f} | {t['n']} | {t['above']} | {t['below']} |")
     for f, t in res["tally"].items():
-        if t["items_above"]:
+        if t["items_above"] and not f.startswith("S4"):
             L += ["", f"Above 0 in *{f}*: " + "; ".join(t["items_above"])]
+    s4 = next(t for f, t in res["tally"].items() if f.startswith("S4"))
+    L += ["", "S4 (oracle bounds) above 0, by dataset: " + "; ".join(
+        f"{d} {sum(i.split()[1] == d for i in s4['items_above'])}" for d in DEV + HELDOUT) + " (of 20 each). Full list in results.json."]
 
     # full grid
     L += ["", "## Full grid (pre-registered secondary comparisons S1–S5)", ""]
@@ -780,8 +821,34 @@ def write(res: dict, out: Path) -> None:
           "Re-derivation of the Nov 30 scratch analysis's headline numbers, with its reference (best of always-continue, "
           "always-flag, R1, R2), at c = 1, λ = 0:", "",
           "| Dev set | reference | cross-fit oracle − reference | R1 reward | always-continue reward |", "|---|---|---:|---:|---:|"]
-    for d, e in res["exploratory"].items():
+    ex = res["exploratory"]
+    for d in DEV:
+        e = ex[d]
         L.append(f"| {d} | {e['reference']} | {fci(e['oracle_cf_minus_ref'])} | {e['R1_reward']:.3f} | {e['always_continue_reward']:.3f} |")
+    L += ["", "All three of the exploration's oracle rooms and R1's Pro 4k reward reproduce. Its reference equals the "
+          "pre-registered best baseline (always-continue) except on Pro 4k, where R1 is the stronger reference; the "
+          "pre-registered comparison against the best baseline gives larger rooms there (S4 table above).", "",
+          "**Post hoc (added after the held-out results were seen).** Base rate vs threshold: at λ = 0, always-flag "
+          "beats always-continue iff always-continue's success S < τ = c/(1 + c).", "",
+          "| Dataset | S (always-continue) | " + " | ".join(f"S < τ at c = {c:g}?" for c in CS[1:]) + " |",
+          "|---|---:|" + "---:|" * (len(CS) - 1)]
+    for d, s in ex["base_rate"].items():
+        L.append(f"| {d} | {s:.3f} | " + " | ".join("yes" if s < c / (1 + c) else "no" for c in CS[1:]) + " |")
+    if "heldout_vs_always_continue" in ex:
+        L += ["", "**Post hoc.** Held-out, c = 1, λ = 0, each flag policy vs **always-continue** (the confirmation tests used the "
+              "in-sample best baseline, which on nov25-heldout is fixed-restart_full):", "",
+              "| Policy | pooled | nov25-heldout (9) | swepro-heldout (5) |", "|---|---:|---:|---:|"]
+        for nm, v in ex["heldout_vs_always_continue"].items():
+            L.append(f"| {nm} | {fci(v['pooled'])} | {fci(v['nov25-heldout'])} | {fci(v['swepro-heldout'])} |")
+        L += ["", "**Post hoc.** Held-out signal quality (raw AUC, direction fixed in advance; end-of-run AUC for G1–G3):", "",
+              "| Held-out set | base rate | check passed | visible ok | submitted | sum | end check | end visible | end submitted |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for d, v in ex["heldout_signals"].items():
+            L.append(f"| {d} | {v['base_rate']:.3f} | " + " | ".join(f3(x) for x in v["raw_auc"].values()) + " | "
+                     + " | ".join(f3(x) for x in v["end_auc"].values()) + " |")
+        L += ["", "These held-out patterns (the agent's own test command looks most informative; R1/R4/G1 beat "
+              "always-continue on nov25-heldout) were **not** what the pre-registered dev selection picked (G3), "
+              "rest on 9 + 5 tasks, and were seen after the fact. They are a hypothesis for new data, not a result."]
     (out / "REPORT.md").write_text("\n".join(L) + "\n")
 
 
