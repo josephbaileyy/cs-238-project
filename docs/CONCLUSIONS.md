@@ -5,9 +5,9 @@
 ## What we conclude
 
 - **No recovery policy can win here, not just ours.** Scored fairly, even perfect hindsight doesn't beat letting the agent continue. So no POMDP formulation can either: we tried 8 in total, and their few positive results are what chance would give.
-- **Throwing away work is what hurts.** At equal step budgets, continue beats reset context, which beats restart. Restarting from scratch fails even on tasks that were already solved. Continuing from a solved state never broke the solution.
+- **Throwing away work is what hurts.** At equal step budgets, continuing beats both resetting the context and restarting, and restarting is worst. Restarting from scratch fails even on tasks that were already solved. Continuing from a solved state never broke the solution.
 - **Stopping is where the value is.** Knowing when the agent is already done would save real money at no loss in success. The plain agent (accept its own submit) gets part of that.
-- **But "done" is nearly invisible.** Before the agent submits, our signals detect "already solved" at about chance on two datasets and only moderately on the third. Simple rules capture roughly a quarter to a half of the stopping value.
+- **But "done" is nearly invisible.** Before the agent submits, our signals detect "already solved" at about chance on two datasets and only moderately on the third (the 32k SWE-bench Pro set). The best runnable policies capture about a quarter to a half of the stopping value.
 - **Flagging for review has the same problem.** If a wrong fix is costly and the controller can hand the task to a human, hindsight shows real value. A pre-registered POMDP with a flag action didn't capture it, for the same reason: it can't tell a passing run from a failing one.
 - **Fixing the environment beat any recovery policy.** Raising the output cap helped far more than the best possible recovery choice.
 
