@@ -1,113 +1,274 @@
-\documentclass[10pt]{article}
-\usepackage[letterpaper,hmargin=0.75in,vmargin=0.75in]{geometry}
+\documentclass[conference,letterpaper]{IEEEtran}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern}
 \usepackage{microtype}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
-\usepackage{titlesec}
 \usepackage[hidelinks]{hyperref}
-\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
-\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
-\usepackage{xcolor}
 
-% Skeleton (Nov 30). Section notes are LaTeX comments: claims to make, each with its
-% number and source. The status update said "all write-ups and underlying methodologies
-% have been ours", so the team writes the prose. Every number must be in FACTS.md
-% first; run `python3 docs/final_report/check_facts.py` before submitting.
+% AI-DRAFTED REFERENCE (Nov 30), written by Claude. DO NOT SUBMIT AS IS.
+% Course policy (aa228.stanford.edu, LLM Usage Policy): "We still expect your written work
+% (e.g., proposal, status update, and final report/slides) to be in your own words."
+% Rewrite the prose yourselves, then delete the two draftwatermark lines below.
+\usepackage[firstpageonly=false]{draftwatermark}
+\SetWatermarkText{AI DRAFT: REWRITE BEFORE SUBMITTING}\SetWatermarkScale{0.32}\SetWatermarkLightness{0.88}
+% Draft of Nov 30, written with AI assistance (Claude); see the AI disclosure section.
+% The course's LLM policy asks that the final report be in the team's own words, so the
+% team should rewrite this text before submitting. Every number must be in FACTS.md:
+% run `python3 docs/final_report/check_facts.py` before submitting.
+
+\newcommand{\act}[1]{\textit{#1}}
 
 \begin{document}
 
-\begin{center}
-{\scshape Decision Making Under Uncertainty \textperiodcentered\ AA228/CS238, Stanford University} \\[3pt]
-{\Large\bfseries \todo{title, after the framing decision}}\\[4pt]
-\begin{tabular}{@{}l@{\hspace{3cm}}r@{}}
-\textbf{Andres Garcia} & \texttt{andg@stanford.edu}\\
-\textbf{Joseph Bailey} & \texttt{josephrb@stanford.edu}\\
-\textbf{Mohammed Uddin} & \texttt{uddin@stanford.edu}
-\end{tabular}
-\end{center}
+\title{Continue, Reset, Restart or Stop?\\Bounding the Value of Recovery Decisions for a Coding Agent}
+
+\author{\IEEEauthorblockN{Andres Garcia}
+\IEEEauthorblockA{\texttt{andg@stanford.edu}}
+\and
+\IEEEauthorblockN{Joseph Bailey}
+\IEEEauthorblockA{\texttt{josephrb@stanford.edu}}
+\and
+\IEEEauthorblockN{Mohammed Uddin}
+\IEEEauthorblockA{\texttt{uddin@stanford.edu}}}
+
+\maketitle
 
 \begin{abstract}
-\todo{write last}
+When a coding agent may be stuck, a controller can let it continue, reset its context, roll back to a checkpoint, restart, or stop. Whether the code is correct is hidden, so we model the choice as a POMDP with a cost on compute. We fit two POMDP formulations, solve them by exact backward induction over the belief and by QMDP, and evaluate them leave-one-task-out on SWE-rebench and SWE-bench Pro tasks with Claude Haiku~5.5 as the agent. At every decision point we branch every action from the same checkpoint, three times, and grade each branch on held-out tests. This gives a counterfactual outcome table that bounds what any one-recovery policy could gain. On our five datasets, neither POMDP shows a detectable gain over always-continue at zero compute cost, or over the best simple baseline when compute has a cost: of 100 paired intervals, 1 lies above zero. The hindsight oracle's apparent headroom is mostly in-sample optimism. Scored on a repeat it did not choose on, its gain over always-continue on the development sets lies between $-0.028$ and +0.028, and every interval includes zero. The savings that do exist come from stopping earlier, not from recovery.
 \end{abstract}
 
 \section{Introduction}
-\todo{framing pending: see the Nov 30 framing discussion}
-% - The decision: when a coding agent may be stuck, continue / reset context / roll back /
-%   restart / stop, under a compute cost and without a reliable correctness check.
-% - Why it's a POMDP: whether the code is right is hidden; visible tests, submission
-%   and trajectory signals are noisy observations.
-% - What we do differently: branch EVERY action from the same checkpoint, 3 repeats,
-%   graded on held-out tests -> a counterfactual action-value table and an oracle bound.
-% - Contributions: 2-4 bullets, set after the framing decision.
+
+Coding agents work in long loops of reading, editing and testing. Sometimes they stall: they repeat a failing command, or they keep editing after the fix is done. A controller watching the agent could intervene. It could let the agent \act{continue}, \act{reset} its context while keeping the files, \act{roll back} to an earlier checkpoint, \act{restart} from the original code, or \act{stop} and submit the current files. Each choice costs compute, and the controller cannot check whether the code is correct. The tests the agent can see are a weak signal, and the tests that decide success are hidden.
+
+This is a decision problem under uncertainty. The state that matters (is the code right, and can this run still get there?) is hidden. The controller sees noisy signals: visible test results, whether the agent has submitted, and what the agent has been doing. We model it as a partially observable Markov decision process (POMDP) \cite{kochenderfer2022} with reward $\mathbf{1}[\text{held-out tests pass}] - \lambda \cdot \text{cost}$.
+
+Our data collection differs from most work on this question. At each decision point we save the agent's files and message history, run every action from that same checkpoint three times, and grade every branch on held-out tests. This gives, for each decision point, the success rate of every action. With this table we can score any policy offline. We can also compute a hindsight oracle that picks the best action with the held-out results in hand. Its gap over always-continue bounds what any policy restricted to our actions and decision points could gain.
+
+We report a measurement study, not a new method. Our findings:
+\begin{itemize}
+\item Neither of our two POMDP formulations beats always-continue at $\lambda=0$ on any dataset. At $\lambda>0$ neither shows a detectable gain over the best simple baseline: of 100 paired intervals, 1 lies above zero.
+\item The in-sample oracle's headroom over always-continue is mostly in-sample optimism. When the oracle chooses on 2 of 3 repeats and is scored on the third, its gain is small on every development set, and no interval excludes zero.
+\item The savings are in stopping. Much of always-continue's spend comes after the code already passes the held-out tests. The plain agent, which stops when it submits, matches always-continue's success at lower cost on 4 of 5 datasets. Simple stop rules capture only a small share of the hindsight saving.
+\item Benchmark choice drove the results. Two of our three benchmarks failed in instructive ways, and an output-token cap on the third caused failures that look like the agent being stuck.
+\end{itemize}
 
 \section{Related Work}
-\todo{}
-% - srinivasan2026: continuation beats restart at a 75k cap in all 4 settings; within-task
-%   AUC ~0.50; restart gains come from between-task allocation. We confirm on a different
-%   model/benchmark and add counterfactual branching + an oracle bound.
-% - cim2026 (Termination Lag): agents keep working after a correct patch; no stopping
-%   policy tested. Our cost analysis tests stopping rules.
-% - wang2026 (Fail-Fast, Restart-Smart): failure monitor + warm restart; no matched-budget
-%   comparison to plain continuation.
-% - Earlier list (AgentRewind, RIR, Value of Steering, ARCHER, BAGEN, Papamarkou et al.)
-%   is in README "Related work (Nov 2)": open each before citing details.
-% - Restart background (Luby et al. 1993) only if it earns its place.
+
+Srinivasan et al.~\cite{srinivasan2026} ask the same question at scale. Using 147,002 recorded traces from two public corpora, they find that uninterrupted continuation beats both restart policies at a 75k-token cap in all four settings, and in 216 of 224 budget-threshold configurations. Early prefixes barely separate success from failure within a task (AUC $\approx$ 0.50); the small gains from learned restarting come from allocation between tasks. Our results agree with theirs, by a different method. They evaluate a restart by replaying other recorded attempts of the same task. We branch every action from the same saved state, so the counterfactuals share the exact history. We also add an upper bound on any one-recovery policy and a second solution method (a fitted POMDP). Our split of the oracle's headroom into task-level and decision-point parts (Section~\ref{sec:headroom}) is in the spirit of their Sec.~III-F decomposition but is not the same quantity.
+
+Cim et al.~\cite{cim2026} measure \emph{termination lag}: in successful runs, agents keep working long after the first correct patch, and this extra work undoes a correct patch in 1--8\% of cases. They test no stopping policy. We measure the same effect on our coarser grid and test stop rules against it. Wang et al.~\cite{wang2026} train a small failure monitor and restart the agent when it fires. They compare against a cold restart but not against plain continuation at a matched budget, which is the comparison our data allows. Li et al.~\cite{li2026} also build counterfactual tables: they steer agents at each step and run every continuation to completion on three benchmarks, then learn where steering helps. Xu et al.~\cite{xu2026} show that when every action fails, action rankings look stable while success is near zero, and recommend reporting the share of all-fail points; we do so.
 
 \section{Problem Formulation}
-\todo{}
-% Two formulations, both offline-fitted, leave-one-task-out:
-% (1) Status-update POMDP (policies/pomdp.py): hidden h=(d,q), d in {easy,hard},
-%     q in {S,C,R,X}; observation (submitted, visible pass); exact backward induction
-%     over the belief + QMDP.
-% (2) Progress-state POMDP (policies/progress.py): hidden state = held-out progress
-%     {done, partial, none, broken}; observations momentum / last self-check /
-%     submitted (naive Bayes); thresholds fixed before looking at results.
-% Reward R = 1[held-out pass] - lambda * cost ($), lambda swept. One recovery per run.
+\label{sec:formulation}
+
+\subsection{Decision process}
+
+A run has a 30-step cap; one step is one model call. Decision points occur at steps 10 and 20 and whenever the agent tries to submit or exits early. At a submission, \act{stop} accepts it, and \act{continue} rejects it with a fixed, neutral message. Every action other than \act{continue} ends the episode: its branch runs for 10 steps (or until the agent submits) and the final files are graded. \act{Continue} at a non-final point follows the base trajectory to the next decision point. The controller therefore makes at most one recovery choice per run. The action set is
+\[
+A = \{\act{continue}, \act{reset}, \act{rollback}, \act{restart}, \act{restart\_full}, \act{stop}\}.
+\]
+\act{Reset} keeps the files and starts a fresh history with the task, the current diff and the latest visible test output. \act{Rollback} returns to the previous checkpoint's files and history, 10 steps back; at the first decision point this equals \act{restart}. \act{Restart} returns to the original files with a fresh history and gets 10 steps. \act{Restart\_full} does the same but gets the remaining step budget. \act{Stop} grades the current files without further steps.
+
+The reward is $R = \mathbf{1}[\text{held-out tests pass}] - \lambda c$, where $c$ is the run's API cost in US dollars. A policy at $\lambda$ pays at most \$$1/\lambda$ per extra expected solve. We sweep $\lambda$ rather than fix it, which traces a success-versus-cost frontier; we report $\lambda$ = 0, 10, 30, 100 and 300.
+
+\subsection{Status-update POMDP}
+
+The first formulation is the one in our status update.
+\begin{itemize}
+\item \textbf{States.} $s = (x, h)$. The observed part $x$ is the step, the spend so far, and the kind of decision point. The hidden part is $h = (d, q)$: task difficulty $d \in \{\text{easy}, \text{hard}\}$ and attempt status $q \in \{S, C, R, X\}$ (solved, on track, stuck in context, bad code). This gives 8 hidden states.
+\item \textbf{Observations.} $o = (\text{submitted}, \text{visible tests pass})$, with a third visible value when a task has no visible tests. Held-out results are never part of $o$.
+\item \textbf{Transitions.} $T(h' \mid h, \act{continue})$ between consecutive decision points; $d$ never changes. Every other action ends the episode with success probability $P(\text{pass} \mid h, a)$ and mean branch cost $\bar c_a$.
+\item \textbf{Observation model.} $O(o \mid h)$.
+\item \textbf{Reward.} As above.
+\end{itemize}
+Each status is defined as the condition under which one action is best. At a training decision point, $q = S$ if stopping there passes the held-out tests. Otherwise $q$ is the status whose action does best: $C$ for \act{continue}, $R$ for \act{reset}, $X$ for \act{rollback} or either restart. Ties go to the least intervention, and a point where nothing works is $X$. A task is hard if any of its points is not $S$. So $q$ is a label derived from outcomes, not a latent variable fitted by expectation-maximization.
+
+\subsection{Progress-state POMDP}
+
+The second formulation replaces the action-defined label with a measured one. The hidden state is how far the code is, judged by the held-out tests on the files at the decision point: \emph{done} (every required test passes), \emph{partial} (some new tests pass, nothing broken), \emph{none} (no new test passes) or \emph{broken} (a test that must keep passing fails). The observations come from the trajectory only, not from visible tests: momentum over the last 10 steps (editing, idle, or looping, meaning the same command or failing output at least 3 times), the result of the agent's last test or build command (passed, failed, none), and whether it submitted. The three signals are modelled as independent given the state (naive Bayes). \act{Stop} succeeds exactly when the state is \emph{done}. We fixed these thresholds before looking at results.
+
+\subsection{Fitting and solving}
+
+Both models are fitted by counting on the training tasks. The prior, $O$, $T$, the success probabilities and the branch costs are empirical frequencies. Sparse cells are smoothed: add-$\alpha$ counts ($\alpha = 1.0$ for the status-update model, 0.5 for the progress model) and shrinkage of each success rate toward a pooled estimate with strength $\beta = 2.0$.
+
+The belief is updated by Bayes' rule,
+\[
+b'(h') \propto O(o' \mid h') \sum_h T(h' \mid h, \act{continue})\, b(h).
+\]
+After the first decision point, every next point is the last one: either step 20 or a submission or exit, which ends the base trajectory. Exact backward induction over the belief is therefore two levels deep. For an action $a$ that ends the episode,
+\[
+Q(b, a) = \sum_h b(h)\, P(\text{pass} \mid h, a) - \lambda \bar c_a,
+\]
+and for \act{continue} at a non-final point,
+\begin{multline*}
+Q(b, \act{continue}) = \\ \sum_{o'} P(o' \mid b) \max_{a'} Q_{\text{last}}(b'_{o'}, a') - \lambda \bar c_{\text{seg}},
+\end{multline*}
+where $b'_{o'}$ is the updated belief and $\bar c_{\text{seg}}$ the mean cost of the base segment. We compare this with QMDP \cite{kochenderfer2022}, which assumes the state becomes known after the next step:
+\begin{multline*}
+Q_{\text{QMDP}}(b, \act{continue}) = \\ \sum_h b(h) \sum_{h'} T(h' \mid h)\, \max_{a'} Q_{\text{last}}(h', a') - \lambda \bar c_{\text{seg}}.
+\end{multline*}
+The policy takes $\arg\max_a Q(b, a)$. The last decision point is detected from the step and the submission flag, never from the evaluator's lookahead.
+
+On the development sets we evaluate leave-one-task-out: fit on all tasks but one, play the policy on the held-out task, and repeat. On the held-out sets we fit once on the development set and play the frozen policy.
+
+\subsection{Oracle bounds}
+
+The \emph{in-sample oracle} picks, per task, the best plan (continue along the base run to some decision point, then one action), using the held-out results of the same branches it is scored on. With the held-out results in hand it has perfect information, so its gap over a policy that uses no observations is an upper bound on the value of perfect information \cite{kochenderfer2022} for our action set and decision points. It overstates that value, because it chooses and is scored on the same three noisy repeats. The \emph{cross-fit oracle} makes the same choice on 2 of 3 repeats and is scored on the third, rotating over the three folds. It removes the selection optimism but chooses on less data, so it is slightly pessimistic. The true headroom lies between the two.
 
 \section{Experimental Setup}
-\todo{}
-% - Harness: mini-SWE-agent, Haiku 5.5 (temp 1), checkpoint = files + message history,
-%   sandbox without network, held-out tests the agent never sees, spend ledger.
-% - Schedule (FACTS): 30-step cap; decision points at 10, 20 and submit/exit; 10-step
-%   branches; 3 repeats. Actions + restart_full.
-% - Benchmarks: RefactorBench -> SWE-rebench -> SWE-bench Pro (README table). Say why
-%   each was dropped; this is part of the story (task difficulty drives everything).
-% - Data size and cost (FACTS).
+
+\textbf{Harness.} The agent is Claude Haiku~5.5 at temperature 1 (the only value it accepts) in mini-SWE-agent. A checkpoint stores the files (as a commit) and the exact message history. Code runs in a sandbox without network access. Every API call is checked against a spend cap and logged. Held-out tests are never visible to the agent. Policies are scored offline from the outcome tables, with success and cost averaged per task and then over tasks. Intervals are 95\% paired bootstrap intervals over tasks with 2,000 resamples.
+
+\textbf{Schedule.} 30-step cap; decision points at steps 10, 20 and submit/exit; 10-step branches; 3 repeats of each action. Over the whole project we logged 21,597 calls for \$19.97, under a team cap of \$30.
+
+\textbf{Baselines.} \emph{Always-continue} never intervenes and rejects the agent's submissions, so the harness nudges it on to the step cap. \emph{Accept-submit} is the plain agent: it stops at the agent's own submission or early exit. \emph{Stop-on-submit-and-visible-pass} stops when the agent has submitted and the visible tests pass. We also use a naive stop as soon as the visible tests pass, restart after one or two visible failures, each single action fixed at the first decision point (\emph{fixed-stop}, \emph{fixed-restart\_full}, and so on), and a reset at the last point.
+
+\textbf{Benchmarks.} The benchmark changed twice, and the reasons matter for the results.
+\begin{itemize}
+\item \emph{RefactorBench} (16 tasks). Too easy: 55 of 60 runs submitted before the first decision point, so there was nothing to decide.
+\item \emph{SWE-rebench} (recent GitHub issues; 24 development and 9 held-out tasks). In a probe, 13 of 24 runs ended unsolved. Reading every failing run, we dropped 2 tasks whose tests demanded behaviour the issue never asked for. A later audit of the test specifications found many remaining failures were due to strict or ambiguous tests rather than wrong fixes.
+\item \emph{SWE-bench Pro} (human-verified, run in Docker; 24 development and 5 held-out tasks). The reference fix passes our held-out grading on all 24 development tasks, and the untouched repository fails it. The first batch used a 4k output-token cap (4,096 tokens) and 2 CPUs; 61 of 614 rollout rows (10\%) ended because three replies in a row were cut off. We recollected the batch at 32,768 output tokens and 6 CPUs, where no run was truncated and no command timed out.
+\end{itemize}
+A trial on 3 DeepSWE tasks (each of Haiku~5.5 and Sonnet~5.5 solved 2 of 3) was not adopted. Our five datasets are therefore SWE-rebench development and held-out, SWE-bench Pro development at 4k and at 32k, and SWE-bench Pro held-out. Each held-out set was run once. The status-update POMDP was frozen before the SWE-rebench held-out run. The progress-state POMDP was designed after those held-out outcomes existed, so its SWE-rebench held-out number is not a clean test. For SWE-bench Pro, both models were fitted on the 32k development batch only.
 
 \section{Results}
-\subsection{Controllers vs.\ baselines}
-\todo{}
-% Neither POMDP beats always-continue at lambda=0 nor stop-on-submit-and-visible-pass at
-% lambda>0, on any dataset (FACTS results table).
+
+\begin{table*}[t]
+\centering
+\caption{Held-out success at $\lambda = 0$ (mean over tasks; development sets leave-one-task-out). Cost is mean US dollars per task. Both POMDPs are solved exactly. The oracles use held-out results and are not runnable policies. All-fail: decision points where every action fails on every repeat.}
+\label{tab:main}
+\begin{tabular}{@{}lrcccccccc@{}}
+\toprule
+Dataset & Tasks & \multicolumn{2}{c}{Always-continue} & \multicolumn{2}{c}{Accept-submit} & Status POMDP & Progress POMDP & \multicolumn{2}{c}{Oracle} \\
+ & & success & \$ & success & \$ & success & success & in-sample & cross-fit \\
+\midrule
+SWE-rebench dev & 24 & 0.792 & 0.0118 & 0.792 & 0.0108 & 0.778 & 0.778 & 0.819 & 0.792 \\
+SWE-rebench held-out & 9 & 0.111 & 0.0120 & 0.111 & 0.0097 & 0.111 & 0.111 & 0.259 & 0.222 \\
+SWE-bench Pro dev, 4k & 24 & 0.597 & 0.0194 & 0.542 & 0.0170 & 0.597 & 0.597 & 0.681 & 0.625 \\
+SWE-bench Pro dev, 32k & 24 & 0.917 & 0.0275 & 0.917 & 0.0263 & 0.917 & 0.917 & 0.931 & 0.889 \\
+SWE-bench Pro held-out & 5 & 0.800 & 0.0147 & 0.800 & 0.0135 & 0.800 & 0.800 & 0.800 & 0.800 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{POMDP controllers against baselines}
+
+Table~\ref{tab:main} gives held-out success at $\lambda = 0$. On no dataset does either POMDP beat always-continue. On SWE-rebench development both reach 0.778 against 0.792, and elsewhere they match it. On Pro 32k both choose \act{continue} in every episode; on SWE-rebench development the status-update POMDP resets the context in some episodes and loses a little. Exact backward induction and QMDP give the same success at $\lambda = 0$ on every dataset.
+
+At $\lambda > 0$ we compare each POMDP with the best baseline at that $\lambda$ (Fig.~\ref{fig:frontier}). Over 5 datasets, 5 values of $\lambda$ and 4 variants (two models, exact and QMDP), 1 of 100 paired intervals lies entirely above zero: the status-update POMDP on SWE-bench Pro 32k at $\lambda = 10$, with reward 0.661 against accept-submit's 0.654, interval $[+0.001, +0.014]$. At the same point the progress POMDP is slightly below accept-submit, $[-0.007, -0.001]$. One interval out of 100 is what chance alone could produce, and the gain is small, so we read this as no detectable gain. At $\lambda = 30$ the best baseline on the development sets is a cheap stop rule (the naive visible-pass stop on SWE-rebench and Pro 32k; fixed-stop on Pro 4k). At $\lambda = 100$ and 300, stopping at the first decision point is best on every dataset, and both POMDPs learn to do exactly that (interval $[+0.000, +0.000]$).
+
+A model fitted with no observations at all reaches the same $\lambda = 0$ success as the full model on every dataset (progress POMDP on all five, status-update POMDP on the three development sets). Our observations add nothing at $\lambda = 0$. For the status-update model on SWE-bench Pro this is unsurprising: 6 of 24 tasks have no visible tests, and in 11 of the other 18 the reference fix itself makes visible tests fail.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/headroom.pdf}
+\caption{Oracle gain over always-continue at $\lambda = 0$, with 95\% paired bootstrap intervals over tasks. In-sample: the oracle chooses and is scored on the same repeats. Cross-fit: it chooses on 2 of 3 repeats and is scored on the third.}
+\label{fig:headroom}
+\end{figure}
+
 \subsection{How much could any recovery policy gain?}
-\todo{from analysis/headroom: cross-fit oracle, CIs, task-vs-run decomposition}
+\label{sec:headroom}
+
+Fig.~\ref{fig:headroom} shows the oracle's gain over always-continue. In-sample, the oracle gains +0.028 on SWE-rebench development, +0.083 on Pro 4k and +0.014 on Pro 32k. It beats always-continue on 1, 3 and 1 of 24 tasks. Cross-fit, these gains become +0.000 $[-0.042, +0.042]$, +0.028 $[-0.042, +0.125]$ and $-0.028$ $[-0.069, +0.000]$. On Pro 32k the cross-fit oracle (0.889) is below always-continue, and it reaches 0.917 only if ties are broken toward \act{continue}. So most of the apparent headroom on the development sets is in-sample optimism: choosing the best of three noisy repeats and scoring on the same repeats. The best single fixed action is worse than continuing; on Pro 32k, fixed \act{restart\_full} at the first point scores 0.736, a difference of $-0.181$ $[-0.306, -0.069]$.
+
+We split the in-sample gain into three parts: a task-level rule chosen per task but blind to the run ($T - C$), the extra gain from choosing when to act within the run ($O_{\text{cf}} - T$), and in-sample optimism ($O_{\text{is}} - O_{\text{cf}}$). Table~\ref{tab:split} shows that on every development set the optimism term is the largest, and the only one whose interval excludes zero (on Pro 4k).
+
+\begin{table}[t]
+\centering
+\caption{Split of the in-sample oracle's gain over always-continue ($\lambda = 0$; 95\% paired intervals).}
+\label{tab:split}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & task-level & decision-point & in-sample optimism \\
+ & $T - C$ & $O_{\text{cf}} - T$ & $O_{\text{is}} - O_{\text{cf}}$ \\
+\midrule
+SWE-rebench dev & $-0.014$ & $+0.014$ & $+0.028$ \\
+ & $[-0.056, +0.028]$ & $[+0.000, +0.042]$ & $[+0.000, +0.069]$ \\
+Pro dev, 4k & $+0.000$ & $+0.028$ & $+0.056$ \\
+ & $[-0.056, +0.069]$ & $[+0.000, +0.083]$ & $[+0.014, +0.111]$ \\
+Pro dev, 32k & $-0.028$ & $+0.000$ & $+0.042$ \\
+ & $[-0.069, +0.000]$ & $[-0.042, +0.042]$ & $[+0.000, +0.083]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Some decision points cannot be helped by any action. Following Xu et al.~\cite{xu2026}, we report the share where every action fails on every repeat: 9 of 42 on SWE-rebench development, 14 of 45 on Pro 4k, 4 of 46 on Pro 32k, 1 of 9 on Pro held-out, and 13 of 17 on SWE-rebench held-out, where 6 of 9 tasks fail at every point.
+
+The 4k and 32k batches of SWE-bench Pro show how the environment shapes the headroom. Raising the output cap and the CPU count removed truncation and timeouts, and always-continue rose from 0.597 to 0.917 while the in-sample oracle's gain fell from +0.083 to +0.014. We tested whether, within the 4k batch, the oracle gains more on episodes whose failures were environment-caused (truncation or timeout) than on the rest. The data do not support this (exact permutation $p = 0.455$), though the groups have only 6 and 5 episodes.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/frontier.pdf}
+\caption{Success against mean cost per task. The POMDP curves trace $\lambda$ (leave-one-task-out). The oracle frontier uses held-out results.}
+\label{fig:frontier}
+\end{figure}
+
 \subsection{Cost and stopping}
-\todo{from analysis/cost-frontier: frontier figure, termination lag in our data, best simple stopper}
+
+The room that remains is in cost (Fig.~\ref{fig:frontier}). On Pro 32k, an oracle that may only stop or continue matches always-continue's 0.917 at \$0.0221 per task instead of \$0.0275. Many tasks are already done at the first decision point: 17 of 24 on SWE-rebench development, 8 of 24 on Pro 4k and 13 of 24 on Pro 32k. Of always-continue's spend, 28\%, 16\% and 18\% comes after the first decision point at which the code passes the held-out tests. Because our decision points are coarse, these are lower bounds. Continuing from a done point never broke a solution: 0 continue samples from a done point ended unsolved, in every dataset.
+
+The plain agent captures part of this saving. Accept-submit has the same success as always-continue on 4 of 5 datasets, at 5--19\% lower cost (Table~\ref{tab:main}). On Pro 4k it loses (0.542 against 0.597), and all of the loss comes from its 4 early-exit stops; continuing at those points gives 0.597 at \$0.0185. The best cross-fit stop rule on SWE-bench Pro is ``stop when the agent submits''. It captures 14\% (4k) and 23\% (32k) of the stop-or-continue oracle's saving. Simple rules built from our run-time signals leave most of the hindsight saving untaken.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/state_action.pdf}
+\caption{SWE-bench Pro 32k development set: held-out success of each action by progress state at the decision point ($n$ = decision points).}
+\label{fig:state}
+\end{figure}
+
+\subsection{Which action wins in which state}
+
+Fig.~\ref{fig:state} shows success by progress state on Pro 32k. \act{Continue} is best or tied in the \emph{done}, \emph{partial} and \emph{broken} states (30, 8 and 1 decision points). It is not best in \emph{none}: \act{restart\_full} scores 0.57 against 0.52 for \act{continue}, on 7 decision points. This is the one cell where a policy that knew the state would prefer a restart; with 7 points we do not read it as evidence that restarting helps. The 10-step \act{restart} and \act{rollback} are worse than \act{continue} in every state with data. A separate check over the 48 decision points (SWE-rebench development and held-out, Pro 32k) where rollback differs from restart found that rollback never beats the best other action (it ties at 43 and loses at 5).
+
 \subsection{Held-out evaluation}
-\todo{}
-% SWE-rebench held-out: restart_full 0.259 vs always-continue 0.111 (wide CI, 9 tasks).
-% SWE-bench Pro held-out: every policy 0.800 (5 tasks).
+
+On the SWE-rebench held-out set, every simple baseline and both POMDPs solve 0.111. Fixed \act{restart\_full} reaches 0.259 $[0.04, 0.56]$; its paired gain over always-continue is +0.148 $[+0.000, +0.370]$ and rests on 2 of 9 tasks. The frozen status-update POMDP did not pick it up: 0.111, interval against the best baseline $[-0.370, +0.000]$. Most of this set is all-fail, so it says little about recovery. On the SWE-bench Pro held-out set, every policy except fixed \act{restart\_full} (0.733) scores 0.800, as does the in-sample oracle, so there is no headroom to find.
 
 \section{Discussion and Limitations}
-\todo{}
-% - Small n (24 dev tasks per benchmark; 9 and 5 held-out).
-% - One worker model (Haiku 5.5, temp 1 only).
-% - Coarse decision points and one-checkpoint rollback.
-% - Benchmark issues: strict/ambiguous tests (SWE-rebench), environment limits (SWE-bench Pro 4k).
-% - Possible contamination (RefactorBench public since 2025).
 
-\section*{Contributions and AI Disclosure}
-\todo{who did what; AI use (code, analysis scripts and these notes were AI-assisted)}
+Within our setting, the counterfactual table gives a clear answer. For Haiku~5.5 on these tasks, an informed one-shot recovery choice has very little to gain over letting the agent continue. On the development sets, a policy with perfect information about the held-out outcome would gain at most +0.014 to +0.083, and after removing selection optimism no detectable gain remains. Our observations capture none of the oracle gap at $\lambda = 0$. When compute has a cost, the useful decision is when to stop. This agrees with Srinivasan et al.~\cite{srinivasan2026}, reached here through same-state branching rather than replayed attempts.
+
+The result is narrower than ``POMDP recovery does not work''. Its limits:
+\begin{itemize}
+\item \textbf{Small samples.} 24 development tasks per benchmark, 9 and 5 held-out tasks, 3 repeats per branch. Most intervals are wide, and ``no detectable gain'' is not the same as ``no gain''.
+\item \textbf{One worker model.} Only Haiku~5.5 at temperature 1. A weaker agent, or one that gets stuck more often, could leave more headroom.
+\item \textbf{Label definition.} In the status-update model, $q$ is defined by which action won at that point. The label uses the same outcomes the policy is scored on, and it is not a fitted latent variable.
+\item \textbf{Coarse decision points and one recovery.} Decisions happen only at steps 10, 20 and submit/exit, and the controller acts once. A finer grid or a sequence of actions could do better, especially for stopping.
+\item \textbf{Rollback.} We tested only a memory-free rollback of one 10-step checkpoint. This says nothing about rollback to a chosen point or rollback that keeps a summary of what failed.
+\item \textbf{Benchmark tests.} Many SWE-rebench failures traced to strict or ambiguous tests. On held-out tasks we cannot separate a wrong fix from a test that asks for unstated behaviour.
+\item \textbf{Environment.} The 4k output cap turned solvable tasks into apparent failures. Other limits (no network for new Go modules, a 2-minute command limit) remain in the 32k batch.
+\item \textbf{Contamination.} The repositories and fixes are public, and the model may have seen some of them.
+\item \textbf{Held-out hygiene.} The progress-state POMDP was designed after the SWE-rebench held-out outcomes existed.
+\end{itemize}
+
+Future work should start from where the headroom is. That means harder tasks or weaker agents with more stuck runs, finer decision points for stopping, and observations that predict held-out success better than visible tests do.
+
+\section{Conclusion}
+
+We framed coding-agent recovery as a POMDP and fitted two formulations. Branching every action from the same checkpoint let us bound what any one-recovery policy could gain. On five datasets, neither POMDP beat always-continue at zero compute cost or the best simple baseline when compute had a cost. Cross-fit, the hindsight oracle's gain over always-continue is small, and no interval on the development sets excludes zero. The practical saving is in stopping: the plain agent that stops at its own submission keeps always-continue's success at lower cost on 4 of 5 datasets.
+
+\section*{Contributions (DRAFT --- team to confirm)}
+
+\textbf{Joseph Bailey:} project idea and proposal; RefactorBench subset and checker audit; harness and baselines; early pilots and the switch to SWE-rebench; analysis coordination.
+\textbf{Mohammed Uddin:} failure hand-check; POMDP formulation and status update; SWE-rebench data collection on all 24 development tasks; restart-with-remaining-budget arm; fitted POMDP and leave-one-task-out comparison; held-out evaluation.
+\textbf{Andres Garcia:} API credits; audit of SWE-rebench test specifications; SWE-bench Pro Docker port and data collection; progress-state POMDP; DeepSWE trial.
+
+\section*{AI Disclosure}
+
+We used Claude (Anthropic) as an assistant throughout. Most of the code (harness, policies, evaluation and analysis scripts), the analyses and the text of this report were produced with AI assistance and reviewed by the team. Our status update stated that its write-up was our own; this report's text, by contrast, was drafted with Claude. A script checks every number in this report against a fact sheet that cites the generated report it came from. The project idea, the design decisions, the failure hand-checks and the benchmark audits were the team's. Claude Haiku~5.5 is also the agent under study; that use is part of the experiment, not assistance.
 
 \begin{thebibliography}{9}
-\bibitem{srinivasan2026} S.~Srinivasan, L.~Li, T.~Menzies, W.~Assun\c{c}\~ao. Continue or Restart? The Limits of Early Failure Prediction in Coding Agents. arXiv:2610.35971, 2026.
-\bibitem{cim2026} M.~Cim, B.~Topcu, M.~T.~Kandemir. Termination Lag: Coding Agents Solve Early but Stop Late. arXiv:2611.14960, 2026.
-\bibitem{wang2026} C.~Wang, Y.~Lyu, J.~He, Z.~Yang, C.~Zhong, Y.~Harel, D.~Lo. Fail-Fast, Restart-Smart: Early Failure Prediction and Restart for SWE Agentic Tasks. arXiv:2608.03222, 2026.
-\bibitem{kochenderfer2022} M.~J.~Kochenderfer, T.~A.~Wheeler, K.~H.~Wray. \emph{Algorithms for Decision Making}. MIT Press, 2022.
+\bibitem{srinivasan2026} S.~Srinivasan, L.~Li, T.~Menzies, and W.~Assun\c{c}\~ao, ``Continue or restart? The limits of early failure prediction in coding agents,'' arXiv:2610.35971, 2026.
+\bibitem{cim2026} M.~Cim, B.~Topcu, and M.~T.~Kandemir, ``Termination lag: Coding agents solve early but stop late,'' arXiv:2611.14960, 2026.
+\bibitem{wang2026} C.~Wang, Y.~Lyu, J.~He, Z.~Yang, C.~Zhong, Y.~Harel, and D.~Lo, ``Fail-fast, restart-smart: Early failure prediction and restart for SWE agentic tasks,'' arXiv:2608.03222, 2026.
+\bibitem{li2026} H.~Li, J.~Duan, G.~Zhu, J.~Lu, B.~Shen, C.~Yuan, and K.~Xu, ``From uncertainty to action: Learning to steer LLM agents,'' arXiv:2610.09115, 2026.
+\bibitem{xu2026} D.~Xu, Z.~Yang, J.~Wu, S.~Zhang, Z.~Zhu, J.~Li, J.~Zhang, and J.~Ji, ``Same winners, different success rates: Evaluating how LLM agents recover from failures,'' arXiv:2609.34215, 2026.
+\bibitem{kochenderfer2022} M.~J.~Kochenderfer, T.~A.~Wheeler, and K.~H.~Wray, \emph{Algorithms for Decision Making}. MIT Press, 2022.
 \end{thebibliography}
 
 \end{document}

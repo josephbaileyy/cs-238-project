@@ -30,7 +30,7 @@ Format: one fact per row. The **Value** column holds the exact string used in th
 | SWE-bench Pro 32k: always-continue / oracle / progress-exact | 0.917 / 0.931 / 0.917 | `results/progress/swepro-hard2/REPORT.md` |
 | SWE-bench Pro 32k cost per task: always-continue / oracle | $0.0275 / $0.0226 | `results/progress/swepro-hard2/REPORT.md` |
 | SWE-rebench held-out: always-continue / fixed restart_full | 0.111 / 0.259 [0.04, 0.56] | `results/heldout/REPORT.md` |
-| SWE-bench Pro held-out: every policy | 0.800 | `results/progress/swepro-heldout/REPORT.md` |
+| SWE-bench Pro held-out: every policy except fixed-restart_full (corrected Nov 30: the old row said "every policy") | 0.800; fixed-restart_full 0.733 | `results/progress/swepro-heldout/REPORT.md`; `results/cost_frontier/REPORT.md` §1 (swepro-heldout table) |
 
 ## Headroom (`results/headroom/REPORT.md`, section 2; paired task bootstrap, 2,000 resamples)
 
@@ -45,7 +45,7 @@ Cross-fit oracle = choose on 2 of 3 repeats, score on the third. It is slightly 
 | SWE-bench Pro 32k: cross-fit oracle / with ties broken toward continue | 0.889 / 0.917 | headroom §2 |
 | SWE-bench Pro 32k: best fixed action at the first point | fixed-restart_full 0.736, -0.181 [-0.306, -0.069] | headroom §2 |
 | Tasks where the in-sample oracle beats continue | 1 of 24 (rebench dev), 3 of 24 (Pro 4k), 1 of 24 (Pro 32k) | headroom §2 |
-| Environment-failure hypothesis (Pro 4k) | not supported: exact permutation p = 0.455 | headroom §4 |
+| Environment-failure hypothesis (Pro 4k) | not supported: exact permutation p = 0.455; 6 environment / 5 agent failing episodes | headroom §4 |
 
 ## Cost and stopping (`results/cost_frontier/REPORT.md`)
 
@@ -103,6 +103,33 @@ All-fail decision point: every action fails the held-out tests on every repeat. 
 |---|---|---|
 | Fig. state × action (SWE-bench Pro 32k): continue best or tied | done, partial, broken; not in none (restart_full 0.57 vs continue 0.52, n = 7) | `results/progress/swepro-hard2/results.json` (`success_by_state`, `n_by_state`) |
 | Fig. state × action: decision points per state | done 30, partial 8, none 7, broken 1 | same |
+
+## Added for the report draft (Nov 30)
+
+Copied from the generated reports named in the Source column.
+
+| Fact | Value | Source |
+|---|---|---|
+| Worker | Claude Haiku 5.5, temperature 1 (the only value it accepts) | `README.md` "Decisions already made"; `harness/config/pilot.toml` |
+| λ = 0 success, status-update POMDP (exact) / progress POMDP (exact) | SWE-rebench dev 0.778 / 0.778; SWE-rebench held-out 0.111 / 0.111; Pro 4k 0.597 / 0.597; Pro 32k 0.917 / 0.917; Pro held-out 0.800 / 0.800 | cost_frontier §4 (λ = 0 rows) |
+| Cross-fit oracle success, λ = 0 | SWE-rebench dev 0.792; SWE-rebench held-out 0.222; Pro 4k 0.625; Pro 32k 0.889; Pro held-out 0.800 | headroom §2 |
+| SWE-bench Pro held-out: in-sample oracle | 0.800 | headroom §2 |
+| Decomposition: task-level T−C / decision-point Ocf−T / in-sample optimism Ois−Ocf | SWE-rebench dev -0.014 [-0.056, +0.028] / +0.014 [+0.000, +0.042] / +0.028 [+0.000, +0.069]; Pro 4k +0.000 [-0.056, +0.069] / +0.028 [+0.000, +0.083] / +0.056 [+0.014, +0.111]; Pro 32k -0.028 [-0.069, +0.000] / +0.000 [-0.042, +0.042] / +0.042 [+0.000, +0.083] | headroom §3 |
+| SWE-rebench held-out: fixed-restart_full − always-continue | +0.148 [+0.000, +0.370]; the in-sample oracle picks restart_full on 2 of 9 tasks | headroom §2 |
+| SWE-rebench held-out: frozen status-update POMDP vs best baseline (fixed-restart_full), λ = 0 | 0.111, [-0.370, +0.000] | `results/heldout/REPORT.md` |
+| Observation ablation, λ = 0 | a model fitted with no observations has the same success as the full model on every dataset (progress POMDP: all 5; status-update POMDP: the 3 dev sets) | progress REPORTs "Ablation (exact)"; `results/nov25`, `results/swepro`, `results/swepro2` REPORT "Observation ablation" |
+| Rollback check (SWE-rebench dev + held-out + Pro 32k) | 48 decision points where rollback differs from restart: never beats the best other action; ties 43, loses 5 | `results/swepro/NOTES.md` "Rollback" (32k section) |
+| SWE-bench Pro reference-fix check | reference fix passes held-out grading on all 24 dev tasks; untouched repo fails | `results/swepro/NOTES.md` finding 1 |
+| SWE-bench Pro visible tests | 6 of 24 tasks have none; in 11 of the 18 others the reference fix makes visible tests fail | `results/swepro/NOTES.md` finding 4 |
+| SWE-bench Pro batches | 4k batch: 4,096 output tokens, 2 CPUs; 32k batch: 32,768 output tokens, 6 CPUs, 0 RepeatedFormatError rows, 0 command timeouts | `results/swepro/NOTES.md`; headroom §4 |
+| RefactorBench subset | 16 tasks (requests + flask) | `README.md` benchmark table |
+| SWE-rebench probe | 13 of 24 probe runs unsolved; 2 tasks dropped for overly strict tests | `README.md` benchmark table; status update |
+| DeepSWE trial | 3 tasks; Haiku 5.5 and Sonnet 5.5 each solve 2 of 3; not adopted | `README.md` benchmark table |
+| Smoothing | status-update POMDP add-α α = 1.0, shrinkage β = 2.0; progress POMDP α = 0.5, β = 2.0; momentum window 10 steps, looping = 3 repeats | `policies/pomdp.py` `fit()`; `policies/progress.py` lines 47–48 |
+| Srinivasan et al. abstract (opened Nov 30) | 147,002 traces; continuation beats both restart policies at a 75k-token cap in all four settings and in 216 of 224 budget-threshold configurations; within-task discrimination near chance (AUC ≈ 0.50) | arXiv:2610.35971 abstract |
+| Exact vs QMDP at λ = 0 | same success for both models on every dataset | cost_frontier §1 (λ = 0 rows) |
+| Agent command time limit | 120 s (2 minutes) | `harness/config/pilot.toml` `command_timeout_s` |
+| Cim et al. abstract (opened Nov 30) | continued work undoes a correct patch in 1–8% of cases | arXiv:2611.14960 abstract |
 
 ## Citations (abstracts opened Nov 30)
 
