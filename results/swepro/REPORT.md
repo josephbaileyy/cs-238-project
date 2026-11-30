@@ -17,12 +17,12 @@ q is S if stopping passes, else the status of the best action (ties: least inter
 
 Points that are not S:
 
-- ansible-40ade1f8: first point, obs (False, False), q = X
+- ansible-40ade1f8: first point, obs (False, 'no_tests'), q = X
 - element-66d0b318: first point, obs (False, True), q = X
 - element-66d0b318: later point, obs (True, True), q = X
 - flipt-2ca5dfb3: first point, obs (False, True), q = C
 - flipt-2ca5dfb3: later point, obs (False, True), q = C
-- flipt-c1728053: first point, obs (False, False), q = C
+- flipt-c1728053: first point, obs (False, 'no_tests'), q = C
 - navidrome-69e0a266: first point, obs (False, False), q = X
 - navidrome-69e0a266: later point, obs (True, True), q = X
 - navidrome-874b17b8: first point, obs (False, True), q = C
@@ -35,27 +35,27 @@ Points that are not S:
 - openlibrary-6e889f4a: later point, obs (True, True), q = X
 - openlibrary-b67138b3: first point, obs (False, True), q = X
 - openlibrary-b67138b3: later point, obs (False, True), q = X
-- teleport-1316e672: first point, obs (False, False), q = X
-- teleport-1316e672: later point, obs (False, False), q = X
-- teleport-7744f72c: first point, obs (False, False), q = C
+- teleport-1316e672: first point, obs (False, 'no_tests'), q = X
+- teleport-1316e672: later point, obs (False, 'no_tests'), q = X
+- teleport-7744f72c: first point, obs (False, 'no_tests'), q = C
 - tutanota-f373ac38: first point, obs (False, False), q = X
 - tutanota-f373ac38: later point, obs (False, False), q = C
 - vuls-5af1a227: first point, obs (True, True), q = X
 - vuls-e1fab805: first point, obs (False, True), q = X
 - vuls-e1fab805: later point, obs (False, True), q = C
 
-## Observation model O(o | h), o = (submitted, visible pass)
+## Observation model O(o | h), o = (submitted, visible pass; no_tests = the task has no visible tests)
 
-| h | (False, False) | (False, True) | (True, False) | (True, True) |
-|---|---:|---:|---:|---:|
-| easy, S | 0.32 | 0.31 | 0.13 | 0.25 |
-| easy, C | 0.33 | 0.50 | 0.08 | 0.08 |
-| easy, R | 0.25 | 0.25 | 0.25 | 0.25 |
-| easy, X | 0.27 | 0.45 | 0.05 | 0.23 |
-| hard, S | 0.54 | 0.10 | 0.05 | 0.30 |
-| hard, C | 0.37 | 0.60 | 0.02 | 0.02 |
-| hard, R | 0.25 | 0.25 | 0.25 | 0.25 |
-| hard, X | 0.28 | 0.50 | 0.00 | 0.22 |
+| h | (False, False) | (False, True) | (False, 'no_tests') | (True, False) | (True, True) | (True, 'no_tests') |
+|---|---:|---:|---:|---:|---:|---:|
+| easy, S | 0.13 | 0.30 | 0.19 | 0.06 | 0.25 | 0.06 |
+| easy, C | 0.14 | 0.43 | 0.21 | 0.07 | 0.07 | 0.07 |
+| easy, R | 0.17 | 0.17 | 0.17 | 0.17 | 0.17 | 0.17 |
+| easy, X | 0.12 | 0.42 | 0.17 | 0.04 | 0.21 | 0.04 |
+| hard, S | 0.26 | 0.10 | 0.28 | 0.03 | 0.30 | 0.03 |
+| hard, C | 0.13 | 0.59 | 0.24 | 0.01 | 0.01 | 0.01 |
+| hard, R | 0.17 | 0.17 | 0.17 | 0.17 | 0.17 | 0.17 |
+| hard, X | 0.11 | 0.49 | 0.17 | 0.00 | 0.22 | 0.00 |
 
 ## Transition model T(q' | h, continue) (d does not change)
 
@@ -143,6 +143,7 @@ Reward = success - lambda * cost (USD per episode). Intervals: 95% bootstrap ove
 | **pomdp-exact** | 0.597 | 0.597 [0.42, 0.78] | 0.0202 | 581,785 | 0.306 | [+0.000, +0.000] |
 | **pomdp-qmdp** | 0.597 | 0.597 [0.42, 0.78] | 0.0202 | 581,785 | 0.306 | [+0.000, +0.000] |
 | reset-at-last | 0.556 | 0.556 [0.38, 0.74] | 0.0196 | 498,516 | 0.306 |  |
+| accept-submit | 0.542 | 0.542 [0.33, 0.75] | 0.0170 | 492,831 | 0.333 |  |
 | restart-after-2-failures | 0.500 | 0.500 [0.32, 0.68] | 0.0202 | 545,355 | 0.319 |  |
 | fixed-reset_context | 0.486 | 0.486 [0.31, 0.67] | 0.0148 | 301,744 | 0.347 |  |
 | reference:stop-on-visible-pass-naive | 0.444 | 0.444 [0.25, 0.65] | 0.0128 | 306,453 | 0.458 |  |
@@ -164,6 +165,7 @@ pomdp-exact choices: continue@cp10 1, continue@cp20 10, continue@early 6, rollba
 | **pomdp-exact** | 0.577 | 0.597 [0.42, 0.78] | 0.0202 | 581,785 | 0.306 | [-0.003, -0.001] |
 | **pomdp-qmdp** | 0.577 | 0.597 [0.42, 0.78] | 0.0202 | 581,785 | 0.306 | [-0.003, -0.001] |
 | reset-at-last | 0.536 | 0.556 [0.38, 0.74] | 0.0196 | 498,516 | 0.306 |  |
+| accept-submit | 0.525 | 0.542 [0.33, 0.75] | 0.0170 | 492,831 | 0.333 |  |
 | restart-after-2-failures | 0.480 | 0.500 [0.32, 0.68] | 0.0202 | 545,355 | 0.319 |  |
 | fixed-reset_context | 0.471 | 0.486 [0.31, 0.67] | 0.0148 | 301,744 | 0.347 |  |
 | reference:stop-on-visible-pass-naive | 0.432 | 0.444 [0.25, 0.65] | 0.0128 | 306,453 | 0.458 |  |
@@ -182,9 +184,10 @@ pomdp-exact choices: continue@cp10 1, continue@cp20 10, continue@early 6, rollba
 | oracle (upper bound) | 0.640 | 0.681 [0.51, 0.83] | 0.0136 | 302,568 | 0.250 | [+0.020, +0.203] |
 | stop-on-submit-and-visible-pass | 0.541 | 0.597 [0.42, 0.78] | 0.0187 | 524,597 | 0.306 |  |
 | always-continue | 0.539 | 0.597 [0.42, 0.78] | 0.0194 | 548,147 | 0.306 |  |
-| **pomdp-exact** | 0.538 | 0.597 [0.42, 0.78] | 0.0196 | 554,116 | 0.306 | [-0.006, -0.001] |
-| **pomdp-qmdp** | 0.538 | 0.597 [0.42, 0.78] | 0.0196 | 554,116 | 0.306 | [-0.006, -0.001] |
+| **pomdp-exact** | 0.537 | 0.597 [0.42, 0.78] | 0.0201 | 574,381 | 0.306 | [-0.008, -0.002] |
+| **pomdp-qmdp** | 0.537 | 0.597 [0.42, 0.78] | 0.0201 | 574,381 | 0.306 | [-0.008, -0.002] |
 | reset-at-last | 0.497 | 0.556 [0.38, 0.74] | 0.0196 | 498,516 | 0.306 |  |
+| accept-submit | 0.491 | 0.542 [0.33, 0.75] | 0.0170 | 492,831 | 0.333 |  |
 | fixed-reset_context | 0.442 | 0.486 [0.31, 0.67] | 0.0148 | 301,744 | 0.347 |  |
 | restart-after-2-failures | 0.439 | 0.500 [0.32, 0.68] | 0.0202 | 545,355 | 0.319 |  |
 | reference:stop-on-visible-pass-naive | 0.406 | 0.444 [0.25, 0.65] | 0.0128 | 306,453 | 0.458 |  |
@@ -194,7 +197,7 @@ pomdp-exact choices: continue@cp10 1, continue@cp20 10, continue@early 6, rollba
 | fixed-rollback | 0.214 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
 | fixed-restart | 0.214 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
 
-pomdp-exact choices: continue@cp10 1, continue@cp20 11, continue@early 8, reset_context@early 3, rollback@early 1
+pomdp-exact choices: continue@cp10 1, continue@cp20 10, continue@early 6, reset_context@cp20 1, reset_context@early 3, rollback@early 3
 
 ### lambda = 10
 
@@ -202,9 +205,10 @@ pomdp-exact choices: continue@cp10 1, continue@cp20 11, continue@early 8, reset_
 |---|---:|---:|---:|---:|---:|---:|
 | oracle (upper bound) | 0.544 | 0.681 [0.51, 0.83] | 0.0136 | 302,568 | 0.250 | [+0.061, +0.228] |
 | stop-on-submit-and-visible-pass | 0.411 | 0.597 [0.42, 0.78] | 0.0187 | 524,597 | 0.306 |  |
-| **pomdp-exact** | 0.409 | 0.597 [0.42, 0.78] | 0.0188 | 529,925 | 0.306 | [-0.004, +0.000] |
-| **pomdp-qmdp** | 0.409 | 0.597 [0.42, 0.78] | 0.0188 | 529,925 | 0.306 | [-0.004, +0.000] |
+| **pomdp-qmdp** | 0.411 | 0.597 [0.42, 0.78] | 0.0187 | 524,597 | 0.306 | [+0.000, +0.000] |
 | always-continue | 0.403 | 0.597 [0.42, 0.78] | 0.0194 | 548,147 | 0.306 |  |
+| **pomdp-exact** | 0.375 | 0.556 [0.38, 0.74] | 0.0180 | 488,800 | 0.306 | [-0.106, +0.000] |
+| accept-submit | 0.372 | 0.542 [0.33, 0.75] | 0.0170 | 492,831 | 0.333 |  |
 | reset-at-last | 0.360 | 0.556 [0.38, 0.74] | 0.0196 | 498,516 | 0.306 |  |
 | fixed-reset_context | 0.339 | 0.486 [0.31, 0.67] | 0.0148 | 301,744 | 0.347 |  |
 | reference:stop-on-visible-pass-naive | 0.317 | 0.444 [0.25, 0.65] | 0.0128 | 306,453 | 0.458 |  |
@@ -215,7 +219,7 @@ pomdp-exact choices: continue@cp10 1, continue@cp20 11, continue@early 8, reset_
 | fixed-rollback | 0.098 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
 | fixed-restart | 0.098 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
 
-pomdp-exact choices: continue@cp10 1, continue@cp20 10, continue@early 5, reset_context@early 1, stop@cp20 1, stop@early 6
+pomdp-exact choices: continue@cp20 9, continue@early 5, reset_context@cp10 1, stop@cp10 1, stop@cp20 1, stop@early 7
 
 ### lambda = 30
 
@@ -226,17 +230,18 @@ pomdp-exact choices: continue@cp10 1, continue@cp20 10, continue@early 5, reset_
 | reference:stop-on-visible-pass-naive | 0.061 | 0.444 [0.25, 0.65] | 0.0128 | 306,453 | 0.458 |  |
 | fixed-reset_context | 0.043 | 0.486 [0.31, 0.67] | 0.0148 | 301,744 | 0.347 |  |
 | stop-on-submit-and-visible-pass | 0.037 | 0.597 [0.42, 0.78] | 0.0187 | 524,597 | 0.306 |  |
+| accept-submit | 0.031 | 0.542 [0.33, 0.75] | 0.0170 | 492,831 | 0.333 |  |
 | always-continue | 0.016 | 0.597 [0.42, 0.78] | 0.0194 | 548,147 | 0.306 |  |
-| **pomdp-qmdp** | -0.004 | 0.528 [0.33, 0.71] | 0.0177 | 490,024 | 0.306 | [-0.219, +0.070] |
+| **pomdp-qmdp** | 0.009 | 0.528 [0.33, 0.71] | 0.0173 | 474,208 | 0.306 | [-0.197, +0.076] |
 | reset-at-last | -0.031 | 0.556 [0.38, 0.74] | 0.0196 | 498,516 | 0.306 |  |
-| **pomdp-exact** | -0.046 | 0.403 [0.21, 0.58] | 0.0150 | 387,820 | 0.347 | [-0.208, -0.035] |
+| **pomdp-exact** | -0.098 | 0.361 [0.17, 0.56] | 0.0153 | 394,675 | 0.431 | [-0.247, -0.100] |
 | restart-after-2-failures | -0.105 | 0.500 [0.32, 0.68] | 0.0202 | 545,355 | 0.319 |  |
 | restart-after-1-failures | -0.181 | 0.375 [0.21, 0.54] | 0.0185 | 454,671 | 0.347 |  |
 | fixed-restart_full | -0.197 | 0.444 [0.28, 0.62] | 0.0214 | 499,078 | 0.361 |  |
 | fixed-rollback | -0.233 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
 | fixed-restart | -0.233 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
 
-pomdp-exact choices: continue@cp20 6, continue@early 2, reset_context@cp10 2, stop@cp10 8, stop@early 6
+pomdp-exact choices: continue@cp20 6, continue@early 4, reset_context@cp10 2, stop@cp10 5, stop@cp20 1, stop@early 6
 
 ### lambda = 100
 
@@ -248,6 +253,7 @@ pomdp-exact choices: continue@cp20 6, continue@early 2, reset_context@cp10 2, st
 | **pomdp-qmdp** | -0.531 | 0.333 [0.17, 0.54] | 0.0086 | 164,147 | 0.417 | [+0.000, +0.000] |
 | reference:stop-on-visible-pass-naive | -0.833 | 0.444 [0.25, 0.65] | 0.0128 | 306,453 | 0.458 |  |
 | fixed-reset_context | -0.990 | 0.486 [0.31, 0.67] | 0.0148 | 301,744 | 0.347 |  |
+| accept-submit | -1.160 | 0.542 [0.33, 0.75] | 0.0170 | 492,831 | 0.333 |  |
 | stop-on-submit-and-visible-pass | -1.269 | 0.597 [0.42, 0.78] | 0.0187 | 524,597 | 0.306 |  |
 | always-continue | -1.341 | 0.597 [0.42, 0.78] | 0.0194 | 548,147 | 0.306 |  |
 | fixed-rollback | -1.393 | 0.264 [0.14, 0.42] | 0.0166 | 320,978 | 0.431 |  |
@@ -265,8 +271,8 @@ pomdp-exact choices: stop@cp10 22, stop@early 2
 |---|---:|---:|---:|---:|---:|---:|
 | none | 0.597 | 0.578 | 0.539 | 0.403 | 0.063 | -0.531 |
 | submitted | 0.597 | 0.578 | 0.539 | 0.403 | -0.077 | -0.531 |
-| visible | 0.597 | 0.578 | 0.539 | 0.403 | 0.022 | -0.531 |
-| submitted+visible | 0.597 | 0.577 | 0.538 | 0.409 | -0.046 | -0.531 |
+| visible | 0.597 | 0.578 | 0.539 | 0.368 | 0.011 | -0.531 |
+| submitted+visible | 0.597 | 0.577 | 0.537 | 0.375 | -0.098 | -0.531 |
 | visible3 | 0.597 | 0.578 | 0.539 | 0.407 | 0.033 | -0.531 |
 | submitted+visible3 | 0.597 | 0.577 | 0.537 | 0.414 | -0.030 | -0.531 |
 

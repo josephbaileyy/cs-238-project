@@ -54,11 +54,11 @@ Definitions (per task, then averaged over tasks; each task has one episode in ev
 - Ocf = cross-fit oracle (section 2): any plan, i.e. also *when* to act (first or last decision point) given the run that happened.
 - Ois = in-sample oracle.
 
-Ois - C = (T - C) task-level + (Ocf - T) decision-point-level + (Ois - Ocf) selection on the scoring repeats.
+Ois - C = (T - C) task-level + (Ocf - T) decision-point-level + (Ois - Ocf) in-sample optimism (choosing and scoring on the same repeats).
 
-Note: every episode has at most 2 decision points, so per-task rules that may also name the last decision point would cover every plan and T would equal Ocf. The split is identified only by fixing *when* a task-level rule acts (here: at the first point, as the FixedAction baselines do). T-last (rules 'action a at the last point', cross-fit) is shown for comparison. This decomposition is defined here; it was not checked against the definitions in Srinivasan et al. (arXiv 2610.35971).
+Note: every episode has at most 2 decision points, so per-task rules that may also name the last decision point would cover every plan and T would equal Ocf. The split is identified only by fixing *when* a task-level rule acts (here: at the first point, as the FixedAction baselines do). T-last (rules 'action a at the last point', cross-fit) is shown for comparison. The split is in the spirit of Srinivasan et al. (arXiv 2610.35971, Sec. III-F, Eqs. 5-6) but is not their decomposition: theirs is a covariance split of a learned restart policy's gain over matched random restarting, ours is a telescoping sum over policy classes against always-continue. Their 'within-task selection' is unrelated to our in-sample optimism term.
 
-| Dataset | C | T (cross-fit) | T-last (cross-fit) | Ocf | Ois | task-level T-C [95%] | decision-point Ocf-T [95%] | selection Ois-Ocf [95%] |
+| Dataset | C | T (cross-fit) | T-last (cross-fit) | Ocf | Ois | task-level T-C [95%] | decision-point Ocf-T [95%] | in-sample optimism Ois-Ocf [95%] |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | nov25-dev | 0.792 | 0.778 | 0.792 | 0.792 | 0.819 | -0.014 [-0.056, +0.028] | +0.014 [+0.000, +0.042] | +0.028 [+0.000, +0.069] |
 | nov25-heldout | 0.111 | 0.222 | 0.111 | 0.222 | 0.259 | +0.111 [+0.000, +0.333] | +0.000 [+0.000, +0.000] | +0.037 [+0.000, +0.111] |
@@ -165,6 +165,18 @@ Tasks where always-continue fails at least once in either batch (swepro-hard: 4k
 |---|---:|---:|---:|---:|---:|
 | environment (4k label truncation/timeout) | 6 | 0.222 | 1.000 | +1.667 | +0.000 |
 | agent (4k label nothing_collected/test_failure) | 5 | 0.000 | 0.600 | +0.333 | +0.333 |
+
+## 5. All-fail share
+
+Xu et al. (arXiv 2609.34215) recommend reporting how often every action fails, since rankings over such points look stable while success is zero. A decision point is **all-fail** when every recorded outcome there fails the held-out tests: every action (stop, continue, reset_context, rollback, restart, restart_full) on every repeat, continue's base-segment repeat included. A task is all-fail when every one of its decision points is. No recovery choice can help on an all-fail point.
+
+| Dataset | Decision points | all-fail | share | Tasks | all-fail at every point | share | All-fail tasks |
+|---|---:|---:|---:|---:|---:|---:|---|
+| nov25-dev | 42 | 9 | 0.214 | 24 | 4 | 0.167 | graphistry__pygraphistry-1277, nesquena__hermes-webui-2056, pallets__click-3239, python-wheel-build__fromager-1124 |
+| nov25-heldout | 17 | 13 | 0.765 | 9 | 6 | 0.667 | copier-org__copier-2646, deepset-ai__haystack-10547, harumiweb__exstruct-113, nesquena__hermes-webui-1818, pennylaneai__pennylane-9298, strands-agents__sdk-python-1719 |
+| swepro-hard | 45 | 14 | 0.311 | 24 | 6 | 0.250 | ansible-40ade1f8, element-66d0b318, openlibrary-322d7a46, openlibrary-53d376b1, openlibrary-6e889f4a, openlibrary-b67138b3 |
+| swepro-hard2 | 46 | 4 | 0.087 | 24 | 1 | 0.042 | openlibrary-6e889f4a |
+| swepro-heldout | 9 | 1 | 0.111 | 5 | 1 | 0.200 | openlibrary-7cbfb812 |
 
 ## Caveats printed by the script
 

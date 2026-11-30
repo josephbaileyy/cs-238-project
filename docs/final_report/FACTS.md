@@ -58,6 +58,52 @@ Cross-fit oracle = choose on 2 of 3 repeats, score on the third. It is slightly 
 | Continue samples from a done point that ended unsolved | 0 in every dataset | cost_frontier §2 |
 | Best cross-fit stop rule on SWE-bench Pro | stop when the agent submits; captures 14% (4k) and 23% (32k) of the stop/continue oracle's saving | cost_frontier §3 |
 
+## Plain-agent baseline `accept-submit` (added Nov 30; `results/cost_frontier/REPORT.md` §1)
+
+accept-submit stops at the agent's own submit and at an early exit, and continues at steps 10/20. always-continue instead rejects the submit (the harness nudges the agent on). Success is held-out success; $ is mean cost per task.
+
+| Fact | Value | Source |
+|---|---|---|
+| SWE-rebench dev: accept-submit vs always-continue | 0.792 / $0.0108 vs 0.792 / $0.0118 | cost_frontier §1 |
+| SWE-rebench held-out: same | 0.111 / $0.0097 vs 0.111 / $0.0120 | cost_frontier §1 |
+| SWE-bench Pro 4k: same | 0.542 / $0.0170 vs 0.597 / $0.0194 | cost_frontier §1 |
+| SWE-bench Pro 32k: same | 0.917 / $0.0263 vs 0.917 / $0.0275 | cost_frontier §1 |
+| SWE-bench Pro held-out: same | 0.800 / $0.0135 vs 0.800 / $0.0147 | cost_frontier §1 |
+| accept-submit cost saving vs always-continue where success is equal (4 of 5 datasets) | 5–19% (Pro 32k 4.5%, SWE-rebench held-out 18.9%) | computed from cost_frontier §1 (`results/cost_frontier/results.json` baselines) |
+| SWE-bench Pro 4k: accept-submit's loss comes from its 4 early-exit stops; continuing there instead gives | 0.597 / $0.0185 | cost_frontier §4 (last paragraph) |
+
+## All-fail share (`results/headroom/REPORT.md` §5; Xu et al. 2026)
+
+All-fail decision point: every action fails the held-out tests on every repeat. All-fail task: every decision point is all-fail.
+
+| Fact | Value | Source |
+|---|---|---|
+| SWE-rebench dev: all-fail decision points / tasks | 9 of 42 (0.214) / 4 of 24 (0.167) | headroom §5 |
+| SWE-rebench held-out: same | 13 of 17 (0.765) / 6 of 9 (0.667) | headroom §5 |
+| SWE-bench Pro 4k: same | 14 of 45 (0.311) / 6 of 24 (0.250) | headroom §5 |
+| SWE-bench Pro 32k: same | 4 of 46 (0.087) / 1 of 24 (0.042) | headroom §5 |
+| SWE-bench Pro held-out: same | 1 of 9 (0.111) / 1 of 5 (0.200) | headroom §5 |
+
+## Reward where cost matters (`results/cost_frontier/REPORT.md` §4; reward = success − λ·$; paired 95% interval vs the best baseline)
+
+| Fact | Value | Source |
+|---|---|---|
+| λ grid of the table | 0, 10, 30, 100, 300 | cost_frontier §4 |
+| POMDP intervals vs the best baseline entirely above 0 (5 datasets × 5 λ × 4 variants, exact and QMDP) | 1 of 100: SWE-bench Pro 32k, λ = 10, status-update POMDP (exact) | cost_frontier §4 |
+| SWE-bench Pro 32k, λ = 10: status-update POMDP (exact) vs accept-submit (best baseline) | 0.661 vs 0.654, [+0.001, +0.014] | cost_frontier §4 |
+| SWE-bench Pro 32k, λ = 10: progress POMDP (exact) vs accept-submit | 0.650, [-0.007, -0.001] | cost_frontier §4 |
+| SWE-rebench dev, λ = 10: best baseline; POMDP / progress (exact) | accept-submit 0.684; 0.661 [-0.063, +0.008] / 0.645 [-0.135, +0.029] | cost_frontier §4 |
+| λ = 30: best baseline on the dev sets | naive visible-pass stop (reference rule) 0.537 (SWE-rebench dev), 0.265 (Pro 32k); fixed-stop 0.074 (Pro 4k) | cost_frontier §4 |
+| λ = 100 and 300: best baseline, and both POMDPs | fixed-stop on every dataset; both POMDPs equal it (interval [+0.000, +0.000]) | cost_frontier §4 |
+| SWE-bench Pro 32k, λ = 0 / 10 / 30 / 100 / 300: always-continue vs accept-submit | 0.917 / 0.641 / 0.091 / -1.837 / -7.344 vs 0.917 / 0.654 / 0.128 / -1.712 / -6.968 | cost_frontier §4 |
+
+## Figures (`docs/final_report/make_figures.py`, from the results.json files)
+
+| Fact | Value | Source |
+|---|---|---|
+| Fig. state × action (SWE-bench Pro 32k): continue best or tied | done, partial, broken; not in none (restart_full 0.57 vs continue 0.52, n = 7) | `results/progress/swepro-hard2/results.json` (`success_by_state`, `n_by_state`) |
+| Fig. state × action: decision points per state | done 30, partial 8, none 7, broken 1 | same |
+
 ## Citations (abstracts opened Nov 30)
 
 | Key | Citation | Checked |

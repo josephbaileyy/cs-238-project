@@ -22,12 +22,15 @@ policies.pomdp). Three analyses:
       Ocf = per episode, the best plan (decision point, action), chosen cross-fit.
       Ois = the in-sample oracle.
    Ois - C = (T - C) [task-level] + (Ocf - T) [decision-point-level: when to act, given the
-   run] + (Ois - Ocf) [selection on the scoring repeats: branch-level luck].
+   run] + (Ois - Ocf) [in-sample optimism: choosing and scoring on the same repeats].
 
 3. Failure categories (SWE-bench Pro, 4k vs 32k output cap): the always-continue outcomes
    (continue branches at the last decision point) are labelled by why they failed, read
    from outcomes.jsonl (exit_status, held-out counts) and the trajectories (tool outputs
    "Command timed out after"), and each episode's oracle gain is attributed to its label.
+
+4. All-fail share (Xu et al., arXiv 2609.34215): the share of decision points where every
+   action fails on every repeat, and the share of tasks where that holds at every point.
 """
 
 from __future__ import annotations
@@ -265,8 +268,39 @@ def headroom(ds: dict) -> dict:
            "tasks_with_gain": {"in_sample": sum(pt["oracle_in_sample"][t] > C[t] + 1e-12 for t in C),
                                "cross_fit_pos": sum(pt["oracle_cross_fit"][t] > C[t] + 1e-12 for t in C),
                                "cross_fit_neg": sum(pt["oracle_cross_fit"][t] < C[t] - 1e-12 for t in C)},
+           "all_fail": all_fail(eps),
            "per_task": pt}
+    # an all-fail task scores 0 under every plan, the in-sample oracle included
+    assert all(pt["oracle_in_sample"][t] == 0 for t in out["all_fail"]["all_fail_tasks"])
     return out
+
+
+def all_fail(eps: list[Episode]) -> dict:
+    """All-fail share (Xu et al., arXiv 2609.34215, recommend reporting it next to rankings).
+
+    A decision point is all-fail when every recorded outcome there fails the held-out tests:
+    every action (stop, continue, reset_context, rollback, restart, restart_full where
+    recorded) on every repeat. Continue at a non-last point includes its repeat 0, the base
+    segment. A task is all-fail when every decision point of every one of its episodes is.
+    On an all-fail point no recovery choice can help, so policy rankings there say nothing.
+    """
+    pts = fail_pts = 0
+    task_all = defaultdict(lambda: True)
+    for ep in eps:
+        for cp in ep.checkpoints:
+            outs = [o for (lab, _), reps in ep.outcomes.items() if lab == cp["label"] for o in reps]
+            if not outs:
+                raise ValueError(f"{ep.run_dir}: no outcomes at {cp['label']}")
+            dead = not any(o.success_fixed for o in outs)
+            pts += 1
+            fail_pts += dead
+            task_all[ep.task_id] &= dead
+    tasks = len(task_all)
+    dead_tasks = sorted(t for t, v in task_all.items() if v)
+    return {"decision_points": pts, "decision_points_all_fail": fail_pts,
+            "share_decision_points": fail_pts / pts if pts else None,
+            "tasks": tasks, "tasks_all_fail": len(dead_tasks),
+            "share_tasks": len(dead_tasks) / tasks if tasks else None, "all_fail_tasks": dead_tasks}
 
 
 def _kind(plan_name: str) -> str:
@@ -528,14 +562,16 @@ def write(res: dict, out: Path) -> None:
           "- Ocf = cross-fit oracle (section 2): any plan, i.e. also *when* to act (first or last decision point) "
           "given the run that happened.",
           "- Ois = in-sample oracle.", "",
-          "Ois - C = (T - C) task-level + (Ocf - T) decision-point-level + (Ois - Ocf) selection on the scoring repeats.", "",
+          "Ois - C = (T - C) task-level + (Ocf - T) decision-point-level + (Ois - Ocf) in-sample optimism (choosing and scoring on the same repeats).", "",
           "Note: every episode has at most 2 decision points, so per-task rules that may also name the last decision "
           "point would cover every plan and T would equal Ocf. The split is identified only by fixing *when* a "
           "task-level rule acts (here: at the first point, as the FixedAction baselines do). T-last (rules 'action a at "
-          "the last point', cross-fit) is shown for comparison. This decomposition is defined here; it was not checked "
-          "against the definitions in Srinivasan et al. (arXiv 2610.35971).", "",
+          "the last point', cross-fit) is shown for comparison. The split is in the spirit of Srinivasan et al. (arXiv 2610.35971, Sec. III-F, Eqs. 5-6) "
+          "but is not their decomposition: theirs is a covariance split of a learned restart policy's gain over matched random "
+          "restarting, ours is a telescoping sum over policy classes against always-continue. Their 'within-task selection' "
+          "is unrelated to our in-sample optimism term.", "",
           "| Dataset | C | T (cross-fit) | T-last (cross-fit) | Ocf | Ois | task-level T-C [95%] | "
-          "decision-point Ocf-T [95%] | selection Ois-Ocf [95%] |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+          "decision-point Ocf-T [95%] | in-sample optimism Ois-Ocf [95%] |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for n, h in H.items():
         m, d = h["means"], h["decomposition"]
         L.append(f"| {n} | {f3(m['always_continue'])} | {f3(m['task_rule_cross_fit'])} | {f3(m['task_rule_last_cross_fit'])} | "
@@ -614,6 +650,20 @@ def write(res: dict, out: Path) -> None:
             L.append(f"| {g} | {r['tasks']} | {f3(r['continue_4k'])} | {f3(r['continue_32k'])} | "
                      f"{r['gain_in_sample_4k']:+.3f} | {r['gain_in_sample_32k']:+.3f} |")
         L.append("")
+    L += ["## 5. All-fail share", "",
+          "Xu et al. (arXiv 2609.34215) recommend reporting how often every action fails, since rankings over such "
+          "points look stable while success is zero. A decision point is **all-fail** when every recorded outcome "
+          "there fails the held-out tests: every action (stop, continue, reset_context, rollback, restart, "
+          "restart_full) on every repeat, continue's base-segment repeat included. A task is all-fail when every one "
+          "of its decision points is. No recovery choice can help on an all-fail point.", "",
+          "| Dataset | Decision points | all-fail | share | Tasks | all-fail at every point | share | All-fail tasks |",
+          "|---|---:|---:|---:|---:|---:|---:|---|"]
+    for n, h in H.items():
+        a = h["all_fail"]
+        L.append(f"| {n} | {a['decision_points']} | {a['decision_points_all_fail']} | {f3(a['share_decision_points'])} | "
+                 f"{a['tasks']} | {a['tasks_all_fail']} | {f3(a['share_tasks'])} | "
+                 f"{', '.join(a['all_fail_tasks']) or '-'} |")
+    L.append("")
     L += ["## Caveats printed by the script", ""] + [f"- {c}" for c in res["caveats"]]
     (out / "REPORT.md").write_text("\n".join(L) + "\n")
 

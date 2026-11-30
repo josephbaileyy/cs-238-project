@@ -67,6 +67,29 @@ def test_in_sample_matches_pomdp_oracle_on_a_fake_episode(tmp_path):
     assert headroom.cross_fit(ps)["value"] <= best.value + 1e-12
 
 
+def _fail_everything(root: Path) -> Path:
+    import json
+    rows = [json.loads(l) for l in (root / "outcomes.jsonl").read_text().splitlines() if l]
+    for r in rows:
+        if "heldout" in r:
+            r["heldout"] = {"all_passed_fixed": False, "all_passed_original": False}
+    (root / "outcomes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return root
+
+
+def test_all_fail_share(tmp_path):
+    ok = Episode.load(write_episode(tmp_path / "ok", task="t1"))           # reset_context passes at cp10
+    dead = Episode.load(_fail_everything(write_episode(tmp_path / "dead", task="t2")))
+    a = headroom.all_fail([ok, dead])
+    assert (a["decision_points"], a["decision_points_all_fail"]) == (4, 2)
+    assert (a["tasks"], a["tasks_all_fail"], a["all_fail_tasks"]) == (2, 1, ["t2"])
+    assert a["share_decision_points"] == pytest.approx(0.5) and a["share_tasks"] == pytest.approx(0.5)
+    # one passing repeat of one action at one point is enough to break all-fail there
+    assert headroom.all_fail([ok])["decision_points_all_fail"] == 0
+    # an all-fail task: the in-sample oracle scores 0 on it
+    assert oracle([dead], 0.0, ACTIONS)["summary"]["success_fixed"] == 0.0
+
+
 def test_exact_permutation():
     r = headroom.exact_permutation([1.0, 1.0], [0.0, 0.0])
     assert r["diff"] == 1.0 and r["permutations"] == 6 and r["p"] == pytest.approx(2 / 6)
@@ -151,3 +174,13 @@ def test_report_is_generated_and_marked(res, tmp_path):
     committed = REPO / "results" / "headroom" / "REPORT.md"
     if committed.exists():   # the committed report is what the script writes now
         assert committed.read_text() == text
+
+
+@needs_runs
+def test_all_fail_on_the_run_data(res):
+    for name, h in res["headroom"].items():
+        a = h["all_fail"]
+        assert a["decision_points"] == h["decision_points"] and a["tasks"] == h["tasks"]
+        assert 0 <= a["decision_points_all_fail"] <= a["decision_points"]
+        for t in a["all_fail_tasks"]:     # nothing passes anywhere: continue and the oracle both score 0
+            assert h["per_task"]["always_continue"][t] == 0 and h["per_task"]["oracle_in_sample"][t] == 0

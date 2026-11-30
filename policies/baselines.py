@@ -101,6 +101,25 @@ class ResetOnSchedule(Policy):
         return "reset_context" if due else "continue"
 
 
+class AcceptSubmit(Policy):
+    """The plain agent, without the harness's "keep working" nudge (Nov 30).
+
+    always-continue rejects the agent's own submission: at a submit decision point the
+    harness sends a continue_after_submit message. The plain mini-SWE-agent stops there and
+    its files are graded. So:
+      - the agent submitted (early_submit, or a submit that lands on step 10/20): stop;
+      - early_exit (the run ended on an error, e.g. RepeatedFormatError after 3 truncated
+        replies): stop. The plain agent's run also ends there and its current files are
+        what gets graded; "continue" at that point is a harness resume the agent never had;
+      - fixed step-10/20 points without a submission: continue (to the 30-step cap).
+    Differs from cost_frontier's "stop on agent submit" rule only at early_exit points.
+    """
+    name = "accept-submit"
+
+    def act(self, obs):
+        return "stop" if obs.submitted or obs.kind == "early_exit" else "continue"
+
+
 class FixedAction(Policy):
     """Take one action at the first decision point it is offered (README: each single fixed action)."""
 
@@ -116,10 +135,13 @@ class FixedAction(Policy):
 def baselines(k_values=(1, 2), extra_actions=()) -> list[Policy]:
     """The README's baseline set: always continue, stop on submit + visible pass (the
     naive visible-pass-only rule is included as a labeled reference), restart after k
-    failures, each single fixed action, plus scheduled reset."""
+    failures, each single fixed action, scheduled reset, and accept-submit (the plain agent)."""
     out: list[Policy] = [AlwaysContinue(), StopOnSubmitAndVisiblePass(), StopOnVisiblePass()]
     out += [RestartAfterKFailures(k) for k in k_values]
     out += [FixedAction(a) for a in ACTIONS if a != "continue"]
     out += [FixedAction(a) for a in extra_actions]
     out += [ResetOnSchedule()]
+    # Last, so that ties for the best baseline still go to the earlier baselines and the
+    # existing reports change only by this row (Nov 30).
+    out += [AcceptSubmit()]
     return out

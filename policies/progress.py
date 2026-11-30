@@ -314,6 +314,8 @@ def run(runs: str, supplements, lambdas, test: str | None = None) -> dict:
            "success_by_state": {s: {a: (round(mean(p.success[a] for p in allp if p.state == s and a in p.success), 3)
                                         if any(p.state == s and a in p.success for p in allp) else None)
                                     for a in actions} for s in STATES},
+           # decision points behind each success_by_state cell (Nov 30, for the report figure)
+           "n_by_state": {s: {a: sum(p.state == s and a in p.success for p in allp) for a in actions} for s in STATES},
            "sweep": {}}
     full = fit(allp, actions)
     for lam in lambdas:
@@ -396,7 +398,8 @@ def main() -> None:
     ap.add_argument("--supplements", default="", help="extra-arm runs for --runs ('' for none)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title", default="Progress-state POMDP")
-    ap.add_argument("--lambdas", nargs="*", type=float, default=[0.0, 1.0, 3.0, 10.0])
+    # 30, 100, 300 added Nov 30: tasks cost $0.01-0.03, so cost only matters at lambda >= ~10
+    ap.add_argument("--lambdas", nargs="*", type=float, default=[0.0, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0])
     args = ap.parse_args()
     res = run(args.runs, Path(args.supplements) if args.supplements else None, args.lambdas, args.test)
     write(res, args.out, args.title)

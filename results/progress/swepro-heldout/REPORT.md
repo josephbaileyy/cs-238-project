@@ -116,3 +116,51 @@ Best baseline: fixed-stop. progress-exact vs. best baseline, paired 95%: [-0.083
 progress-exact choices: continue@cp20 1, continue@early-submit@11 1, continue@early-submit@8 1, stop@early-submit@19 2
 
 Ablation (exact): none 0.653; momentum 0.653; check 0.649; submitted 0.653; momentum+check+submitted 0.661; main+visible 0.675
+
+## lambda = 30
+
+| Policy | Reward | Success | Cost $ |
+|---|---:|---:|---:|
+| oracle (upper bound) | 0.530 | 0.800 | 0.0090 |
+| fixed-stop | 0.530 | 0.800 | 0.0090 |
+| **progress-exact** | 0.528 | 0.800 | 0.0091 |
+| **progress-qmdp** | 0.528 | 0.800 | 0.0091 |
+| old pomdp-exact | 0.427 | 0.800 | 0.0124 |
+| always-continue | 0.360 | 0.800 | 0.0147 |
+
+Best baseline: fixed-stop. progress-exact vs. best baseline, paired 95%: [-0.006, +0.000]; vs. always-continue: [+0.060, +0.272].
+progress-exact choices: continue@early-submit@8 1, stop@cp10 4
+
+Ablation (exact): none 0.528; momentum 0.530; check 0.528; submitted 0.530; momentum+check+submitted 0.528; main+visible 0.530
+
+## lambda = 100
+
+| Policy | Reward | Success | Cost $ |
+|---|---:|---:|---:|
+| oracle (upper bound) | -0.101 | 0.800 | 0.0090 |
+| fixed-stop | -0.101 | 0.800 | 0.0090 |
+| old pomdp-exact | -0.101 | 0.800 | 0.0090 |
+| **progress-exact** | -0.101 | 0.800 | 0.0090 |
+| **progress-qmdp** | -0.101 | 0.800 | 0.0090 |
+| always-continue | -0.666 | 0.800 | 0.0147 |
+
+Best baseline: fixed-stop. progress-exact vs. best baseline, paired 95%: [+0.000, +0.000]; vs. always-continue: [+0.212, +0.907].
+progress-exact choices: stop@cp10 4, stop@early-submit@8 1
+
+Ablation (exact): none -0.101; momentum -0.101; check -0.101; submitted -0.101; momentum+check+submitted -0.101; main+visible -0.101
+
+## lambda = 300
+
+| Policy | Reward | Success | Cost $ |
+|---|---:|---:|---:|
+| oracle (upper bound) | -1.903 | 0.800 | 0.0090 |
+| fixed-stop | -1.903 | 0.800 | 0.0090 |
+| old pomdp-exact | -1.903 | 0.800 | 0.0090 |
+| **progress-exact** | -1.903 | 0.800 | 0.0090 |
+| **progress-qmdp** | -1.903 | 0.800 | 0.0090 |
+| always-continue | -3.597 | 0.800 | 0.0147 |
+
+Best baseline: fixed-stop. progress-exact vs. best baseline, paired 95%: [+0.000, +0.000]; vs. always-continue: [+0.635, +2.720].
+progress-exact choices: stop@cp10 4, stop@early-submit@8 1
+
+Ablation (exact): none -1.903; momentum -1.903; check -1.903; submitted -1.903; momentum+check+submitted -1.903; main+visible -1.903
