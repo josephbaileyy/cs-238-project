@@ -20,7 +20,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
   - All-fail share (`results/headroom/` §5): 9% (Pro 32k) to 77% (SWE-rebench held-out) of decision points.
   - λ = 0–300 table (`results/cost_frontier/` §4). The only POMDP interval above the best baseline is 1 of 100: status-update POMDP on Pro 32k at λ = 10, +[0.001, 0.014].
   - Figures: `docs/final_report/figures/` (`make_figures.py`).
-- **Stale reports:** `results/nov25`, `results/swepro`, `results/swepro2` and `results/heldout` predate the Nov 29 visible-tests fix to `policies/pomdp.py` (adf1873). They do not reproduce on current code, so their POMDP rows are out of date, and they have no `accept-submit` row. Their baseline rows match the progress reports. Cite `results/progress/*` and `results/cost_frontier` instead, or regenerate them after a team decision.
+- **Frozen held-out report:** `results/heldout` predates the Nov 29 visible-tests fix to `policies/pomdp.py` (adf1873) and is kept as committed on purpose: it is the frozen-policy evaluation run once on Nov 24. Every other report was regenerated on current code on Nov 30 (POMDP rows moved by about 0.001).
 - **Next deadlines:** final report **Fri Dec 4**, peer review **Fri Dec 11** (5 p.m. Pacific; confirm on Gradescope).
 
 ### Headline numbers (held-out success at λ = 0)
@@ -85,11 +85,10 @@ $PY -m policies.progress --runs 'runs/swepro-hard2/*' --supplements '' --test 'r
 $PY -m policies.heldout_eval --runs runs/swepro-heldout --dev 'runs/swepro-hard2/*' --supplements '' --out results/swepro2/heldout
 $PY -m policies.headroom
 $PY -m policies.cost_frontier
-# stale (see Current state); these reproduce the committed files only on code before adf1873:
 $PY -m policies.report_nov25
 $PY -m policies.report_nov25 --runs 'runs/swepro-hard/*' --supplements '' --out results/swepro --title "SWE-bench Pro hard (Nov 28)" --data "24 SWE-bench Pro dev tasks" --notes results/swepro/NOTES.md
 $PY -m policies.report_nov25 --runs 'runs/swepro-hard2/*' --supplements '' --out results/swepro2 --title "SWE-bench Pro hard tasks, 32k output and 6 CPUs (Nov 29)" --data "24 SWE-bench Pro dev tasks, Haiku 5.5, 32,768 output tokens, 6 CPUs" --notes results/swepro/NOTES.md
-$PY -m policies.heldout_eval
+# $PY -m policies.heldout_eval   # don't rerun: results/heldout is the frozen Nov 24 evaluation
 ```
 
 Every report states the exact run glob it used in its header. Collection commands (these spend money) are in `harness/README.md`.
@@ -129,7 +128,6 @@ Every report states the exact run glob it used in its header. Collection command
 
 - Final framing of the contribution, given Srinivasan et al. (Nov 30: under discussion).
 - Final-report figures: drafted (`docs/final_report/figures/`). Review them at print size.
-- Whether to regenerate the four stale status-update-POMDP reports (see Current state).
 - Peer review (Dec 11).
 
 ## Related work (Nov 2)
