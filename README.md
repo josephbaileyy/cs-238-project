@@ -110,7 +110,8 @@ Abstract-level reads from Nov 2. Check the full papers before citing details.
 
 - **AgentRewind** (Zhuang et al., 2026, [arXiv:2608.14380](https://arxiv.org/abs/2608.14380)): aligned context and file checkpoints, rewind with memory.
 - **Rollback-Induced Reflection** (Yu et al., 2026, [arXiv:2609.18304](https://arxiv.org/abs/2609.18304)): rollback as when / where / what-to-keep control.
-- **Value of Steering** (Li et al., 2026, [arXiv:2610.09115](https://arxiv.org/abs/2610.09115)): branches interventions at every step into an outcome table.
+- **From Uncertainty to Action: Learning to Steer LLM Agents** (Li et al., 2026, [arXiv:2610.09115](https://arxiv.org/abs/2610.09115); its method is called VoS, Value of Steering): about 82,000 counterfactual continuations over 1,864 trajectories on non-coding benchmarks; learns where to steer.
+- **Same Winners, Different Success Rates** (Xu et al., 2026, [arXiv:2609.34215](https://arxiv.org/abs/2609.34215)): when every action fails, rankings look stable while success is near zero. Report the all-fail fraction alongside rankings.
 - **ARCHER** (He et al., 2026, [GitHub](https://github.com/Qijia-He/ARCHER)): reflect / replan / escalate routing with conformal budget calibration.
 - **BAGEN** (Lin et al., 2026, [arXiv:2606.00198](https://arxiv.org/abs/2606.00198)): budget-aware continue / stop / alert.
 - **Bayesian control for coding agents** (Papamarkou et al., 2026, [arXiv:2606.24453](https://arxiv.org/abs/2606.24453)): evidence / refine / verify / stop for a single candidate.
