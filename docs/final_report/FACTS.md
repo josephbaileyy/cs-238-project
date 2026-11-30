@@ -101,8 +101,9 @@ All-fail decision point: every action fails the held-out tests on every repeat. 
 
 | Fact | Value | Source |
 |---|---|---|
-| Fig. state × action (SWE-bench Pro 32k): continue best or tied | done, partial, broken; not in none (restart_full 0.57 vs continue 0.52, n = 7) | `results/progress/swepro-hard2/results.json` (`success_by_state`, `n_by_state`) |
-| Fig. state × action: decision points per state | done 30, partial 8, none 7, broken 1 | same |
+| Fig. state × action (SWE-bench Pro 32k), redrawn at equal step budget (corrected Nov 30: the old row said continue is "not best in none (restart_full 0.57 vs continue 0.52, n = 7)"; that compared a 10-step continue with a 20-step restart_full, see structure §1 "The 'none' state on swepro-hard2") | continue best in every state within each budget group; continue_to_end best at equal horizon | `results/structure/results.json` (`figure`); `make_figures.py` |
+| Fig. state × action: decision points per state | done 30, partial 8, none 7, broken 1 | `results/structure/REPORT.md` §0; same as `results/progress/swepro-hard2/results.json` `n_by_state` |
+| Fig. state × action: equal-horizon points; the other points | 18 of 46 points reach step 20; at the other 28 restart_full had 5.6 more steps and was beaten by continue_to_end at 12, tied 16, won 0 | structure §0 (swepro-hard2 row) and §1 (swepro-hard2 "restart_full longer", all: +0.190 (n 28, 12/16/0), extra steps 5.6) |
 
 ## Added for the report draft (Nov 30)
 
@@ -131,6 +132,65 @@ Copied from the generated reports named in the Source column.
 | Agent command time limit | 120 s (2 minutes) | `harness/config/pilot.toml` `command_timeout_s` |
 | Cim et al. abstract (opened Nov 30) | continued work undoes a correct patch in 1–8% of cases | arXiv:2611.14960 abstract |
 
+## Value of information (added Nov 30 for report v2; `results/voi/REPORT.md`)
+
+Gains are in reward over always-continue, paired 95% task bootstrap. "Perfect info" = the progress POMDP's own fitted model acting on the true progress state (voi §2). Recovery set = continue, reset_context, rollback, restart, restart_full; stopping set = continue, stop. Dataset order nov25-dev / swepro-hard (Pro 4k) / swepro-hard2 (Pro 32k) unless stated.
+
+| Fact | Value | Source |
+|---|---|---|
+| Perfect info, recovery, λ = 0 | nov25-dev -0.014 [-0.042, +0.000]; nov25-heldout +0.000 [+0.000, +0.000]; swepro-hard -0.028 [-0.111, +0.028]; swepro-hard2 -0.028 [-0.083, +0.000]; swepro-heldout +0.000 [+0.000, +0.000]; gain <= 0 on 5 datasets, interval above 0 on 0 | voi "Headline" table and counts |
+| Perfect info, recovery, λ = 0: in-sample state-map cap | +0.028 / +0.083 / +0.000 (dev); nov25-heldout +0.148 | voi "Headline" (cap after the semicolon) |
+| Perfect info, stopping, λ = 10 (dev) | +0.033 [+0.019, +0.050] / +0.031 [+0.016, +0.047] / +0.048 [+0.031, +0.065]; interval above 0 on 4 of 5 datasets | voi "Headline" |
+| Best observable stop-only policy, λ = 10 (dev, picked in-sample) | accept-submit +0.010 [+0.007, +0.013] / stopNB-seg +0.017 [+0.008, +0.028] / stopNB-seg +0.020 [+0.010, +0.031] | voi "Headline" |
+| Share of the perfect-info stopping gain captured: best observable / best baseline (dev) | 31% / 31%; 55% / 23%; 41% / 26% (range 23–55%) | voi "Headline" |
+| Stopping at λ = 0 cannot gain | continuing from a done point never failed | voi "Headline" preamble |
+| Bound at λ = 0 (all actions): cross-fit oracle − best baseline | nov25-dev +0.000 [-0.042, +0.042]; nov25-heldout -0.037 [-0.111, +0.000]; swepro-hard +0.028 [-0.042, +0.125]; swepro-hard2 -0.028 [-0.069, +0.000]; swepro-heldout +0.000 [+0.000, +0.000] (none above 0) | voi §1 "Action set: all", λ = 0 rows |
+| Alternative formulations | 6: stopNB, stopNB-rich, stopNB-seg (two-state done / not done, naive Bayes), fqi-stop, fqi-full (fitted Q iteration on 23 run-time features), tasktype; specified before their results were seen | voi §3 "Alternative formulations" |
+| Observable policies vs best baseline (12 policies × 5 datasets × 6 λ) | 360 intervals; 85 identical on every task; of the other 275, 2 above 0 and 117 below; about 6.9 expected above 0 by chance | voi §5 |
+| The 2 intervals above 0 | swepro-hard2 λ = 10: pomdp-exact +0.007 [+0.001, +0.014]; stopNB-seg +0.007 [+0.001, +0.015] | voi §5 |
+| "done" detection at unsubmitted points, naive Bayes out-of-sample AUC | 0.44 [0.21, 0.71] (14/23) / 0.58 [0.32, 0.82] (12/30) / 0.72 [0.53, 0.88] (16/31) | voi §4 "Target: done" |
+| "done" detection: visible tests pass alone (AUC) | 0.43 / 0.36 / 0.42 | voi §4 "Target: done" |
+| Stopping threshold p* = (s_N − λc)/(1 − s_D + s_N) | s_D 1.00 on all three dev sets; p* at λ = 0 1.00; base rate 0.61 / 0.40 / 0.52; p* at λ = 10 0.66 (above p*: 7 done of 11) / 0.77 (1 of 2) / 0.76 (7 of 7); unsubmitted points (done) 23 (14) / 30 (12) / 31 (16) | voi §4 "The stopping threshold" |
+
+## Action structure at equal step budget (added Nov 30; `results/structure/REPORT.md`)
+
+Pooled over the five datasets; diff = success(a) − success(b) at the same decision points; n = decision points.
+
+| Fact | Value | Source |
+|---|---|---|
+| continue − reset_context, 10 steps each | done +0.015 [+0.000, +0.034] (n 88); not done +0.085 [+0.019, +0.150] (n 71) | structure §1 Summary |
+| reset_context − rollback, 10 steps each | done +0.030 [+0.000, +0.087] (n 45); not done +0.012 [-0.067, +0.099] (n 28) | structure §1 Summary |
+| rollback − restart, 10 steps each | done +0.444 [+0.326, +0.553] (n 45); not done +0.060 [-0.044, +0.167] (n 28) | structure §1 Summary |
+| continue − restart, 10 steps each | done +0.383 [+0.282, +0.491] (n 88); not done +0.202 [+0.088, +0.320] (n 71) | structure §1 Summary |
+| continue_to_end − restart_full, equal horizon (both to step 30) | done +0.583 [+0.472, +0.719] (n 24); not done +0.344 [+0.106, +0.570] (n 30); all +0.451 [+0.317, +0.583] (n 54) | structure §1 Summary; pooled "Rest of the run" table, row all |
+| continue_to_end − restart_full, restart_full has more steps (unequal) | done +0.182 [+0.091, +0.281] (n 64); not done -0.065 [-0.167, +0.022] (n 41) | structure §1 Summary |
+| restart_full − restart (budget effect, same start), all states | +0.149 [+0.079, +0.227] (n 132) | structure §1 pooled "Rest of the run" table, row all |
+| Ordering violations | 20 cells violate the ordering, 11 at 10 steps and 0 at equal horizon; 0 have an interval excluding 0 on at least 3 tasks | structure §1 "Where the ordering fails" |
+| swepro-hard2, none state (the old figure's exception) | 7 points: 10-step continue 0.524, continue_to_end 0.857, restart_full 0.571; 6 equal-horizon points: continue_to_end 0.833, restart_full 0.556 | structure §1 "The 'none' state on swepro-hard2" |
+| Harm from a done point, pooled (unsolved / samples) | continue 0 / 264 (one-sided 95% upper 0.011); continue_to_end 0 / 162; reset_context 4 / 264; rollback 5 / 135; restart 101 / 264; restart_full 77 / 264 | structure §2, pooled rows |
+| Rescue rate (cross-fit recovery gain / failure mass), pooled | 0.091 [+0.000, +0.209]; of 27 stuck task-datasets, 4 positive cross-fit recovery gain, 1 negative | structure §4 |
+| Rescued folds by action | restart_full 6, restart 2, reset_context 0, rollback 0 | structure §4 "Which actions carry the cross-fit gain" |
+| SWE-bench Pro 4k → 32k, same 24 tasks: always-continue | 0.597 → 0.917, +0.319 [+0.139, +0.500]; tasks up / same / down 9 / 15 / 0; sign p 0.0039 | structure §3 |
+| SWE-bench Pro: always-continue 32k − in-sample oracle 4k | +0.236 [+0.083, +0.403] | structure §3 |
+| SWE-bench Pro 4k → 32k: all-fail decision points | 14/45 → 4/46 | structure §3 |
+| SWE-bench Pro 4k → 32k: what else changed | max_output_tokens 4096 → 32768; cpus 2.0 → 6.0; code_commit 2bf3204 → e9e539a; each batch has its own base runs; cold builds took 185-202 s at 2 CPUs, over the 120 s command limit | structure §3 "What else changed" (cold builds: `harness/config/pilot.toml`) |
+
+## False acceptance and the flag action (added Nov 30; `results/false_acceptance/REPORT.md`, pre-registration `docs/FALSE_ACCEPTANCE_PLAN.md`)
+
+Reward R = S − c·FA − λ·cost; flag: S = FA = 0. Dev order nov25-dev / swepro-hard / swepro-hard2.
+
+| Fact | Value | Source |
+|---|---|---|
+| Primary (pre-registered): POMDP+flag exact − best baseline, c = 1, λ = 0, pooled dev | -0.046 [-0.120, +0.028]; not positive | false_acceptance "Bottom line", "Primary comparison" |
+| Held-out confirmation, pooled | C1 POMDP+flag -0.148 [-0.370, +0.000]; C2 G3 gate-submitted (rule chosen on dev) -0.130 [-0.315, +0.000]; not confirmed | false_acceptance "Confirmation on the held-out sets" |
+| Flag rules defined in the plan | 8: R1–R5 (decision point), G1–G3 (end-of-run gate); plus always-flag | `docs/FALSE_ACCEPTANCE_PLAN.md` "Policies" |
+| Hindsight room: cross-fit oracle − best baseline, c = 1, λ = 0, pooled dev | +0.157 [+0.042, +0.278] | false_acceptance "Bottom line" |
+| Flag threshold | flag optimal iff P < τ = (c + λκ)/(1 + c); for stop τ = c/(1 + c) = 1/2 at c = 1 | false_acceptance "Mechanism" |
+| Dev base rates | 0.79, 0.60, 0.92 | false_acceptance "Bottom line" |
+| POMDP's leave-one-out P̂ at the last point: AUC; share of last points with P̂ < 1/2 | 0.516, 0.436, 0.773; 0.04, 0.29, 0.00 | false_acceptance "Bottom line" and "Can run-time signals estimate P" |
+| Secondary tally | S1 POMDP+flag vs best baseline (dev): 1 of 79 above 0, 14 below; S2 rules vs best baseline (dev): 6 of 360 above 0, 173 below | false_acceptance "Multiple-comparisons tally" |
+| Origin of the hypothesis | a post-hoc look at SWE-bench Pro 4k (disclosed in the plan) | false_acceptance header; plan "Where the hypothesis came from" |
+
 ## Citations (abstracts opened Nov 30)
 
 | Key | Citation | Checked |
@@ -141,3 +201,16 @@ Copied from the generated reports named in the Source column.
 | li2026 | Li, Duan, Zhu, Lu, Shen, Yuan, Xu. From Uncertainty to Action: Learning to Steer LLM Agents. arXiv:2610.09115, Oct 2026 | abstract |
 | xu2026 | Xu, Yang, Wu, Zhang, Zhu, Li, Zhang, Ji. Same Winners, Different Success Rates: Evaluating How LLM Agents Recover from Failures. arXiv:2609.34215, Sep 2026 | abstract |
 | kochenderfer2022 | Kochenderfer, Wheeler, Wray. Algorithms for Decision Making. MIT Press, 2022 | cited in proposal |
+
+Added Nov 30 for report v2. Titles, IDs and the summarized claims come from the team's brief, which says they were verified on Nov 30; Claude did not reopen them (no network use for this draft). Only first authors are known here, so the bibliography uses "et al."; the team should complete the author lists from arXiv before submitting.
+
+| Key | Citation | Claim used in the report | Checked |
+|---|---|---|---|
+| jin2026 | Jin et al. Which Failure Does an Intervention Repair? When Agent Interventions Help, and Where Self-Evolving Skills Stall. arXiv:2611.29290, 2026 | cross-repeat oracle (choose on one repeat, score on the other two); part of the in-sample oracle's gap attributed to selection on noise. Cited for our cross-fit method | team brief, Nov 30 |
+| jain2026 | Jain, Vedam. Monitor Accuracy Isn't the Answer: A Decision-Value Framework for Evaluating AI Agent Restart Monitors. arXiv:2610.36544, 2026 | restart gain G = (1−q)τp − qφ(1−p) and a perfect-alarm ceiling, reported as plug-in diagnostics, not statistically validated upper bounds; their data has no paired state-conditioned intervention outcomes | team brief, Nov 30 |
+| zhang2026 | Zhang et al. Calibration Is Not Control: Intervention Value for LLM-Agent Oversight. arXiv:2606.21399, 2026 | branch continuation and every alternative from the same prefix, 7–8B agents, ALFWorld / ScienceWorld / GSM8K / HotpotQA; gains depend on intervention value; realized oracle inflates absolute regret (E[max] ≥ max E) | team brief, Nov 30 |
+| yang2026 | Yang et al. Done, But Still Working: Anytime Evaluation of When Coding Agents Should Stop. arXiv:2611.22901, 2026 | hindsight bound: stopping at a passing self-test saves at most 25% of cost (mini-SWE-agent) and 57% (SWE-agent); not an oracle | team brief, Nov 30 |
+| liang2026 | Liang et al. StopLoss: Teaching Agents to Predict Failure and Stop Early. arXiv:2610.25525, 2026 | trains agents to predict failure and stop early | team brief, Nov 30 |
+| vasudev2026 | Vasudev et al. Accurate Failure Prediction in Agents Does Not Imply Effective Failure Prevention. arXiv:2602.03338, 2026 | intervention helps only when p > d/(r+d) | team brief, Nov 30 |
+| desabbata2024 | De Sabbata et al. Rational Metareasoning for Large Language Models. arXiv:2410.05563, 2024 | value-of-computation framing | team brief, Nov 30 |
+| (not cited) | Chen, arXiv:2607.03436 | do not cite for oracle inflation (it argues the opposite) | team brief, Nov 30 |
