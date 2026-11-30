@@ -9,6 +9,7 @@ python -m policies.headroom            # in-sample vs cross-fit oracle, task/dec
 python -m policies.cost_frontier       # success-vs-$ frontier, termination lag, cross-fitted stop rule -> results/cost_frontier/
 python -m policies.structure           # actions at equal step budget, harm from a solved state, 4k vs 32k, rescue rate -> results/structure/
 python -m policies.false_acceptance    # reward - c*false acceptance + a flag action (pre-registered: docs/FALSE_ACCEPTANCE_PLAN.md) -> results/false_acceptance/
+python -m policies.voi                 # bound on any policy, value of perfect state info vs. observable signals, detectability -> results/voi/
 ~/.cache/cs238/venvs/harness/bin/python -m pytest policies/tests -q     # ~40 s, no model calls
 ```
 
