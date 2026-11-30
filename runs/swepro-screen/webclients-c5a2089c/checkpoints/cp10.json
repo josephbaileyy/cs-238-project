@@ -1,0 +1,1221 @@
+{
+ "label": "cp10",
+ "step": 10,
+ "commit": "dd611fcc11ab125aea08",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a helpful assistant that can interact with a computer."
+  },
+  {
+   "role": "user",
+   "content": "Please solve this issue: A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n\n## Title: Repeated link fetch attempts call the API again after a prior failure\n\n### Description\n\nWhen `getLink` fails to fetch a link from the API for a given share and link ID, a subsequent `getLink` call for the same share and link ID sends another API request instead of reusing the outcome of the earlier attempt. Every repeated lookup of the same unavailable link reaches the API again, so a batch of lookups that all depend on one missing link repeats that request once per lookup.\n\n## Requirements\n\n- The `fetchLink` callback passed into `useLinkInner` must remember a rejected result for a given `shareId` and `linkId` pair when the failure reports that the link does not exist, is not permitted, or carries an invalid identifier.\n- A failure that reports any other condition must not be remembered, and a later `getLink` for that same `shareId` and `linkId` must invoke `fetchLink` again.\n- When `getLink` is called again with the same `shareId` and `linkId` while a failure is remembered for that pair, it must reject with that same error and must not invoke `fetchLink` again.\n- A remembered failure must be released once a backoff interval has elapsed, after which a later `getLink` for that pair must invoke `fetchLink` again.\n- A failure remembered for one `linkId` must not prevent `fetchLink` from being invoked when `getLink` is requested for a different `linkId` under the same `shareId`.\n\n## New Interfaces\n\nNo new interfaces are introduced.\n\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\nLinux 7.0.14-linuxkit #1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026 aarch64\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine."
+  },
+  {
+   "content": "I'll start by locating `useLinkInner` and its `fetchLink`/`getLink` usage.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 1,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && grep -ril \\\"useLinkInner\\\" --include=*.ts --include=*.tsx . | grep -v node_modules | head -20\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01S9tyNCGS8Q2MRdkoY3KqR3",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && grep -ril \"useLinkInner\" --include=*.ts --include=*.tsx . | grep -v node_modules | head -20",
+      "tool_call_id": "toolu_01S9tyNCGS8Q2MRdkoY3KqR3"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-17183631-7e0a-43bf-b936-ba3015b1e2d9",
+     "created": 1795772351,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I'll start by locating `useLinkInner` and its `fetchLink`/`getLink` usage.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 1,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && grep -ril \\\"useLinkInner\\\" --include=*.ts --include=*.tsx . | grep -v node_modules | head -20\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01S9tyNCGS8Q2MRdkoY3KqR3",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 126,
+      "prompt_tokens": 2154,
+      "total_tokens": 2280,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 126
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2150,
+       "cached_tokens": 0,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2150,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2150,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2150,
+      "cache_read_input_tokens": 0,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00033215,
+    "timestamp": 1795772351.01808
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"grep: unrecognized option: include=*.ts\\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\\n\\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\\n\\nSearch for PATTERN in FILEs (or stdin)\\n\\n\\t-H\\tAdd \\u0027filename:\\u0027 prefix\\n\\t-h\\tDo not add \\u0027filename:\\u0027 prefix\\n\\t-n\\tAdd \\u0027line_no:\\u0027 prefix\\n\\t-l\\tShow only names of files that match\\n\\t-L\\tShow only names of files that don\\u0027t match\\n\\t-c\\tShow only count of matching lines\\n\\t-o\\tShow only the matching part of line\\n\\t-q\\tQuiet. Return 0 if PATTERN is found, 1 otherwise\\n\\t-v\\tSelect non-matching lines\\n\\t-s\\tSuppress open and read errors\\n\\t-r\\tRecurse\\n\\t-R\\tRecurse and dereference symlinks\\n\\t-i\\tIgnore case\\n\\t-w\\tMatch whole words only\\n\\t-x\\tMatch whole lines only\\n\\t-F\\tPATTERN is a literal (not regexp)\\n\\t-E\\tPATTERN is an extended regexp\\n\\t-m N\\tMatch up to N times per file\\n\\t-A N\\tPrint N lines of trailing context\\n\\t-B N\\tPrint N lines of leading context\\n\\t-C N\\tSame as \\u0027-A N -B N\\u0027\\n\\t-e PTRN\\tPattern to match\\n\\t-f FILE\\tRead pattern from file\\n\"\n}",
+   "extra": {
+    "raw_output": "grep: unrecognized option: include=*.ts\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\n\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\n\nSearch for PATTERN in FILEs (or stdin)\n\n\t-H\tAdd 'filename:' prefix\n\t-h\tDo not add 'filename:' prefix\n\t-n\tAdd 'line_no:' prefix\n\t-l\tShow only names of files that match\n\t-L\tShow only names of files that don't match\n\t-c\tShow only count of matching lines\n\t-o\tShow only the matching part of line\n\t-q\tQuiet. Return 0 if PATTERN is found, 1 otherwise\n\t-v\tSelect non-matching lines\n\t-s\tSuppress open and read errors\n\t-r\tRecurse\n\t-R\tRecurse and dereference symlinks\n\t-i\tIgnore case\n\t-w\tMatch whole words only\n\t-x\tMatch whole lines only\n\t-F\tPATTERN is a literal (not regexp)\n\t-E\tPATTERN is an extended regexp\n\t-m N\tMatch up to N times per file\n\t-A N\tPrint N lines of trailing context\n\t-B N\tPrint N lines of leading context\n\t-C N\tSame as '-A N -B N'\n\t-e PTRN\tPattern to match\n\t-f FILE\tRead pattern from file\n",
+    "returncode": 0,
+    "timestamp": 1795772351.081672,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01S9tyNCGS8Q2MRdkoY3KqR3",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && grep -ril \\\"useLinkInner\\\" . --exclude-dir=node_modules | head -20\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01KuT75t7XXTFWMgsPduNZGq",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && grep -ril \"useLinkInner\" . --exclude-dir=node_modules | head -20",
+      "tool_call_id": "toolu_01KuT75t7XXTFWMgsPduNZGq"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-9fb7b449-6ed3-498b-b7a0-591079e81c43",
+     "created": 1795772351,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && grep -ril \\\"useLinkInner\\\" . --exclude-dir=node_modules | head -20\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01KuT75t7XXTFWMgsPduNZGq",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 80,
+      "prompt_tokens": 2916,
+      "total_tokens": 2996,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 80
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 764,
+       "cached_tokens": 2150,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 764,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 764,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 764,
+      "cache_read_input_tokens": 2150,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00015719999999999997,
+    "timestamp": 1795772351.76247
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"grep: unrecognized option: exclude-dir=node_modules\\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\\n\\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\\n\\nSearch for PATTERN in FILEs (or stdin)\\n\\n\\t-H\\tAdd \\u0027filename:\\u0027 prefix\\n\\t-h\\tDo not add \\u0027filename:\\u0027 prefix\\n\\t-n\\tAdd \\u0027line_no:\\u0027 prefix\\n\\t-l\\tShow only names of files that match\\n\\t-L\\tShow only names of files that don\\u0027t match\\n\\t-c\\tShow only count of matching lines\\n\\t-o\\tShow only the matching part of line\\n\\t-q\\tQuiet. Return 0 if PATTERN is found, 1 otherwise\\n\\t-v\\tSelect non-matching lines\\n\\t-s\\tSuppress open and read errors\\n\\t-r\\tRecurse\\n\\t-R\\tRecurse and dereference symlinks\\n\\t-i\\tIgnore case\\n\\t-w\\tMatch whole words only\\n\\t-x\\tMatch whole lines only\\n\\t-F\\tPATTERN is a literal (not regexp)\\n\\t-E\\tPATTERN is an extended regexp\\n\\t-m N\\tMatch up to N times per file\\n\\t-A N\\tPrint N lines of trailing context\\n\\t-B N\\tPrint N lines of leading context\\n\\t-C N\\tSame as \\u0027-A N -B N\\u0027\\n\\t-e PTRN\\tPattern to match\\n\\t-f FILE\\tRead pattern from file\\n\"\n}",
+   "extra": {
+    "raw_output": "grep: unrecognized option: exclude-dir=node_modules\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\n\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\n\nSearch for PATTERN in FILEs (or stdin)\n\n\t-H\tAdd 'filename:' prefix\n\t-h\tDo not add 'filename:' prefix\n\t-n\tAdd 'line_no:' prefix\n\t-l\tShow only names of files that match\n\t-L\tShow only names of files that don't match\n\t-c\tShow only count of matching lines\n\t-o\tShow only the matching part of line\n\t-q\tQuiet. Return 0 if PATTERN is found, 1 otherwise\n\t-v\tSelect non-matching lines\n\t-s\tSuppress open and read errors\n\t-r\tRecurse\n\t-R\tRecurse and dereference symlinks\n\t-i\tIgnore case\n\t-w\tMatch whole words only\n\t-x\tMatch whole lines only\n\t-F\tPATTERN is a literal (not regexp)\n\t-E\tPATTERN is an extended regexp\n\t-m N\tMatch up to N times per file\n\t-A N\tPrint N lines of trailing context\n\t-B N\tPrint N lines of leading context\n\t-C N\tSame as '-A N -B N'\n\t-e PTRN\tPattern to match\n\t-f FILE\tRead pattern from file\n",
+    "returncode": 0,
+    "timestamp": 1795772351.837732,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01KuT75t7XXTFWMgsPduNZGq",
+   "role": "tool"
+  },
+  {
+   "content": "This system's grep is BusyBox, so I'll use `find` with a plain grep instead.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 1,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && find . -path ./node_modules -prune -o -type f \\\\( -name \\\"*.ts\\\" -o -name \\\"*.tsx\\\" \\\\) -print | xargs grep -l \\\"useLinkInner\\\" 2>/dev/null | grep -v node_modules\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01JrjNNVJRUKPpzW7oqtFPLP",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && find . -path ./node_modules -prune -o -type f \\( -name \"*.ts\" -o -name \"*.tsx\" \\) -print | xargs grep -l \"useLinkInner\" 2>/dev/null | grep -v node_modules",
+      "tool_call_id": "toolu_01JrjNNVJRUKPpzW7oqtFPLP"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-3015d174-153d-421b-b151-4878b443c367",
+     "created": 1795772352,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "This system's grep is BusyBox, so I'll use `find` with a plain grep instead.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 1,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && find . -path ./node_modules -prune -o -type f \\\\( -name \\\"*.ts\\\" -o -name \\\"*.tsx\\\" \\\\) -print | xargs grep -l \\\"useLinkInner\\\" 2>/dev/null | grep -v node_modules\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01JrjNNVJRUKPpzW7oqtFPLP",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 156,
+      "prompt_tokens": 3637,
+      "total_tokens": 3793,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 156
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 721,
+       "cached_tokens": 2914,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 721,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 721,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 721,
+      "cache_read_input_tokens": 2914,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000197465,
+    "timestamp": 1795772352.9061382
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"./applications/drive/src/app/store/_links/useLink.test.ts\\n./applications/drive/src/app/store/_links/useLink.ts\\n\"\n}",
+   "extra": {
+    "raw_output": "./applications/drive/src/app/store/_links/useLink.test.ts\n./applications/drive/src/app/store/_links/useLink.ts\n",
+    "returncode": 0,
+    "timestamp": 1795772353.48695,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01JrjNNVJRUKPpzW7oqtFPLP",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && ls && cat useLink.ts && cat useLink.test.ts | head -150\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01BDpqnAjDdMkt1iSVmt6TbN",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app/applications/drive/src/app/store/_links && ls && cat useLink.ts && cat useLink.test.ts | head -150",
+      "tool_call_id": "toolu_01BDpqnAjDdMkt1iSVmt6TbN"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-5103092b-f7f1-4c75-a23d-35c0ab2b0cea",
+     "created": 1795772354,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && ls && cat useLink.ts && cat useLink.test.ts | head -150\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01BDpqnAjDdMkt1iSVmt6TbN",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 91,
+      "prompt_tokens": 3868,
+      "total_tokens": 3959,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 91
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 231,
+       "cached_tokens": 3635,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 231,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 231,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 231,
+      "cache_read_input_tokens": 3635,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000110925,
+    "timestamp": 1795772354.266041
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output_head\": \"extendedAttributes.test.ts\\nextendedAttributes.ts\\nindex.tsx\\ninterface.ts\\nlink.test.ts\\nlink.ts\\nuseLink.test.ts\\nuseLink.ts\\nuseLinkActions.ts\\nuseLinks.ts\\nuseLinksActions.test.ts\\nuseLinksActions.ts\\nuseLinksKeys.test.tsx\\nuseLinksKeys.tsx\\nuseLinksListing\\nuseLinksState.test.tsx\\nuseLinksState.tsx\\nvalidation.ts\\nimport { fromUnixTime, isAfter } from \\u0027date-fns\\u0027;\\nimport { c } from \\u0027ttag\\u0027;\\n\\nimport { CryptoProxy, PrivateKeyReference, SessionKey, VERIFICATION_STATUS } from \\u0027@proton/crypto\\u0027;\\nimport { queryFileRevisionThumbnail } from \\u0027@proton/shared/lib/api/drive/files\\u0027;\\nimport { queryGetLink } from \\u0027@proton/shared/lib/api/drive/link\\u0027;\\nimport { base64StringToUint8Array } from \\u0027@proton/shared/lib/helpers/encoding\\u0027;\\nimport { DriveFileRevisionThumbnailResult } from \\u0027@proton/shared/lib/interfaces/drive/file\\u0027;\\nimport { LinkMetaResult } from \\u0027@proton/shared/lib/interfaces/drive/link\\u0027;\\nimport { decryptSigned } from \\u0027@proton/shared/lib/keys/driveKeys\\u0027;\\nimport { decryptPassphrase, getDecryptedSessionKey } from \\u0027@proton/shared/lib/keys/drivePassphrase\\u0027;\\n\\nimport { linkMetaToEncryptedLink, useDebouncedRequest } from \\u0027../_api\\u0027;\\nimport { useDriveCrypto } from \\u0027../_crypto\\u0027;\\nimport { useShare } from \\u0027../_shares\\u0027;\\nimport { useDebouncedFunction } from \\u0027../_utils\\u0027;\\nimport { decryptExtendedAttributes } from \\u0027./extendedAttributes\\u0027;\\nimport { DecryptedLink, EncryptedLink, SignatureIssueLocation, SignatureIssues } from \\u0027./interface\\u0027;\\nimport { isDecryptedLinkSame } from \\u0027./link\\u0027;\\nimport useLinksKeys from \\u0027./useLinksKeys\\u0027;\\nimport useLinksState from \\u0027./useLinksState\\u0027;\\n\\nexport default function useLink() {\\n    const linksKeys = useLinksKeys();\\n    const linksState = useLinksState();\\n    const { getVerificationKey } = useDriveCrypto();\\n    const { getSharePrivateKey } = useShare();\\n\\n    const debouncedRequest = useDebouncedRequest();\\n    const fetchLink = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cEncryptedLink\\u003e =\\u003e {\\n        const { Link } = await debouncedRequest\\u003cLinkMetaResult\\u003e(\\n            {\\n                ...queryGetLink(shareId, linkId),\\n                // Ignore HTTP errors (e.g. \\\"Not Found\\\", \\\"Unprocessable Entity\\\"\\n                // etc). Not every `fetchLink` call relates to a user action\\n                // (it might be a helper function for a background job). Hence,\\n                // there are potential cases when displaying such messages will\\n                // confuse the user. Every higher-level caller should handle it\\n                //based on the context.\\n                silence: true,\\n            },\\n            abortSignal\\n        );\\n        return linkMetaToEncryptedLink(Link, shareId);\\n    };\\n\\n    return useLinkInner(\\n        fetchLink,\\n        linksKeys,\\n        linksState,\\n        getVerificationKey,\\n        getSharePrivateKey,\\n        CryptoProxy.importPrivateKey\\n    );\\n}\\n\\nexport function useLinkInner(\\n    fetchLink: (abortSignal: AbortSignal, shareId: string, linkId: string) =\\u003e Promise\\u003cEncryptedLink\\u003e,\\n    linksKeys: Pick\\u003c\\n        ReturnType\\u003ctypeof useLinksKeys\\u003e,\\n        | \\u0027getPassphrase\\u0027\\n        | \\u0027setPassphrase\\u0027\\n        | \\u0027getPassphraseSessionKey\\u0027\\n        | \\u0027setPassphraseSessionKey\\u0027\\n        | \\u0027getPrivateKey\\u0027\\n        | \\u0027setPrivateKey\\u0027\\n        | \\u0027getSessionKey\\u0027\\n        | \\u0027setSessionKey\\u0027\\n        | \\u0027getHashKey\\u0027\\n        | \\u0027setHashKey\\u0027\\n    \\u003e,\\n    linksState: Pick\\u003cReturnType\\u003ctypeof useLinksState\\u003e, \\u0027getLink\\u0027 | \\u0027setLinks\\u0027 | \\u0027setCachedThumbnail\\u0027\\u003e,\\n    getVerificationKey: ReturnType\\u003ctypeof useDriveCrypto\\u003e[\\u0027getVerificationKey\\u0027],\\n    getSharePrivateKey: ReturnType\\u003ctypeof useShare\\u003e[\\u0027getSharePrivateKey\\u0027],\\n    importPrivateKey: typeof CryptoProxy.importPrivateKey // passed as arg for easier mocking when testing\\n) {\\n    const debouncedFunction = useDebouncedFunction();\\n    const debouncedRequest = useDebouncedRequest();\\n\\n    const handleSignatureCheck = (\\n        shareId: string,\\n        encryptedLink: EncryptedLink,\\n        location: SignatureIssueLocation,\\n        verified: VERIFICATION_STATUS\\n    ) =\\u003e {\\n        if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\\n            const signatureIssues: SignatureIssues = {};\\n            signatureIssues[location] = verified;\\n            linksState.setLinks(shareId, [\\n                {\\n                    encrypted: {\\n                        ...encryptedLink,\\n                        signatureIssues,\\n                    },\\n                },\\n            ]);\\n        }\\n    };\\n\\n    /**\\n     * debouncedFunctionDecorator wraps original callback with debouncedFunction\\n     * to ensure that if even two or more calls with the same parameters are\\n     * executed only once. E.g., to not decrypt the same link keys twice.\\n     */\\n    const debouncedFunctionDecorator = \\u003cT\\u003e(\\n        cacheKey: string,\\n        callback: (abortSignal: AbortSignal, shareId: string, linkId: string) =\\u003e Promise\\u003cT\\u003e\\n    ): ((abortSignal: AbortSignal, shareId: string, linkId: string) =\\u003e Promise\\u003cT\\u003e) =\\u003e {\\n        const wrapper = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cT\\u003e =\\u003e\",\n  \"output_tail\": \"/lib/keys/drivePassphrase\\u0027);\\n\\nconst mockRequst = jest.fn();\\njest.mock(\\u0027../_api/useDebouncedRequest\\u0027, () =\\u003e {\\n    const useDebouncedRequest = () =\\u003e {\\n        return mockRequst;\\n    };\\n    return useDebouncedRequest;\\n});\\n\\njest.mock(\\u0027../_utils/useDebouncedFunction\\u0027, () =\\u003e {\\n    const useDebouncedFunction = () =\\u003e {\\n        return (wrapper: any) =\\u003e wrapper();\\n    };\\n    return useDebouncedFunction;\\n});\\n\\ndescribe(\\u0027useLink\\u0027, () =\\u003e {\\n    const mockFetchLink = jest.fn();\\n    const mockLinksKeys = {\\n        getPassphrase: jest.fn(),\\n        setPassphrase: jest.fn(),\\n        getPassphraseSessionKey: jest.fn(),\\n        setPassphraseSessionKey: jest.fn(),\\n        getPrivateKey: jest.fn(),\\n        setPrivateKey: jest.fn(),\\n        getSessionKey: jest.fn(),\\n        setSessionKey: jest.fn(),\\n        getHashKey: jest.fn(),\\n        setHashKey: jest.fn(),\\n    };\\n    const mockLinksState = {\\n        getLink: jest.fn(),\\n        setLinks: jest.fn(),\\n        setCachedThumbnail: jest.fn(),\\n    };\\n    const mockGetVerificationKey = jest.fn();\\n    const mockGetSharePrivateKey = jest.fn();\\n    const mockDecryptPrivateKey = jest.fn();\\n\\n    const abortSignal = new AbortController().signal;\\n\\n    let hook: {\\n        current: ReturnType\\u003ctypeof useLinkInner\\u003e;\\n    };\\n\\n    beforeEach(() =\\u003e {\\n        jest.resetAllMocks();\\n\\n        global.URL.createObjectURL = jest.fn(() =\\u003e \\u0027blob:objecturl\\u0027);\\n\\n        // @ts-ignore\\n        decryptSigned.mockImplementation(({ armoredMessage }) =\\u003e\\n            Promise.resolve({ data: `dec:${armoredMessage}`, verified: 1 })\\n        );\\n        // @ts-ignore\\n        decryptPassphrase.mockImplementation(({ armoredPassphrase }) =\\u003e\\n            Promise.resolve({\\n                decryptedPassphrase: `decPass:${armoredPassphrase}`,\\n                sessionKey: `sessionKey:${armoredPassphrase}`,\\n                verified: 1,\\n            })\\n        );\\n        mockGetSharePrivateKey.mockImplementation((_, shareId) =\\u003e `privateKey:${shareId}`);\\n        mockDecryptPrivateKey.mockImplementation(({ armoredKey: nodeKey }) =\\u003e `privateKey:${nodeKey}`);\\n\\n        const { result } = renderHook(() =\\u003e\\n            useLinkInner(\\n                mockFetchLink,\\n                mockLinksKeys,\\n                mockLinksState,\\n                mockGetVerificationKey,\\n                mockGetSharePrivateKey,\\n                mockDecryptPrivateKey\\n            )\\n        );\\n        hook = result;\\n    });\\n\\n    it(\\u0027returns decrypted version from the cache\\u0027, async () =\\u003e {\\n        const item = { name: \\u0027name\\u0027 };\\n        mockLinksState.getLink.mockReturnValue({ decrypted: item });\\n        await act(async () =\\u003e {\\n            const link = hook.current.getLink(abortSignal, \\u0027shareId\\u0027, \\u0027linkId\\u0027);\\n            await expect(link).resolves.toMatchObject(item);\\n        });\\n        expect(mockLinksState.getLink).toBeCalledWith(\\u0027shareId\\u0027, \\u0027linkId\\u0027);\\n        expect(mockFetchLink).not.toBeCalled();\\n    });\\n\\n    it(\\u0027decrypts when missing decrypted version in the cache\\u0027, async () =\\u003e {\\n        mockLinksState.getLink.mockReturnValue({\\n            encrypted: { linkId: \\u0027linkId\\u0027, parentLinkId: undefined, name: \\u0027name\\u0027 },\\n        });\\n        await act(async () =\\u003e {\\n            const link = hook.current.getLink(abortSignal, \\u0027shareId\\u0027, \\u0027linkId\\u0027);\\n            await expect(link).resolves.toMatchObject({\\n                linkId: \\u0027linkId\\u0027,\\n                name: \\u0027dec:name\\u0027,\\n            });\\n        });\\n        expect(mockLinksState.getLink).toBeCalledWith(\\u0027shareId\\u0027, \\u0027linkId\\u0027);\\n        expect(mockFetchLink).not.toBeCalled();\\n    });\\n\\n    it(\\u0027decrypts link with parent link\\u0027, async () =\\u003e {\\n        const generateLink = (id: string, parentId?: string) =\\u003e {\\n            return {\\n                linkId: `${id}`,\\n                parentLinkId: parentId,\\n                name: `name ${id}`,\\n                nodeKey: `nodeKey ${id}`,\\n                nodePassphrase: `nodePassphrase ${id}`,\\n            };\\n        };\\n        const links = {\\n            root: generateLink(\\u0027root\\u0027),\\n            parent: generateLink(\\u0027parent\\u0027, \\u0027root\\u0027),\\n            link: generateLink(\\u0027link\\u0027, \\u0027parent\\u0027),\\n        };\\n        // @ts-ignore\\n        mockLinksState.getLink.mockImplementation((_, linkId) =\\u003e ({ encrypted: links[linkId] }));\\n\\n        await act(async () =\\u003e {\\n            const link = hook.current.getLink(abortSignal, \\u0027shareId\\u0027, \\u0027link\\u0027);\\n            await expect(link).resolves.toMatchObject({\\n                linkId: \\u0027link\\u0027,\\n                name: \\u0027dec:name link\\u0027,\\n            });\\n        });\\n\\n        expect(mockFetchLink).not.toBeCalled();\\n        expect(mockLinksState.getLink.mock.calls.map(([, linkId]) =\\u003e linkId)).toMatchObject([\\n            \\u0027link\\u0027, // Called by getLink.\\n            \\u0027parent\\u0027, // Called by getLinkPrivateKey.\\n            \\u0027parent\\u0027, // Called by getLinkPassphraseAndSessionKey.\\n            \\u0027root\\u0027, // Called by getLinkPrivateKey.\\n            \\u0027root\\u0027, // Called by getLinkPassphraseAndSessionKey.\\n        ]);\\n        // Decrypt passphrases so we can decrypt private keys for the root and the parent.\\n        // @ts-ignore\\n\",\n  \"elided_chars\": 20217,\n  \"warning\": \"Output too long.\"\n}",
+   "extra": {
+    "raw_output": "extendedAttributes.test.ts\nextendedAttributes.ts\nindex.tsx\ninterface.ts\nlink.test.ts\nlink.ts\nuseLink.test.ts\nuseLink.ts\nuseLinkActions.ts\nuseLinks.ts\nuseLinksActions.test.ts\nuseLinksActions.ts\nuseLinksKeys.test.tsx\nuseLinksKeys.tsx\nuseLinksListing\nuseLinksState.test.tsx\nuseLinksState.tsx\nvalidation.ts\nimport { fromUnixTime, isAfter } from 'date-fns';\nimport { c } from 'ttag';\n\nimport { CryptoProxy, PrivateKeyReference, SessionKey, VERIFICATION_STATUS } from '@proton/crypto';\nimport { queryFileRevisionThumbnail } from '@proton/shared/lib/api/drive/files';\nimport { queryGetLink } from '@proton/shared/lib/api/drive/link';\nimport { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\nimport { DriveFileRevisionThumbnailResult } from '@proton/shared/lib/interfaces/drive/file';\nimport { LinkMetaResult } from '@proton/shared/lib/interfaces/drive/link';\nimport { decryptSigned } from '@proton/shared/lib/keys/driveKeys';\nimport { decryptPassphrase, getDecryptedSessionKey } from '@proton/shared/lib/keys/drivePassphrase';\n\nimport { linkMetaToEncryptedLink, useDebouncedRequest } from '../_api';\nimport { useDriveCrypto } from '../_crypto';\nimport { useShare } from '../_shares';\nimport { useDebouncedFunction } from '../_utils';\nimport { decryptExtendedAttributes } from './extendedAttributes';\nimport { DecryptedLink, EncryptedLink, SignatureIssueLocation, SignatureIssues } from './interface';\nimport { isDecryptedLinkSame } from './link';\nimport useLinksKeys from './useLinksKeys';\nimport useLinksState from './useLinksState';\n\nexport default function useLink() {\n    const linksKeys = useLinksKeys();\n    const linksState = useLinksState();\n    const { getVerificationKey } = useDriveCrypto();\n    const { getSharePrivateKey } = useShare();\n\n    const debouncedRequest = useDebouncedRequest();\n    const fetchLink = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<EncryptedLink> => {\n        const { Link } = await debouncedRequest<LinkMetaResult>(\n            {\n                ...queryGetLink(shareId, linkId),\n                // Ignore HTTP errors (e.g. \"Not Found\", \"Unprocessable Entity\"\n                // etc). Not every `fetchLink` call relates to a user action\n                // (it might be a helper function for a background job). Hence,\n                // there are potential cases when displaying such messages will\n                // confuse the user. Every higher-level caller should handle it\n                //based on the context.\n                silence: true,\n            },\n            abortSignal\n        );\n        return linkMetaToEncryptedLink(Link, shareId);\n    };\n\n    return useLinkInner(\n        fetchLink,\n        linksKeys,\n        linksState,\n        getVerificationKey,\n        getSharePrivateKey,\n        CryptoProxy.importPrivateKey\n    );\n}\n\nexport function useLinkInner(\n    fetchLink: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\n    linksKeys: Pick<\n        ReturnType<typeof useLinksKeys>,\n        | 'getPassphrase'\n        | 'setPassphrase'\n        | 'getPassphraseSessionKey'\n        | 'setPassphraseSessionKey'\n        | 'getPrivateKey'\n        | 'setPrivateKey'\n        | 'getSessionKey'\n        | 'setSessionKey'\n        | 'getHashKey'\n        | 'setHashKey'\n    >,\n    linksState: Pick<ReturnType<typeof useLinksState>, 'getLink' | 'setLinks' | 'setCachedThumbnail'>,\n    getVerificationKey: ReturnType<typeof useDriveCrypto>['getVerificationKey'],\n    getSharePrivateKey: ReturnType<typeof useShare>['getSharePrivateKey'],\n    importPrivateKey: typeof CryptoProxy.importPrivateKey // passed as arg for easier mocking when testing\n) {\n    const debouncedFunction = useDebouncedFunction();\n    const debouncedRequest = useDebouncedRequest();\n\n    const handleSignatureCheck = (\n        shareId: string,\n        encryptedLink: EncryptedLink,\n        location: SignatureIssueLocation,\n        verified: VERIFICATION_STATUS\n    ) => {\n        if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n            const signatureIssues: SignatureIssues = {};\n            signatureIssues[location] = verified;\n            linksState.setLinks(shareId, [\n                {\n                    encrypted: {\n                        ...encryptedLink,\n                        signatureIssues,\n                    },\n                },\n            ]);\n        }\n    };\n\n    /**\n     * debouncedFunctionDecorator wraps original callback with debouncedFunction\n     * to ensure that if even two or more calls with the same parameters are\n     * executed only once. E.g., to not decrypt the same link keys twice.\n     */\n    const debouncedFunctionDecorator = <T>(\n        cacheKey: string,\n        callback: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<T>\n    ): ((abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<T>) => {\n        const wrapper = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<T> => {\n            return debouncedFunction(\n                async (abortSignal: AbortSignal) => {\n                    return callback(abortSignal, shareId, linkId);\n                },\n                [cacheKey, shareId, linkId],\n                abortSignal\n            );\n        };\n        return wrapper;\n    };\n\n    const getEncryptedLink = debouncedFunctionDecorator(\n        'getEncryptedLink',\n        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<EncryptedLink> => {\n            const cachedLink = linksState.getLink(shareId, linkId);\n            if (cachedLink) {\n                return cachedLink.encrypted;\n            }\n\n            const link = await fetchLink(abortSignal, shareId, linkId);\n            linksState.setLinks(shareId, [{ encrypted: link }]);\n            return link;\n        }\n    );\n\n    /**\n     * getLinkPassphraseAndSessionKey returns the passphrase with session key\n     * used for locking the private key.\n     */\n    const getLinkPassphraseAndSessionKey = debouncedFunctionDecorator(\n        'getLinkPassphraseAndSessionKey',\n        async (\n            abortSignal: AbortSignal,\n            shareId: string,\n            linkId: string\n        ): Promise<{ passphrase: string; passphraseSessionKey: SessionKey }> => {\n            const passphrase = linksKeys.getPassphrase(shareId, linkId);\n            const sessionKey = linksKeys.getPassphraseSessionKey(shareId, linkId);\n            if (passphrase && sessionKey) {\n                return { passphrase, passphraseSessionKey: sessionKey };\n            }\n\n            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n            const parentPrivateKeyPromise = encryptedLink.parentLinkId\n                ? // eslint-disable-next-line @typescript-eslint/no-use-before-define\n                  getLinkPrivateKey(abortSignal, shareId, encryptedLink.parentLinkId)\n                : getSharePrivateKey(abortSignal, shareId);\n            const [parentPrivateKey, addressPublicKey] = await Promise.all([\n                parentPrivateKeyPromise,\n                getVerificationKey(encryptedLink.signatureAddress),\n            ]);\n            const {\n                decryptedPassphrase,\n                sessionKey: passphraseSessionKey,\n                verified,\n            } = await decryptPassphrase({\n                armoredPassphrase: encryptedLink.nodePassphrase,\n                armoredSignature: encryptedLink.nodePassphraseSignature,\n                privateKeys: [parentPrivateKey],\n                publicKeys: addressPublicKey,\n                validateSignature: false,\n            });\n\n            handleSignatureCheck(shareId, encryptedLink, 'passphrase', verified);\n\n            linksKeys.setPassphrase(shareId, linkId, decryptedPassphrase);\n            linksKeys.setPassphraseSessionKey(shareId, linkId, passphraseSessionKey);\n            return {\n                passphrase: decryptedPassphrase,\n                passphraseSessionKey,\n            };\n        }\n    );\n\n    /**\n     * getLinkPrivateKey returns the private key used for link meta data encryption.\n     */\n    const getLinkPrivateKey = debouncedFunctionDecorator(\n        'getLinkPrivateKey',\n        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<PrivateKeyReference> => {\n            let privateKey = linksKeys.getPrivateKey(shareId, linkId);\n            if (privateKey) {\n                return privateKey;\n            }\n\n            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n            const { passphrase } = await getLinkPassphraseAndSessionKey(abortSignal, shareId, linkId);\n            privateKey = await importPrivateKey({ armoredKey: encryptedLink.nodeKey, passphrase });\n\n            linksKeys.setPrivateKey(shareId, linkId, privateKey);\n            return privateKey;\n        }\n    );\n\n    /**\n     * getLinkSessionKey returns the session key used for block encryption.\n     */\n    const getLinkSessionKey = debouncedFunctionDecorator(\n        'getLinkSessionKey',\n        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<SessionKey> => {\n            let sessionKey = linksKeys.getSessionKey(shareId, linkId);\n            if (sessionKey) {\n                return sessionKey;\n            }\n\n            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n            if (!encryptedLink.contentKeyPacket) {\n                // This is dev error, should not happen in the wild.\n                throw new Error('Content key is available only in file context');\n            }\n\n            const privateKey = await getLinkPrivateKey(abortSignal, shareId, linkId);\n            const blockKeys = base64StringToUint8Array(encryptedLink.contentKeyPacket);\n            sessionKey = await getDecryptedSessionKey({\n                data: blockKeys,\n                privateKeys: privateKey,\n            });\n\n            if (encryptedLink.contentKeyPacketSignature) {\n                const publicKeys = [privateKey, ...(await getVerificationKey(encryptedLink.signatureAddress))];\n                const { verified } = await CryptoProxy.verifyMessage({\n                    binaryData: sessionKey.data,\n                    verificationKeys: publicKeys,\n                    armoredSignature: encryptedLink.contentKeyPacketSignature,\n                });\n                // iOS signed content key instead of session key in the past.\n                // Therefore we need to check that as well until we migrate\n                // old files.\n                if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n                    const { verified: blockKeysVerified } = await CryptoProxy.verifyMessage({\n                        binaryData: blockKeys,\n                        verificationKeys: publicKeys,\n                        armoredSignature: encryptedLink.contentKeyPacketSignature,\n                    });\n                    if (blockKeysVerified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n                        // If even fall back solution does not succeed, report\n                        // the original verified status of the session key as\n                        // that one is the one we want to verify here.\n                        handleSignatureCheck(shareId, encryptedLink, 'contentKeyPacket', verified);\n                    }\n                }\n            }\n\n            linksKeys.setSessionKey(shareId, linkId, sessionKey);\n            return sessionKey;\n        }\n    );\n\n    /**\n     * getLinkHashKey returns the hash key used for checking name collisions.\n     */\n    const getLinkHashKey = debouncedFunctionDecorator(\n        'getLinkHashKey',\n        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<Uint8Array> => {\n            let cachedHashKey = linksKeys.getHashKey(shareId, linkId);\n            if (cachedHashKey) {\n                return cachedHashKey;\n            }\n\n            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n            if (!encryptedLink.nodeHashKey) {\n                // This is dev error, should not happen in the wild.\n                throw new Error('Hash key is available only in folder context');\n            }\n\n            const [privateKey, addressPrivateKey] = await Promise.all([\n                getLinkPrivateKey(abortSignal, shareId, linkId),\n                getVerificationKey(encryptedLink.signatureAddress),\n            ]);\n            // In the past we had misunderstanding what key is used to sign\n            // hash key. Originally it meant to be node key, which web used\n            // for all links besides the root one, where address key was\n            // used instead. Similarly, iOS or Android used address key for\n            // all links. Latest versions should use node key in all cases\n            // but we accept also address key. Its still signed with valid\n            // key. In future we might re-sign bad links so we can get rid\n            // of this.\n            const publicKey = [privateKey, ...addressPrivateKey];\n            const { data: hashKey, verified } = await decryptSigned({\n                armoredMessage: encryptedLink.nodeHashKey,\n                privateKey,\n                publicKey,\n                format: 'binary',\n            });\n\n            if (\n                verified === VERIFICATION_STATUS.SIGNED_AND_INVALID ||\n                // The hash was not signed until Beta 17 (DRVWEB-1219).\n                (verified === VERIFICATION_STATUS.NOT_SIGNED &&\n                    isAfter(fromUnixTime(encryptedLink.createTime), new Date(2021, 7, 1)))\n            ) {\n                handleSignatureCheck(shareId, encryptedLink, 'hash', verified);\n            }\n\n            linksKeys.setHashKey(shareId, linkId, hashKey);\n            return hashKey;\n        }\n    );\n\n    /**\n     * decryptLink decrypts provided `encryptedLink`. The result is not stored\n     * anywhere, only returned back.\n     */\n    const decryptLink = async (\n        abortSignal: AbortSignal,\n        shareId: string,\n        encryptedLink: EncryptedLink\n    ): Promise<DecryptedLink> => {\n        return debouncedFunction(\n            async (abortSignal: AbortSignal): Promise<DecryptedLink> => {\n                const namePromise = decryptSigned({\n                    armoredMessage: encryptedLink.name,\n                    privateKey: !encryptedLink.parentLinkId\n                        ? await getSharePrivateKey(abortSignal, shareId)\n                        : await getLinkPrivateKey(abortSignal, shareId, encryptedLink.parentLinkId),\n                    // nameSignatureAddress is missing for some old files.\n                    // Fallback to signatureAddress might result in failed\n                    // signature check, but no one reported it so far so\n                    // we should be good. Important is that user can access\n                    // the file and the verification do not hard fail.\n                    // If we find out that it doesnt work for some user,\n                    // we could skip the verification instead. But the best\n                    // would be to fix it properly in the database.\n                    publicKey: await getVerificationKey(\n                        encryptedLink.nameSignatureAddress || encryptedLink.signatureAddress\n                    ),\n                }).then(({ data, verified }) => ({ name: data, nameVerified: verified }));\n\n                const fileModifyTimePromise = !encryptedLink.xAttr\n                    ? {\n                          fileModifyTime: encryptedLink.metaDataModifyTime,\n                          fileModifyTimeVerified: VERIFICATION_STATUS.SIGNED_AND_VALID,\n                      }\n                    : getLinkPrivateKey(abortSignal, shareId, encryptedLink.linkId)\n                          .then(async (privateKey) =>\n                              decryptExtendedAttributes(\n                                  encryptedLink.xAttr,\n                                  privateKey,\n                                  // Files have signature address on the revision.\n                                  // Folders have signature address on the link itself.\n                                  await getVerificationKey(\n                                      encryptedLink.activeRevision?.signatureAddress || encryptedLink.signatureAddress\n                                  )\n                              )\n                          )\n                          .then(({ xattrs, verified }) => ({\n                              fileModifyTime: xattrs.Common.ModificationTime || encryptedLink.metaDataModifyTime,\n                              fileModifyTimeVerified: verified,\n                          }));\n\n                const [{ name, nameVerified }, { fileModifyTime, fileModifyTimeVerified }] = await Promise.all([\n                    namePromise,\n                    fileModifyTimePromise,\n                ]);\n\n                const signatureIssues: SignatureIssues = {};\n                if (\n                    nameVerified === VERIFICATION_STATUS.SIGNED_AND_INVALID ||\n                    // The name was not signed until Beta 3 (DRVWEB-673).\n                    (nameVerified === VERIFICATION_STATUS.NOT_SIGNED &&\n                        isAfter(fromUnixTime(encryptedLink.createTime), new Date(2021, 0, 1)))\n                ) {\n                    signatureIssues.name = nameVerified;\n                }\n                if (fileModifyTimeVerified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n                    signatureIssues.xattrs = fileModifyTimeVerified;\n                }\n\n                return {\n                    ...encryptedLink,\n                    encryptedName: encryptedLink.name,\n                    // Private app doesn't show root anywhere besides few\n                    // places like move files dialog. When folder is shared\n                    // though, the public app should display the real name\n                    // provided by user.\n                    // This is not an ideal solution as folder named \"root\"\n                    // by user would be translated to My files, but that's\n                    // minor issue. In the future this would be better solved\n                    // by detecting if share or token is used.\n                    name: name === 'root' && !encryptedLink.parentLinkId ? c('Title').t`My files` : name,\n                    fileModifyTime: fileModifyTime,\n                    signatureIssues: Object.keys(signatureIssues).length > 0 ? signatureIssues : undefined,\n                };\n            },\n            ['decryptLink', shareId, encryptedLink.linkId],\n            abortSignal\n        );\n    };\n\n    /**\n     * getLInk provides decrypted link. If the cached link is available, it is\n     * returned right away. In other cases it might first fetch link from API,\n     * or just decrypt the encrypted cached one. If the decrypted link is stale\n     * (that means new version of encrypted link was fetched but not decrypted\n     * yet), it is first re-decrypted.\n     */\n    const getLink = debouncedFunctionDecorator(\n        'getLink',\n        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<DecryptedLink> => {\n            const cachedLink = linksState.getLink(shareId, linkId);\n            if (cachedLink && cachedLink.decrypted && !cachedLink.decrypted.isStale) {\n                return cachedLink.decrypted;\n            }\n\n            // Do not use getEncryptedLink - that adds it to cache right away.\n            // Lets optimise it by updating store with both versions in one go.\n            const encrypted = cachedLink?.encrypted\n                ? cachedLink?.encrypted\n                : await fetchLink(abortSignal, shareId, linkId);\n            const decrypted = await decryptLink(abortSignal, shareId, encrypted);\n\n            linksState.setLinks(shareId, [{ encrypted, decrypted }]);\n            return decrypted;\n        }\n    );\n\n    /**\n     * loadFreshLink always fetches the fresh link meta data from API, but\n     * the decryption is done only when its needed. Anyway, this should be\n     * used only when really needed, for example, if we need to make sure if\n     * the link doesn't have any shared link already before creating new one.\n     */\n    const loadFreshLink = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<DecryptedLink> => {\n        const cachedLink = linksState.getLink(shareId, linkId);\n        const encryptedLink = await fetchLink(abortSignal, shareId, linkId);\n        const decryptedLink =\n            cachedLink && isDecryptedLinkSame(cachedLink.encrypted, encryptedLink)\n                ? undefined\n                : await decryptLink(abortSignal, shareId, encryptedLink);\n\n        linksState.setLinks(shareId, [{ encrypted: encryptedLink, decrypted: decryptedLink }]);\n        return linksState.getLink(shareId, linkId)?.decrypted as DecryptedLink;\n    };\n\n    /**\n     * loadLinkThumbnail gets thumbnail URL either from cached link or fetches\n     * it from API, then downloads the thumbnail block and decrypts it using\n     * `downloadCallback`, and finally creates local URL to it which is set to\n     * the cached link.\n     */\n    const loadLinkThumbnail = async (\n        abortSignal: AbortSignal,\n        shareId: string,\n        linkId: string,\n        downloadCallback: (\n            downloadUrl: string,\n            downloadToken: string\n        ) => Promise<{ contents: Promise<Uint8Array[]>; verifiedPromise: Promise<VERIFICATION_STATUS> }>\n    ): Promise<string | undefined> => {\n        const link = await getLink(abortSignal, shareId, linkId);\n        if (link.cachedThumbnailUrl || !link.hasThumbnail || !link.activeRevision) {\n            return link.cachedThumbnailUrl;\n        }\n\n        let downloadInfo = {\n            isFresh: false,\n            downloadUrl: link.activeRevision.thumbnail?.bareUrl,\n            downloadToken: link.activeRevision.thumbnail?.token,\n        };\n\n        const loadDownloadUrl = async (activeRevisionId: string) => {\n            const res = (await debouncedRequest(\n                queryFileRevisionThumbnail(shareId, linkId, activeRevisionId)\n            )) as DriveFileRevisionThumbnailResult;\n            return {\n                isFresh: true,\n                downloadUrl: res.ThumbnailBareURL,\n                downloadToken: res.ThumbnailToken,\n            };\n        };\n\n        const loadThumbnailUrl = async (downloadUrl: string, downloadToken: string): Promise<string> => {\n            const { contents, verifiedPromise } = await downloadCallback(downloadUrl, downloadToken);\n            const data = await contents;\n            const url = URL.createObjectURL(new Blob(data, { type: 'image/jpeg' }));\n            linksState.setCachedThumbnail(shareId, linkId, url);\n\n            const cachedLink = linksState.getLink(shareId, linkId);\n            if (cachedLink) {\n                const verified = await verifiedPromise;\n                handleSignatureCheck(shareId, cachedLink.encrypted, 'thumbnail', verified);\n            }\n\n            return url;\n        };\n\n        if (!downloadInfo.downloadUrl || !downloadInfo.downloadToken) {\n            downloadInfo = await loadDownloadUrl(link.activeRevision.id);\n        }\n\n        if (!downloadInfo.downloadUrl || !downloadInfo.downloadToken) {\n            return;\n        }\n\n        try {\n            return await loadThumbnailUrl(downloadInfo.downloadUrl, downloadInfo.downloadToken);\n        } catch (err) {\n            // Download URL and token can be expired if we used cached version.\n            // We get thumbnail info with the link, but if user don't scroll\n            // to the item before cached version expires, we need to try again\n            // with a loading the new URL and token.\n            if (downloadInfo.isFresh) {\n                throw err;\n            }\n            downloadInfo = await loadDownloadUrl(link.activeRevision.id);\n            if (!downloadInfo.downloadUrl || !downloadInfo.downloadToken) {\n                return;\n            }\n            return await loadThumbnailUrl(downloadInfo.downloadUrl, downloadInfo.downloadToken);\n        }\n    };\n\n    const setSignatureIssues = async (\n        abortSignal: AbortSignal,\n        shareId: string,\n        linkId: string,\n        signatureIssues: SignatureIssues\n    ) => {\n        const link = await getEncryptedLink(abortSignal, shareId, linkId);\n        linksState.setLinks(shareId, [\n            {\n                encrypted: {\n                    ...link,\n                    signatureIssues,\n                },\n            },\n        ]);\n    };\n\n    return {\n        getLinkPassphraseAndSessionKey,\n        getLinkPrivateKey,\n        getLinkSessionKey,\n        getLinkHashKey,\n        decryptLink,\n        getLink,\n        loadFreshLink,\n        loadLinkThumbnail,\n        setSignatureIssues,\n    };\n}\nimport { act, renderHook } from '@testing-library/react-hooks';\n\nimport { decryptSigned } from '@proton/shared/lib/keys/driveKeys';\nimport { decryptPassphrase } from '@proton/shared/lib/keys/drivePassphrase';\n\nimport { useLinkInner } from './useLink';\n\njest.mock('@proton/shared/lib/keys/driveKeys');\n\njest.mock('@proton/shared/lib/keys/drivePassphrase');\n\nconst mockRequst = jest.fn();\njest.mock('../_api/useDebouncedRequest', () => {\n    const useDebouncedRequest = () => {\n        return mockRequst;\n    };\n    return useDebouncedRequest;\n});\n\njest.mock('../_utils/useDebouncedFunction', () => {\n    const useDebouncedFunction = () => {\n        return (wrapper: any) => wrapper();\n    };\n    return useDebouncedFunction;\n});\n\ndescribe('useLink', () => {\n    const mockFetchLink = jest.fn();\n    const mockLinksKeys = {\n        getPassphrase: jest.fn(),\n        setPassphrase: jest.fn(),\n        getPassphraseSessionKey: jest.fn(),\n        setPassphraseSessionKey: jest.fn(),\n        getPrivateKey: jest.fn(),\n        setPrivateKey: jest.fn(),\n        getSessionKey: jest.fn(),\n        setSessionKey: jest.fn(),\n        getHashKey: jest.fn(),\n        setHashKey: jest.fn(),\n    };\n    const mockLinksState = {\n        getLink: jest.fn(),\n        setLinks: jest.fn(),\n        setCachedThumbnail: jest.fn(),\n    };\n    const mockGetVerificationKey = jest.fn();\n    const mockGetSharePrivateKey = jest.fn();\n    const mockDecryptPrivateKey = jest.fn();\n\n    const abortSignal = new AbortController().signal;\n\n    let hook: {\n        current: ReturnType<typeof useLinkInner>;\n    };\n\n    beforeEach(() => {\n        jest.resetAllMocks();\n\n        global.URL.createObjectURL = jest.fn(() => 'blob:objecturl');\n\n        // @ts-ignore\n        decryptSigned.mockImplementation(({ armoredMessage }) =>\n            Promise.resolve({ data: `dec:${armoredMessage}`, verified: 1 })\n        );\n        // @ts-ignore\n        decryptPassphrase.mockImplementation(({ armoredPassphrase }) =>\n            Promise.resolve({\n                decryptedPassphrase: `decPass:${armoredPassphrase}`,\n                sessionKey: `sessionKey:${armoredPassphrase}`,\n                verified: 1,\n            })\n        );\n        mockGetSharePrivateKey.mockImplementation((_, shareId) => `privateKey:${shareId}`);\n        mockDecryptPrivateKey.mockImplementation(({ armoredKey: nodeKey }) => `privateKey:${nodeKey}`);\n\n        const { result } = renderHook(() =>\n            useLinkInner(\n                mockFetchLink,\n                mockLinksKeys,\n                mockLinksState,\n                mockGetVerificationKey,\n                mockGetSharePrivateKey,\n                mockDecryptPrivateKey\n            )\n        );\n        hook = result;\n    });\n\n    it('returns decrypted version from the cache', async () => {\n        const item = { name: 'name' };\n        mockLinksState.getLink.mockReturnValue({ decrypted: item });\n        await act(async () => {\n            const link = hook.current.getLink(abortSignal, 'shareId', 'linkId');\n            await expect(link).resolves.toMatchObject(item);\n        });\n        expect(mockLinksState.getLink).toBeCalledWith('shareId', 'linkId');\n        expect(mockFetchLink).not.toBeCalled();\n    });\n\n    it('decrypts when missing decrypted version in the cache', async () => {\n        mockLinksState.getLink.mockReturnValue({\n            encrypted: { linkId: 'linkId', parentLinkId: undefined, name: 'name' },\n        });\n        await act(async () => {\n            const link = hook.current.getLink(abortSignal, 'shareId', 'linkId');\n            await expect(link).resolves.toMatchObject({\n                linkId: 'linkId',\n                name: 'dec:name',\n            });\n        });\n        expect(mockLinksState.getLink).toBeCalledWith('shareId', 'linkId');\n        expect(mockFetchLink).not.toBeCalled();\n    });\n\n    it('decrypts link with parent link', async () => {\n        const generateLink = (id: string, parentId?: string) => {\n            return {\n                linkId: `${id}`,\n                parentLinkId: parentId,\n                name: `name ${id}`,\n                nodeKey: `nodeKey ${id}`,\n                nodePassphrase: `nodePassphrase ${id}`,\n            };\n        };\n        const links = {\n            root: generateLink('root'),\n            parent: generateLink('parent', 'root'),\n            link: generateLink('link', 'parent'),\n        };\n        // @ts-ignore\n        mockLinksState.getLink.mockImplementation((_, linkId) => ({ encrypted: links[linkId] }));\n\n        await act(async () => {\n            const link = hook.current.getLink(abortSignal, 'shareId', 'link');\n            await expect(link).resolves.toMatchObject({\n                linkId: 'link',\n                name: 'dec:name link',\n            });\n        });\n\n        expect(mockFetchLink).not.toBeCalled();\n        expect(mockLinksState.getLink.mock.calls.map(([, linkId]) => linkId)).toMatchObject([\n            'link', // Called by getLink.\n            'parent', // Called by getLinkPrivateKey.\n            'parent', // Called by getLinkPassphraseAndSessionKey.\n            'root', // Called by getLinkPrivateKey.\n            'root', // Called by getLinkPassphraseAndSessionKey.\n        ]);\n        // Decrypt passphrases so we can decrypt private keys for the root and the parent.\n        // @ts-ignore\n",
+    "returncode": 0,
+    "timestamp": 1795772354.336226,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01BDpqnAjDdMkt1iSVmt6TbN",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && nl -ba useLink.ts | sed -n '75,200p'\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01AoWgDuzGY5Nsmgx1gBLLeJ",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app/applications/drive/src/app/store/_links && nl -ba useLink.ts | sed -n '75,200p'",
+      "tool_call_id": "toolu_01AoWgDuzGY5Nsmgx1gBLLeJ"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-cabf336f-c308-462a-946e-f0449642fd96",
+     "created": 1795772355,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && nl -ba useLink.ts | sed -n '75,200p'\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01AoWgDuzGY5Nsmgx1gBLLeJ",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 87,
+      "prompt_tokens": 9038,
+      "total_tokens": 9125,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 87
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 5170,
+       "cached_tokens": 3866,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 5170,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 5170,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 5170,
+      "cache_read_input_tokens": 3866,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.0007286100000000001,
+    "timestamp": 1795772355.0275068
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"    75\\t    importPrivateKey: typeof CryptoProxy.importPrivateKey // passed as arg for easier mocking when testing\\n    76\\t) {\\n    77\\t    const debouncedFunction = useDebouncedFunction();\\n    78\\t    const debouncedRequest = useDebouncedRequest();\\n    79\\t\\n    80\\t    const handleSignatureCheck = (\\n    81\\t        shareId: string,\\n    82\\t        encryptedLink: EncryptedLink,\\n    83\\t        location: SignatureIssueLocation,\\n    84\\t        verified: VERIFICATION_STATUS\\n    85\\t    ) =\\u003e {\\n    86\\t        if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\\n    87\\t            const signatureIssues: SignatureIssues = {};\\n    88\\t            signatureIssues[location] = verified;\\n    89\\t            linksState.setLinks(shareId, [\\n    90\\t                {\\n    91\\t                    encrypted: {\\n    92\\t                        ...encryptedLink,\\n    93\\t                        signatureIssues,\\n    94\\t                    },\\n    95\\t                },\\n    96\\t            ]);\\n    97\\t        }\\n    98\\t    };\\n    99\\t\\n   100\\t    /**\\n   101\\t     * debouncedFunctionDecorator wraps original callback with debouncedFunction\\n   102\\t     * to ensure that if even two or more calls with the same parameters are\\n   103\\t     * executed only once. E.g., to not decrypt the same link keys twice.\\n   104\\t     */\\n   105\\t    const debouncedFunctionDecorator = \\u003cT\\u003e(\\n   106\\t        cacheKey: string,\\n   107\\t        callback: (abortSignal: AbortSignal, shareId: string, linkId: string) =\\u003e Promise\\u003cT\\u003e\\n   108\\t    ): ((abortSignal: AbortSignal, shareId: string, linkId: string) =\\u003e Promise\\u003cT\\u003e) =\\u003e {\\n   109\\t        const wrapper = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cT\\u003e =\\u003e {\\n   110\\t            return debouncedFunction(\\n   111\\t                async (abortSignal: AbortSignal) =\\u003e {\\n   112\\t                    return callback(abortSignal, shareId, linkId);\\n   113\\t                },\\n   114\\t                [cacheKey, shareId, linkId],\\n   115\\t                abortSignal\\n   116\\t            );\\n   117\\t        };\\n   118\\t        return wrapper;\\n   119\\t    };\\n   120\\t\\n   121\\t    const getEncryptedLink = debouncedFunctionDecorator(\\n   122\\t        \\u0027getEncryptedLink\\u0027,\\n   123\\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cEncryptedLink\\u003e =\\u003e {\\n   124\\t            const cachedLink = linksState.getLink(shareId, linkId);\\n   125\\t            if (cachedLink) {\\n   126\\t                return cachedLink.encrypted;\\n   127\\t            }\\n   128\\t\\n   129\\t            const link = await fetchLink(abortSignal, shareId, linkId);\\n   130\\t            linksState.setLinks(shareId, [{ encrypted: link }]);\\n   131\\t            return link;\\n   132\\t        }\\n   133\\t    );\\n   134\\t\\n   135\\t    /**\\n   136\\t     * getLinkPassphraseAndSessionKey returns the passphrase with session key\\n   137\\t     * used for locking the private key.\\n   138\\t     */\\n   139\\t    const getLinkPassphraseAndSessionKey = debouncedFunctionDecorator(\\n   140\\t        \\u0027getLinkPassphraseAndSessionKey\\u0027,\\n   141\\t        async (\\n   142\\t            abortSignal: AbortSignal,\\n   143\\t            shareId: string,\\n   144\\t            linkId: string\\n   145\\t        ): Promise\\u003c{ passphrase: string; passphraseSessionKey: SessionKey }\\u003e =\\u003e {\\n   146\\t            const passphrase = linksKeys.getPassphrase(shareId, linkId);\\n   147\\t            const sessionKey = linksKeys.getPassphraseSessionKey(shareId, linkId);\\n   148\\t            if (passphrase \\u0026\\u0026 sessionKey) {\\n   149\\t                return { passphrase, passphraseSessionKey: sessionKey };\\n   150\\t            }\\n   151\\t\\n   152\\t            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\\n   153\\t            const parentPrivateKeyPromise = encryptedLink.parentLinkId\\n   154\\t                ? // eslint-disable-next-line @typescript-eslint/no-use-before-define\\n   155\\t                  getLinkPrivateKey(abortSignal, shareId, encryptedLink.parentLinkId)\\n   156\\t                : getSharePrivateKey(abortSignal, shareId);\\n   157\\t            const [parentPrivateKey, addressPublicKey] = await Promise.all([\\n   158\\t                parentPrivateKeyPromise,\\n   159\\t                getVerificationKey(encryptedLink.signatureAddress),\\n   160\\t            ]);\\n   161\\t            const {\\n   162\\t                decryptedPassphrase,\\n   163\\t                sessionKey: passphraseSessionKey,\\n   164\\t                verified,\\n   165\\t            } = await decryptPassphrase({\\n   166\\t                armoredPassphrase: encryptedLink.nodePassphrase,\\n   167\\t                armoredSignature: encryptedLink.nodePassphraseSignature,\\n   168\\t                privateKeys: [parentPrivateKey],\\n   169\\t                publicKeys: addressPublicKey,\\n   170\\t                validateSignature: false,\\n   171\\t            });\\n   172\\t\\n   173\\t            handleSignatureCheck(shareId, encryptedLink, \\u0027passphrase\\u0027, verified);\\n   174\\t\\n   175\\t            linksKeys.setPassphrase(shareId, linkId, decryptedPassphrase);\\n   176\\t            linksKeys.setPassphraseSessionKey(shareId, linkId, passphraseSessionKey);\\n   177\\t            return {\\n   178\\t                passphrase: decryptedPassphrase,\\n   179\\t                passphraseSessionKey,\\n   180\\t            };\\n   181\\t        }\\n   182\\t    );\\n   183\\t\\n   184\\t    /**\\n   185\\t     * getLinkPrivateKey returns the private key used for link meta data encryption.\\n   186\\t     */\\n   187\\t    const getLinkPrivateKey = debouncedFunctionDecorator(\\n   188\\t        \\u0027getLinkPrivateKey\\u0027,\\n   189\\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cPrivateKeyReference\\u003e =\\u003e {\\n   190\\t            let privateKey = linksKeys.getPrivateKey(shareId, linkId);\\n   191\\t            if (privateKey) {\\n   192\\t                return privateKey;\\n   193\\t            }\\n   194\\t\\n   195\\t            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\\n   196\\t            const { passphrase } = await getLinkPassphraseAndSessionKey(abortSignal, shareId, linkId);\\n   197\\t            privateKey = await importPrivateKey({ armoredKey: encryptedLink.nodeKey, passphrase });\\n   198\\t\\n   199\\t            linksKeys.setPrivateKey(shareId, linkId, privateKey);\\n   200\\t            return privateKey;\\n\"\n}",
+   "extra": {
+    "raw_output": "    75\t    importPrivateKey: typeof CryptoProxy.importPrivateKey // passed as arg for easier mocking when testing\n    76\t) {\n    77\t    const debouncedFunction = useDebouncedFunction();\n    78\t    const debouncedRequest = useDebouncedRequest();\n    79\t\n    80\t    const handleSignatureCheck = (\n    81\t        shareId: string,\n    82\t        encryptedLink: EncryptedLink,\n    83\t        location: SignatureIssueLocation,\n    84\t        verified: VERIFICATION_STATUS\n    85\t    ) => {\n    86\t        if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n    87\t            const signatureIssues: SignatureIssues = {};\n    88\t            signatureIssues[location] = verified;\n    89\t            linksState.setLinks(shareId, [\n    90\t                {\n    91\t                    encrypted: {\n    92\t                        ...encryptedLink,\n    93\t                        signatureIssues,\n    94\t                    },\n    95\t                },\n    96\t            ]);\n    97\t        }\n    98\t    };\n    99\t\n   100\t    /**\n   101\t     * debouncedFunctionDecorator wraps original callback with debouncedFunction\n   102\t     * to ensure that if even two or more calls with the same parameters are\n   103\t     * executed only once. E.g., to not decrypt the same link keys twice.\n   104\t     */\n   105\t    const debouncedFunctionDecorator = <T>(\n   106\t        cacheKey: string,\n   107\t        callback: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<T>\n   108\t    ): ((abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<T>) => {\n   109\t        const wrapper = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<T> => {\n   110\t            return debouncedFunction(\n   111\t                async (abortSignal: AbortSignal) => {\n   112\t                    return callback(abortSignal, shareId, linkId);\n   113\t                },\n   114\t                [cacheKey, shareId, linkId],\n   115\t                abortSignal\n   116\t            );\n   117\t        };\n   118\t        return wrapper;\n   119\t    };\n   120\t\n   121\t    const getEncryptedLink = debouncedFunctionDecorator(\n   122\t        'getEncryptedLink',\n   123\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<EncryptedLink> => {\n   124\t            const cachedLink = linksState.getLink(shareId, linkId);\n   125\t            if (cachedLink) {\n   126\t                return cachedLink.encrypted;\n   127\t            }\n   128\t\n   129\t            const link = await fetchLink(abortSignal, shareId, linkId);\n   130\t            linksState.setLinks(shareId, [{ encrypted: link }]);\n   131\t            return link;\n   132\t        }\n   133\t    );\n   134\t\n   135\t    /**\n   136\t     * getLinkPassphraseAndSessionKey returns the passphrase with session key\n   137\t     * used for locking the private key.\n   138\t     */\n   139\t    const getLinkPassphraseAndSessionKey = debouncedFunctionDecorator(\n   140\t        'getLinkPassphraseAndSessionKey',\n   141\t        async (\n   142\t            abortSignal: AbortSignal,\n   143\t            shareId: string,\n   144\t            linkId: string\n   145\t        ): Promise<{ passphrase: string; passphraseSessionKey: SessionKey }> => {\n   146\t            const passphrase = linksKeys.getPassphrase(shareId, linkId);\n   147\t            const sessionKey = linksKeys.getPassphraseSessionKey(shareId, linkId);\n   148\t            if (passphrase && sessionKey) {\n   149\t                return { passphrase, passphraseSessionKey: sessionKey };\n   150\t            }\n   151\t\n   152\t            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n   153\t            const parentPrivateKeyPromise = encryptedLink.parentLinkId\n   154\t                ? // eslint-disable-next-line @typescript-eslint/no-use-before-define\n   155\t                  getLinkPrivateKey(abortSignal, shareId, encryptedLink.parentLinkId)\n   156\t                : getSharePrivateKey(abortSignal, shareId);\n   157\t            const [parentPrivateKey, addressPublicKey] = await Promise.all([\n   158\t                parentPrivateKeyPromise,\n   159\t                getVerificationKey(encryptedLink.signatureAddress),\n   160\t            ]);\n   161\t            const {\n   162\t                decryptedPassphrase,\n   163\t                sessionKey: passphraseSessionKey,\n   164\t                verified,\n   165\t            } = await decryptPassphrase({\n   166\t                armoredPassphrase: encryptedLink.nodePassphrase,\n   167\t                armoredSignature: encryptedLink.nodePassphraseSignature,\n   168\t                privateKeys: [parentPrivateKey],\n   169\t                publicKeys: addressPublicKey,\n   170\t                validateSignature: false,\n   171\t            });\n   172\t\n   173\t            handleSignatureCheck(shareId, encryptedLink, 'passphrase', verified);\n   174\t\n   175\t            linksKeys.setPassphrase(shareId, linkId, decryptedPassphrase);\n   176\t            linksKeys.setPassphraseSessionKey(shareId, linkId, passphraseSessionKey);\n   177\t            return {\n   178\t                passphrase: decryptedPassphrase,\n   179\t                passphraseSessionKey,\n   180\t            };\n   181\t        }\n   182\t    );\n   183\t\n   184\t    /**\n   185\t     * getLinkPrivateKey returns the private key used for link meta data encryption.\n   186\t     */\n   187\t    const getLinkPrivateKey = debouncedFunctionDecorator(\n   188\t        'getLinkPrivateKey',\n   189\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<PrivateKeyReference> => {\n   190\t            let privateKey = linksKeys.getPrivateKey(shareId, linkId);\n   191\t            if (privateKey) {\n   192\t                return privateKey;\n   193\t            }\n   194\t\n   195\t            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n   196\t            const { passphrase } = await getLinkPassphraseAndSessionKey(abortSignal, shareId, linkId);\n   197\t            privateKey = await importPrivateKey({ armoredKey: encryptedLink.nodeKey, passphrase });\n   198\t\n   199\t            linksKeys.setPrivateKey(shareId, linkId, privateKey);\n   200\t            return privateKey;\n",
+    "returncode": 0,
+    "timestamp": 1795772355.09125,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01AoWgDuzGY5Nsmgx1gBLLeJ",
+   "role": "tool"
+  },
+  {
+   "content": "The fetch path is clear. Next I need the rest of `getLink`, and I need to know how API errors are shaped so I can classify them.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && nl -ba useLink.ts | sed -n '200,260p'; grep -n \\\"getLink = \\\\|getLink(\\\" useLink.ts; cd /app && git log --oneline | head -3; grep -rn \\\"HTTP_STATUS_CODE\\\\|ErrorCode\\\\|Code ===\\\\|\\\\.status ===\\\" --include=*.ts applications/drive/src/app/store | head -20; ls packages/shared/lib/errors* packages/shared/lib/fetch/ApiError* 2>/dev/null; find packages/shared/lib -name \\\"*rror*\\\" | head; grep -rn \\\"NOT_ALLOWED\\\\|INVALID_ID\\\\|NOT_EXIST\\\\|ALLOWED\\\" packages/shared/lib/constants.ts | head\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01MU2DHDPKKWzwXhpJuoQ4fA",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSnwkKEAgUGAI4AUIIdGhpbmtpbmcSDJZQbHVmPI/CgkYwNxoMuQUph396uPkkZX9FIjCJza2heFQ5tSfov5ZjV/RcMmMGq8+c7HqSrXbdtDLzQFhZ7TGeyGDJLN0jR5FBFK8qvAhgAYXFkgdw9gkZWYPX4/uJuRU9fb3s690AFdeaGUV/drEn7z3gMAmInvErF3yzeQqSlz9pJuOompY0Rrp1C8FlKMalwH+WCByfOaGJw4Zso3TZ4vRtb1e3rMMY+A7/KEDQ4hVm2pUjXYyhw9PwpZI1cwYt4LTDwxnGoyuQ03VWVGMF3apheaKk70W1iDUUfoAD32d+Kd1uqjMf3GOZFkpHt5CXxviiJoTp6VOzhR1FPDR66FXVrGXyumvYVhCpJaCcSXJncllg+yXTabcdTPk+XhWQyMgNrQFhu0FheuZKRJL6+6MjS+Rc8BUl+PPkuGPwDi3UDuHyB26+yKRhTMu9giKY/ZFl2aqUgDbMCyUUT9z089MNP6iBvoWy87u5pitBS6U9ML2ppz0ngEqHRc+q6UWNyWABYOynTSBLRMONeHpUBEx3qjz8bLhYTjtSiQkZkZNdYNv+8cFObQmQ7rXVN1mHXeKnTpLgBR3TJrQh9xW5Zyy0dKvrcWm3mAj3QuFgwsLGn7KDsXGTZGk9mYyb2hoyXUUSQ7PQr3qRLhOeWxdw9i+GcnQ/6ujDzgzhVestue4/T8TCIPm4fZ/6fEBjQ4RyfOH50BsAE14k6ZSFj3SmG592bznuYWL0pJcR56a5mudxPtu2b8+UHavkzIDGdsabeyGD80CZoxVFxcgJz263ZyTvy+Q8gxFEorhV/WNp6ZC883HNWSIWTINpusgT0lrsnmHVbMCz7T+O3qCF11v+JLd2IU7+lHkFl+kKvresVmqkKVXuowhMKMgQZjQogiedZ2XA8aN1PDcaChS3DWi1rqAdrjyBO8QfOFVnqsP35Fxam5LFXaWkq949kogrE4xV3qwEHtvjrHKGVaX41Z4BjP3gNRvocP88P8kXRSMBzxjSVM1PTlV1uXNHcTVfG0wZoyoLtJjd6p8rzPXLTkT5TB8UQDCSsefoXJ9PWWzOvf3glN/es1M3cpz+CyYQm1td4/3gFS11DY7PmLcwbbAxu2XVjVVKrf+tEbaPewFLSV9Gl831J2rGumHWpSqPL73RxIrDRzcLgxn3ZmJbSS1z7d04KKJx0q8D4JNXar7HfjLL5cIQQ1eQ5faqF2IAqYNLvYN+c0+6n1HuJ6mqJU+lu9yeNmkYV1aNyzqaCW1Mj6CRVpP3jl26u0ElLfYbRVXkJ9rqc/fZqXaCOpRxPV11zptSB5vy2Kadt2YfF9Bk7Y2E8dI0m124gz5pylXsvHFt/6xrHByc73AFza1or1KDZTtEl7+ZYeXtBNCDXxqaMGv9o7H0yVYbOW3z6X3TI+52HBgO/t/H2LzP5xLGOQT7/hZHlAKEcGQ4BTeZXep0FHsydMQNM0erX7/W1TVIrSEiMWs7WN1J69NOWOKOQzpBS44TUydMRmexPPqzKyDi+5px7l7oCjG3lY3ZlQ6GEJKoorSjQcTgaiH0GAE="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSnwkKEAgUGAI4AUIIdGhpbmtpbmcSDJZQbHVmPI/CgkYwNxoMuQUph396uPkkZX9FIjCJza2heFQ5tSfov5ZjV/RcMmMGq8+c7HqSrXbdtDLzQFhZ7TGeyGDJLN0jR5FBFK8qvAhgAYXFkgdw9gkZWYPX4/uJuRU9fb3s690AFdeaGUV/drEn7z3gMAmInvErF3yzeQqSlz9pJuOompY0Rrp1C8FlKMalwH+WCByfOaGJw4Zso3TZ4vRtb1e3rMMY+A7/KEDQ4hVm2pUjXYyhw9PwpZI1cwYt4LTDwxnGoyuQ03VWVGMF3apheaKk70W1iDUUfoAD32d+Kd1uqjMf3GOZFkpHt5CXxviiJoTp6VOzhR1FPDR66FXVrGXyumvYVhCpJaCcSXJncllg+yXTabcdTPk+XhWQyMgNrQFhu0FheuZKRJL6+6MjS+Rc8BUl+PPkuGPwDi3UDuHyB26+yKRhTMu9giKY/ZFl2aqUgDbMCyUUT9z089MNP6iBvoWy87u5pitBS6U9ML2ppz0ngEqHRc+q6UWNyWABYOynTSBLRMONeHpUBEx3qjz8bLhYTjtSiQkZkZNdYNv+8cFObQmQ7rXVN1mHXeKnTpLgBR3TJrQh9xW5Zyy0dKvrcWm3mAj3QuFgwsLGn7KDsXGTZGk9mYyb2hoyXUUSQ7PQr3qRLhOeWxdw9i+GcnQ/6ujDzgzhVestue4/T8TCIPm4fZ/6fEBjQ4RyfOH50BsAE14k6ZSFj3SmG592bznuYWL0pJcR56a5mudxPtu2b8+UHavkzIDGdsabeyGD80CZoxVFxcgJz263ZyTvy+Q8gxFEorhV/WNp6ZC883HNWSIWTINpusgT0lrsnmHVbMCz7T+O3qCF11v+JLd2IU7+lHkFl+kKvresVmqkKVXuowhMKMgQZjQogiedZ2XA8aN1PDcaChS3DWi1rqAdrjyBO8QfOFVnqsP35Fxam5LFXaWkq949kogrE4xV3qwEHtvjrHKGVaX41Z4BjP3gNRvocP88P8kXRSMBzxjSVM1PTlV1uXNHcTVfG0wZoyoLtJjd6p8rzPXLTkT5TB8UQDCSsefoXJ9PWWzOvf3glN/es1M3cpz+CyYQm1td4/3gFS11DY7PmLcwbbAxu2XVjVVKrf+tEbaPewFLSV9Gl831J2rGumHWpSqPL73RxIrDRzcLgxn3ZmJbSS1z7d04KKJx0q8D4JNXar7HfjLL5cIQQ1eQ5faqF2IAqYNLvYN+c0+6n1HuJ6mqJU+lu9yeNmkYV1aNyzqaCW1Mj6CRVpP3jl26u0ElLfYbRVXkJ9rqc/fZqXaCOpRxPV11zptSB5vy2Kadt2YfF9Bk7Y2E8dI0m124gz5pylXsvHFt/6xrHByc73AFza1or1KDZTtEl7+ZYeXtBNCDXxqaMGv9o7H0yVYbOW3z6X3TI+52HBgO/t/H2LzP5xLGOQT7/hZHlAKEcGQ4BTeZXep0FHsydMQNM0erX7/W1TVIrSEiMWs7WN1J69NOWOKOQzpBS44TUydMRmexPPqzKyDi+5px7l7oCjG3lY3ZlQ6GEJKoorSjQcTgaiH0GAE="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app/applications/drive/src/app/store/_links && nl -ba useLink.ts | sed -n '200,260p'; grep -n \"getLink = \\|getLink(\" useLink.ts; cd /app && git log --oneline | head -3; grep -rn \"HTTP_STATUS_CODE\\|ErrorCode\\|Code ===\\|\\.status ===\" --include=*.ts applications/drive/src/app/store | head -20; ls packages/shared/lib/errors* packages/shared/lib/fetch/ApiError* 2>/dev/null; find packages/shared/lib -name \"*rror*\" | head; grep -rn \"NOT_ALLOWED\\|INVALID_ID\\|NOT_EXIST\\|ALLOWED\" packages/shared/lib/constants.ts | head",
+      "tool_call_id": "toolu_01MU2DHDPKKWzwXhpJuoQ4fA"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-42ea5b81-d26b-4e39-ac6e-002c39ccb152",
+     "created": 1795772357,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "The fetch path is clear. Next I need the rest of `getLink`, and I need to know how API errors are shaped so I can classify them.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && nl -ba useLink.ts | sed -n '200,260p'; grep -n \\\"getLink = \\\\|getLink(\\\" useLink.ts; cd /app && git log --oneline | head -3; grep -rn \\\"HTTP_STATUS_CODE\\\\|ErrorCode\\\\|Code ===\\\\|\\\\.status ===\\\" --include=*.ts applications/drive/src/app/store | head -20; ls packages/shared/lib/errors* packages/shared/lib/fetch/ApiError* 2>/dev/null; find packages/shared/lib -name \\\"*rror*\\\" | head; grep -rn \\\"NOT_ALLOWED\\\\|INVALID_ID\\\\|NOT_EXIST\\\\|ALLOWED\\\" packages/shared/lib/constants.ts | head\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01MU2DHDPKKWzwXhpJuoQ4fA",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSnwkKEAgUGAI4AUIIdGhpbmtpbmcSDJZQbHVmPI/CgkYwNxoMuQUph396uPkkZX9FIjCJza2heFQ5tSfov5ZjV/RcMmMGq8+c7HqSrXbdtDLzQFhZ7TGeyGDJLN0jR5FBFK8qvAhgAYXFkgdw9gkZWYPX4/uJuRU9fb3s690AFdeaGUV/drEn7z3gMAmInvErF3yzeQqSlz9pJuOompY0Rrp1C8FlKMalwH+WCByfOaGJw4Zso3TZ4vRtb1e3rMMY+A7/KEDQ4hVm2pUjXYyhw9PwpZI1cwYt4LTDwxnGoyuQ03VWVGMF3apheaKk70W1iDUUfoAD32d+Kd1uqjMf3GOZFkpHt5CXxviiJoTp6VOzhR1FPDR66FXVrGXyumvYVhCpJaCcSXJncllg+yXTabcdTPk+XhWQyMgNrQFhu0FheuZKRJL6+6MjS+Rc8BUl+PPkuGPwDi3UDuHyB26+yKRhTMu9giKY/ZFl2aqUgDbMCyUUT9z089MNP6iBvoWy87u5pitBS6U9ML2ppz0ngEqHRc+q6UWNyWABYOynTSBLRMONeHpUBEx3qjz8bLhYTjtSiQkZkZNdYNv+8cFObQmQ7rXVN1mHXeKnTpLgBR3TJrQh9xW5Zyy0dKvrcWm3mAj3QuFgwsLGn7KDsXGTZGk9mYyb2hoyXUUSQ7PQr3qRLhOeWxdw9i+GcnQ/6ujDzgzhVestue4/T8TCIPm4fZ/6fEBjQ4RyfOH50BsAE14k6ZSFj3SmG592bznuYWL0pJcR56a5mudxPtu2b8+UHavkzIDGdsabeyGD80CZoxVFxcgJz263ZyTvy+Q8gxFEorhV/WNp6ZC883HNWSIWTINpusgT0lrsnmHVbMCz7T+O3qCF11v+JLd2IU7+lHkFl+kKvresVmqkKVXuowhMKMgQZjQogiedZ2XA8aN1PDcaChS3DWi1rqAdrjyBO8QfOFVnqsP35Fxam5LFXaWkq949kogrE4xV3qwEHtvjrHKGVaX41Z4BjP3gNRvocP88P8kXRSMBzxjSVM1PTlV1uXNHcTVfG0wZoyoLtJjd6p8rzPXLTkT5TB8UQDCSsefoXJ9PWWzOvf3glN/es1M3cpz+CyYQm1td4/3gFS11DY7PmLcwbbAxu2XVjVVKrf+tEbaPewFLSV9Gl831J2rGumHWpSqPL73RxIrDRzcLgxn3ZmJbSS1z7d04KKJx0q8D4JNXar7HfjLL5cIQQ1eQ5faqF2IAqYNLvYN+c0+6n1HuJ6mqJU+lu9yeNmkYV1aNyzqaCW1Mj6CRVpP3jl26u0ElLfYbRVXkJ9rqc/fZqXaCOpRxPV11zptSB5vy2Kadt2YfF9Bk7Y2E8dI0m124gz5pylXsvHFt/6xrHByc73AFza1or1KDZTtEl7+ZYeXtBNCDXxqaMGv9o7H0yVYbOW3z6X3TI+52HBgO/t/H2LzP5xLGOQT7/hZHlAKEcGQ4BTeZXep0FHsydMQNM0erX7/W1TVIrSEiMWs7WN1J69NOWOKOQzpBS44TUydMRmexPPqzKyDi+5px7l7oCjG3lY3ZlQ6GEJKoorSjQcTgaiH0GAE="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSnwkKEAgUGAI4AUIIdGhpbmtpbmcSDJZQbHVmPI/CgkYwNxoMuQUph396uPkkZX9FIjCJza2heFQ5tSfov5ZjV/RcMmMGq8+c7HqSrXbdtDLzQFhZ7TGeyGDJLN0jR5FBFK8qvAhgAYXFkgdw9gkZWYPX4/uJuRU9fb3s690AFdeaGUV/drEn7z3gMAmInvErF3yzeQqSlz9pJuOompY0Rrp1C8FlKMalwH+WCByfOaGJw4Zso3TZ4vRtb1e3rMMY+A7/KEDQ4hVm2pUjXYyhw9PwpZI1cwYt4LTDwxnGoyuQ03VWVGMF3apheaKk70W1iDUUfoAD32d+Kd1uqjMf3GOZFkpHt5CXxviiJoTp6VOzhR1FPDR66FXVrGXyumvYVhCpJaCcSXJncllg+yXTabcdTPk+XhWQyMgNrQFhu0FheuZKRJL6+6MjS+Rc8BUl+PPkuGPwDi3UDuHyB26+yKRhTMu9giKY/ZFl2aqUgDbMCyUUT9z089MNP6iBvoWy87u5pitBS6U9ML2ppz0ngEqHRc+q6UWNyWABYOynTSBLRMONeHpUBEx3qjz8bLhYTjtSiQkZkZNdYNv+8cFObQmQ7rXVN1mHXeKnTpLgBR3TJrQh9xW5Zyy0dKvrcWm3mAj3QuFgwsLGn7KDsXGTZGk9mYyb2hoyXUUSQ7PQr3qRLhOeWxdw9i+GcnQ/6ujDzgzhVestue4/T8TCIPm4fZ/6fEBjQ4RyfOH50BsAE14k6ZSFj3SmG592bznuYWL0pJcR56a5mudxPtu2b8+UHavkzIDGdsabeyGD80CZoxVFxcgJz263ZyTvy+Q8gxFEorhV/WNp6ZC883HNWSIWTINpusgT0lrsnmHVbMCz7T+O3qCF11v+JLd2IU7+lHkFl+kKvresVmqkKVXuowhMKMgQZjQogiedZ2XA8aN1PDcaChS3DWi1rqAdrjyBO8QfOFVnqsP35Fxam5LFXaWkq949kogrE4xV3qwEHtvjrHKGVaX41Z4BjP3gNRvocP88P8kXRSMBzxjSVM1PTlV1uXNHcTVfG0wZoyoLtJjd6p8rzPXLTkT5TB8UQDCSsefoXJ9PWWzOvf3glN/es1M3cpz+CyYQm1td4/3gFS11DY7PmLcwbbAxu2XVjVVKrf+tEbaPewFLSV9Gl831J2rGumHWpSqPL73RxIrDRzcLgxn3ZmJbSS1z7d04KKJx0q8D4JNXar7HfjLL5cIQQ1eQ5faqF2IAqYNLvYN+c0+6n1HuJ6mqJU+lu9yeNmkYV1aNyzqaCW1Mj6CRVpP3jl26u0ElLfYbRVXkJ9rqc/fZqXaCOpRxPV11zptSB5vy2Kadt2YfF9Bk7Y2E8dI0m124gz5pylXsvHFt/6xrHByc73AFza1or1KDZTtEl7+ZYeXtBNCDXxqaMGv9o7H0yVYbOW3z6X3TI+52HBgO/t/H2LzP5xLGOQT7/hZHlAKEcGQ4BTeZXep0FHsydMQNM0erX7/W1TVIrSEiMWs7WN1J69NOWOKOQzpBS44TUydMRmexPPqzKyDi+5px7l7oCjG3lY3ZlQ6GEJKoorSjQcTgaiH0GAE="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 560,
+      "prompt_tokens": 11866,
+      "total_tokens": 12426,
+      "completion_tokens_details": {
+       "reasoning_tokens": 204,
+       "text_tokens": 356
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2828,
+       "cached_tokens": 9036,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2828,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2828,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2828,
+      "cache_read_input_tokens": 9036,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.0007240599999999999,
+    "timestamp": 1795772357.681057
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"   200\\t            return privateKey;\\n   201\\t        }\\n   202\\t    );\\n   203\\t\\n   204\\t    /**\\n   205\\t     * getLinkSessionKey returns the session key used for block encryption.\\n   206\\t     */\\n   207\\t    const getLinkSessionKey = debouncedFunctionDecorator(\\n   208\\t        \\u0027getLinkSessionKey\\u0027,\\n   209\\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cSessionKey\\u003e =\\u003e {\\n   210\\t            let sessionKey = linksKeys.getSessionKey(shareId, linkId);\\n   211\\t            if (sessionKey) {\\n   212\\t                return sessionKey;\\n   213\\t            }\\n   214\\t\\n   215\\t            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\\n   216\\t            if (!encryptedLink.contentKeyPacket) {\\n   217\\t                // This is dev error, should not happen in the wild.\\n   218\\t                throw new Error(\\u0027Content key is available only in file context\\u0027);\\n   219\\t            }\\n   220\\t\\n   221\\t            const privateKey = await getLinkPrivateKey(abortSignal, shareId, linkId);\\n   222\\t            const blockKeys = base64StringToUint8Array(encryptedLink.contentKeyPacket);\\n   223\\t            sessionKey = await getDecryptedSessionKey({\\n   224\\t                data: blockKeys,\\n   225\\t                privateKeys: privateKey,\\n   226\\t            });\\n   227\\t\\n   228\\t            if (encryptedLink.contentKeyPacketSignature) {\\n   229\\t                const publicKeys = [privateKey, ...(await getVerificationKey(encryptedLink.signatureAddress))];\\n   230\\t                const { verified } = await CryptoProxy.verifyMessage({\\n   231\\t                    binaryData: sessionKey.data,\\n   232\\t                    verificationKeys: publicKeys,\\n   233\\t                    armoredSignature: encryptedLink.contentKeyPacketSignature,\\n   234\\t                });\\n   235\\t                // iOS signed content key instead of session key in the past.\\n   236\\t                // Therefore we need to check that as well until we migrate\\n   237\\t                // old files.\\n   238\\t                if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\\n   239\\t                    const { verified: blockKeysVerified } = await CryptoProxy.verifyMessage({\\n   240\\t                        binaryData: blockKeys,\\n   241\\t                        verificationKeys: publicKeys,\\n   242\\t                        armoredSignature: encryptedLink.contentKeyPacketSignature,\\n   243\\t                    });\\n   244\\t                    if (blockKeysVerified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\\n   245\\t                        // If even fall back solution does not succeed, report\\n   246\\t                        // the original verified status of the session key as\\n   247\\t                        // that one is the one we want to verify here.\\n   248\\t                        handleSignatureCheck(shareId, encryptedLink, \\u0027contentKeyPacket\\u0027, verified);\\n   249\\t                    }\\n   250\\t                }\\n   251\\t            }\\n   252\\t\\n   253\\t            linksKeys.setSessionKey(shareId, linkId, sessionKey);\\n   254\\t            return sessionKey;\\n   255\\t        }\\n   256\\t    );\\n   257\\t\\n   258\\t    /**\\n   259\\t     * getLinkHashKey returns the hash key used for checking name collisions.\\n   260\\t     */\\n124:            const cachedLink = linksState.getLink(shareId, linkId);\\n406:    const getLink = debouncedFunctionDecorator(\\n409:            const cachedLink = linksState.getLink(shareId, linkId);\\n433:        const cachedLink = linksState.getLink(shareId, linkId);\\n441:        return linksState.getLink(shareId, linkId)?.decrypted as DecryptedLink;\\n459:        const link = await getLink(abortSignal, shareId, linkId);\\n487:            const cachedLink = linksState.getLink(shareId, linkId);\\n83c2b4747 Merge branch \\u0027UXE-155-storybook-colors-page\\u0027 into \\u0027main\\u0027\\n5c3f38500 New Color Utilities page\\n4ef61cbe0 Merge branch \\u0027fix-rtl\\u0027 into \\u0027main\\u0027\\ngrep: unrecognized option: include=*.ts\\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\\n\\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\\n\\nSearch for PATTERN in FILEs (or stdin)\\n\\n\\t-H\\tAdd \\u0027filename:\\u0027 prefix\\n\\t-h\\tDo not add \\u0027filename:\\u0027 prefix\\n\\t-n\\tAdd \\u0027line_no:\\u0027 prefix\\n\\t-l\\tShow only names of files that match\\n\\t-L\\tShow only names of files that don\\u0027t match\\n\\t-c\\tShow only count of matching lines\\n\\t-o\\tShow only the matching part of line\\n\\t-q\\tQuiet. Return 0 if PATTERN is found, 1 otherwise\\n\\t-v\\tSelect non-matching lines\\n\\t-s\\tSuppress open and read errors\\n\\t-r\\tRecurse\\n\\t-R\\tRecurse and dereference symlinks\\n\\t-i\\tIgnore case\\n\\t-w\\tMatch whole words only\\n\\t-x\\tMatch whole lines only\\n\\t-F\\tPATTERN is a literal (not regexp)\\n\\t-E\\tPATTERN is an extended regexp\\n\\t-m N\\tMatch up to N times per file\\n\\t-A N\\tPrint N lines of trailing context\\n\\t-B N\\tPrint N lines of leading context\\n\\t-C N\\tSame as \\u0027-A N -B N\\u0027\\n\\t-e PTRN\\tPattern to match\\n\\t-f FILE\\tRead pattern from file\\npackages/shared/lib/errors.js\\npackages/shared/lib/fetch/ApiError.ts\\npackages/shared/lib/api/helpers/apiErrorHelper.ts\\npackages/shared/lib/errors.js\\npackages/shared/lib/contacts/errors\\npackages/shared/lib/contacts/errors/ImportContactError.ts\\npackages/shared/lib/contacts/errors/ImportFatalError.ts\\npackages/shared/lib/contacts/errors/ImportFileError.ts\\npackages/shared/lib/fetch/ApiError.ts\\npackages/shared/lib/authentication/error.ts\\npackages/shared/lib/calendar/mailIntegration/AddAttendeeError.ts\\npackages/shared/lib/calendar/icsSurgery/EventInvitationError.ts\\n\"\n}",
+   "extra": {
+    "raw_output": "   200\t            return privateKey;\n   201\t        }\n   202\t    );\n   203\t\n   204\t    /**\n   205\t     * getLinkSessionKey returns the session key used for block encryption.\n   206\t     */\n   207\t    const getLinkSessionKey = debouncedFunctionDecorator(\n   208\t        'getLinkSessionKey',\n   209\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<SessionKey> => {\n   210\t            let sessionKey = linksKeys.getSessionKey(shareId, linkId);\n   211\t            if (sessionKey) {\n   212\t                return sessionKey;\n   213\t            }\n   214\t\n   215\t            const encryptedLink = await getEncryptedLink(abortSignal, shareId, linkId);\n   216\t            if (!encryptedLink.contentKeyPacket) {\n   217\t                // This is dev error, should not happen in the wild.\n   218\t                throw new Error('Content key is available only in file context');\n   219\t            }\n   220\t\n   221\t            const privateKey = await getLinkPrivateKey(abortSignal, shareId, linkId);\n   222\t            const blockKeys = base64StringToUint8Array(encryptedLink.contentKeyPacket);\n   223\t            sessionKey = await getDecryptedSessionKey({\n   224\t                data: blockKeys,\n   225\t                privateKeys: privateKey,\n   226\t            });\n   227\t\n   228\t            if (encryptedLink.contentKeyPacketSignature) {\n   229\t                const publicKeys = [privateKey, ...(await getVerificationKey(encryptedLink.signatureAddress))];\n   230\t                const { verified } = await CryptoProxy.verifyMessage({\n   231\t                    binaryData: sessionKey.data,\n   232\t                    verificationKeys: publicKeys,\n   233\t                    armoredSignature: encryptedLink.contentKeyPacketSignature,\n   234\t                });\n   235\t                // iOS signed content key instead of session key in the past.\n   236\t                // Therefore we need to check that as well until we migrate\n   237\t                // old files.\n   238\t                if (verified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n   239\t                    const { verified: blockKeysVerified } = await CryptoProxy.verifyMessage({\n   240\t                        binaryData: blockKeys,\n   241\t                        verificationKeys: publicKeys,\n   242\t                        armoredSignature: encryptedLink.contentKeyPacketSignature,\n   243\t                    });\n   244\t                    if (blockKeysVerified !== VERIFICATION_STATUS.SIGNED_AND_VALID) {\n   245\t                        // If even fall back solution does not succeed, report\n   246\t                        // the original verified status of the session key as\n   247\t                        // that one is the one we want to verify here.\n   248\t                        handleSignatureCheck(shareId, encryptedLink, 'contentKeyPacket', verified);\n   249\t                    }\n   250\t                }\n   251\t            }\n   252\t\n   253\t            linksKeys.setSessionKey(shareId, linkId, sessionKey);\n   254\t            return sessionKey;\n   255\t        }\n   256\t    );\n   257\t\n   258\t    /**\n   259\t     * getLinkHashKey returns the hash key used for checking name collisions.\n   260\t     */\n124:            const cachedLink = linksState.getLink(shareId, linkId);\n406:    const getLink = debouncedFunctionDecorator(\n409:            const cachedLink = linksState.getLink(shareId, linkId);\n433:        const cachedLink = linksState.getLink(shareId, linkId);\n441:        return linksState.getLink(shareId, linkId)?.decrypted as DecryptedLink;\n459:        const link = await getLink(abortSignal, shareId, linkId);\n487:            const cachedLink = linksState.getLink(shareId, linkId);\n83c2b4747 Merge branch 'UXE-155-storybook-colors-page' into 'main'\n5c3f38500 New Color Utilities page\n4ef61cbe0 Merge branch 'fix-rtl' into 'main'\ngrep: unrecognized option: include=*.ts\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\n\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\n\nSearch for PATTERN in FILEs (or stdin)\n\n\t-H\tAdd 'filename:' prefix\n\t-h\tDo not add 'filename:' prefix\n\t-n\tAdd 'line_no:' prefix\n\t-l\tShow only names of files that match\n\t-L\tShow only names of files that don't match\n\t-c\tShow only count of matching lines\n\t-o\tShow only the matching part of line\n\t-q\tQuiet. Return 0 if PATTERN is found, 1 otherwise\n\t-v\tSelect non-matching lines\n\t-s\tSuppress open and read errors\n\t-r\tRecurse\n\t-R\tRecurse and dereference symlinks\n\t-i\tIgnore case\n\t-w\tMatch whole words only\n\t-x\tMatch whole lines only\n\t-F\tPATTERN is a literal (not regexp)\n\t-E\tPATTERN is an extended regexp\n\t-m N\tMatch up to N times per file\n\t-A N\tPrint N lines of trailing context\n\t-B N\tPrint N lines of leading context\n\t-C N\tSame as '-A N -B N'\n\t-e PTRN\tPattern to match\n\t-f FILE\tRead pattern from file\npackages/shared/lib/errors.js\npackages/shared/lib/fetch/ApiError.ts\npackages/shared/lib/api/helpers/apiErrorHelper.ts\npackages/shared/lib/errors.js\npackages/shared/lib/contacts/errors\npackages/shared/lib/contacts/errors/ImportContactError.ts\npackages/shared/lib/contacts/errors/ImportFatalError.ts\npackages/shared/lib/contacts/errors/ImportFileError.ts\npackages/shared/lib/fetch/ApiError.ts\npackages/shared/lib/authentication/error.ts\npackages/shared/lib/calendar/mailIntegration/AddAttendeeError.ts\npackages/shared/lib/calendar/icsSurgery/EventInvitationError.ts\n",
+    "returncode": 0,
+    "timestamp": 1795772357.7432818,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01MU2DHDPKKWzwXhpJuoQ4fA",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && nl -ba applications/drive/src/app/store/_links/useLink.ts | sed -n '400,430p'; cat packages/shared/lib/fetch/ApiError.ts; cat packages/shared/lib/api/helpers/apiErrorHelper.ts | head -40; grep -rn \\\"2501\\\\|2011\\\\|2061\\\\|22502\\\" packages/shared/lib --include=*.ts | head; grep -rln \\\"2501\\\\|INVALID_ID\\\\|NOT_ALLOWED\\\" applications/drive/src | head\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01WfWtvjBtCfetsD6Fo6FEif",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && nl -ba applications/drive/src/app/store/_links/useLink.ts | sed -n '400,430p'; cat packages/shared/lib/fetch/ApiError.ts; cat packages/shared/lib/api/helpers/apiErrorHelper.ts | head -40; grep -rn \"2501\\|2011\\|2061\\|22502\" packages/shared/lib --include=*.ts | head; grep -rln \"2501\\|INVALID_ID\\|NOT_ALLOWED\" applications/drive/src | head",
+      "tool_call_id": "toolu_01WfWtvjBtCfetsD6Fo6FEif"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-0370767e-6646-4621-8d20-04be10f57b0e",
+     "created": 1795772358,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && nl -ba applications/drive/src/app/store/_links/useLink.ts | sed -n '400,430p'; cat packages/shared/lib/fetch/ApiError.ts; cat packages/shared/lib/api/helpers/apiErrorHelper.ts | head -40; grep -rn \\\"2501\\\\|2011\\\\|2061\\\\|22502\\\" packages/shared/lib --include=*.ts | head; grep -rln \\\"2501\\\\|INVALID_ID\\\\|NOT_ALLOWED\\\" applications/drive/src | head\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01WfWtvjBtCfetsD6Fo6FEif",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 222,
+      "prompt_tokens": 14929,
+      "total_tokens": 15151,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 222
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 3063,
+       "cached_tokens": 11864,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 3063,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 3063,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 3063,
+      "cache_read_input_tokens": 11864,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000612715,
+    "timestamp": 1795772358.9588249
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"   400\\t     * getLInk provides decrypted link. If the cached link is available, it is\\n   401\\t     * returned right away. In other cases it might first fetch link from API,\\n   402\\t     * or just decrypt the encrypted cached one. If the decrypted link is stale\\n   403\\t     * (that means new version of encrypted link was fetched but not decrypted\\n   404\\t     * yet), it is first re-decrypted.\\n   405\\t     */\\n   406\\t    const getLink = debouncedFunctionDecorator(\\n   407\\t        \\u0027getLink\\u0027,\\n   408\\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise\\u003cDecryptedLink\\u003e =\\u003e {\\n   409\\t            const cachedLink = linksState.getLink(shareId, linkId);\\n   410\\t            if (cachedLink \\u0026\\u0026 cachedLink.decrypted \\u0026\\u0026 !cachedLink.decrypted.isStale) {\\n   411\\t                return cachedLink.decrypted;\\n   412\\t            }\\n   413\\t\\n   414\\t            // Do not use getEncryptedLink - that adds it to cache right away.\\n   415\\t            // Lets optimise it by updating store with both versions in one go.\\n   416\\t            const encrypted = cachedLink?.encrypted\\n   417\\t                ? cachedLink?.encrypted\\n   418\\t                : await fetchLink(abortSignal, shareId, linkId);\\n   419\\t            const decrypted = await decryptLink(abortSignal, shareId, encrypted);\\n   420\\t\\n   421\\t            linksState.setLinks(shareId, [{ encrypted, decrypted }]);\\n   422\\t            return decrypted;\\n   423\\t        }\\n   424\\t    );\\n   425\\t\\n   426\\t    /**\\n   427\\t     * loadFreshLink always fetches the fresh link meta data from API, but\\n   428\\t     * the decryption is done only when its needed. Anyway, this should be\\n   429\\t     * used only when really needed, for example, if we need to make sure if\\n   430\\t     * the link doesn\\u0027t have any shared link already before creating new one.\\nexport class ApiError extends Error {\\n    response?: Response;\\n\\n    status: number;\\n\\n    data?: any;\\n\\n    config: any;\\n\\n    constructor(message: string, status: number, name: string) {\\n        super(message);\\n        Object.setPrototypeOf(this, ApiError.prototype);\\n        this.status = status;\\n        this.name = name;\\n    }\\n}\\n\\nexport const createApiError = (name: string, response: Response, config: any, data?: any) =\\u003e {\\n    const { statusText, status } = response;\\n\\n    const error = new ApiError(statusText, status, name);\\n\\n    error.response = response;\\n    error.data = data;\\n    error.config = config;\\n\\n    return error;\\n};\\n\\nexport const serializeApiErrorData = (error: ApiError) =\\u003e {\\n    /**\\n     *      We are only interested in the data here, so we strip almost everything else. In particular:\\n     *      * error.response is typically not serializable\\n     *      * error.config might not be serializable either (for instance it can include (aborted) abort controllers)\\n     */\\n\\n    return {\\n        name: error.name,\\n        status: error.status,\\n        statusText: error.response?.statusText || error.message,\\n        data: error.data,\\n    };\\n};\\n\\nexport const deserializeApiErrorData = ({\\n    name,\\n    status,\\n    statusText,\\n    data,\\n}: ReturnType\\u003ctypeof serializeApiErrorData\\u003e) =\\u003e {\\n    const error = new ApiError(statusText, status, name);\\n\\n    error.data = data;\\n\\n    return error;\\n};\\n\\nexport const createOfflineError = (config: any) =\\u003e {\\n    const error = new ApiError(\\u0027No network connection\\u0027, 0, \\u0027OfflineError\\u0027);\\n    error.config = config;\\n    return error;\\n};\\n\\nexport const createTimeoutError = (config: any) =\\u003e {\\n    const error = new ApiError(\\u0027Request timed out\\u0027, -1, \\u0027TimeoutError\\u0027);\\n    error.config = config;\\n    return error;\\n};\\nimport { c } from \\u0027ttag\\u0027;\\n\\nimport { HTTP_ERROR_CODES } from \\u0027../../errors\\u0027;\\n\\nexport const getApiError = (e?: any) =\\u003e {\\n    if (!e) {\\n        return {};\\n    }\\n    const { data, status } = e;\\n\\n    if (!data) {\\n        return {\\n            status,\\n        };\\n    }\\n\\n    const { Error: errorMessage, Code: errorCode, Details: errorDetails } = data;\\n\\n    if (!errorMessage) {\\n        return {\\n            status,\\n        };\\n    }\\n\\n    return {\\n        status,\\n        code: errorCode,\\n        message: errorMessage,\\n        details: errorDetails,\\n    };\\n};\\n\\nexport const getIs401Error = (e: any) =\\u003e {\\n    if (!e) {\\n        return false;\\n    }\\n    return e.name === \\u0027InactiveSession\\u0027 || e.status === 401;\\n};\\n\\nexport const getIsOfflineError = (e: any) =\\u003e {\\ngrep: unrecognized option: include=*.ts\\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\\n\\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\\n\\nSearch for PATTERN in FILEs (or stdin)\\n\\n\\t-H\\tAdd \\u0027filename:\\u0027 prefix\\n\\t-h\\tDo not add \\u0027filename:\\u0027 prefix\\n\\t-n\\tAdd \\u0027line_no:\\u0027 prefix\\n\\t-l\\tShow only names of files that match\\n\\t-L\\tShow only names of files that don\\u0027t match\\n\\t-c\\tShow only count of matching lines\\n\\t-o\\tShow only the matching part of line\\n\\t-q\\tQuiet. Return 0 if PATTERN is found, 1 otherwise\\n\\t-v\\tSelect non-matching lines\\n\\t-s\\tSuppress open and read errors\\n\\t-r\\tRecurse\\n\\t-R\\tRecurse and dereference symlinks\\n\\t-i\\tIgnore case\\n\\t-w\\tMatch whole words only\\n\\t-x\\tMatch whole lines only\\n\\t-F\\tPATTERN is a literal (not regexp)\\n\\t-E\\tPATTERN is an extended regexp\\n\\t-m N\\tMatch up to N times per file\\n\\t-A N\\tPrint N lines of trailing context\\n\\t-B N\\tPrint N lines of leading context\\n\\t-C N\\tSame as \\u0027-A N -B N\\u0027\\n\\t-e PTRN\\tPattern to match\\n\\t-f FILE\\tRead pattern from file\\napplications/drive/src/app/store/_uploads/worker/upload.test.ts\\napplications/drive/src/app/store/_search/constants.ts\\napplications/drive/src/app/containers/PreviewContainer.tsx\\napplications/drive/src/app/components/AppErrorBoundary.tsx\\napplications/drive/src/app/components/sections/Drive/DriveView.tsx\\n\"\n}",
+   "extra": {
+    "raw_output": "   400\t     * getLInk provides decrypted link. If the cached link is available, it is\n   401\t     * returned right away. In other cases it might first fetch link from API,\n   402\t     * or just decrypt the encrypted cached one. If the decrypted link is stale\n   403\t     * (that means new version of encrypted link was fetched but not decrypted\n   404\t     * yet), it is first re-decrypted.\n   405\t     */\n   406\t    const getLink = debouncedFunctionDecorator(\n   407\t        'getLink',\n   408\t        async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<DecryptedLink> => {\n   409\t            const cachedLink = linksState.getLink(shareId, linkId);\n   410\t            if (cachedLink && cachedLink.decrypted && !cachedLink.decrypted.isStale) {\n   411\t                return cachedLink.decrypted;\n   412\t            }\n   413\t\n   414\t            // Do not use getEncryptedLink - that adds it to cache right away.\n   415\t            // Lets optimise it by updating store with both versions in one go.\n   416\t            const encrypted = cachedLink?.encrypted\n   417\t                ? cachedLink?.encrypted\n   418\t                : await fetchLink(abortSignal, shareId, linkId);\n   419\t            const decrypted = await decryptLink(abortSignal, shareId, encrypted);\n   420\t\n   421\t            linksState.setLinks(shareId, [{ encrypted, decrypted }]);\n   422\t            return decrypted;\n   423\t        }\n   424\t    );\n   425\t\n   426\t    /**\n   427\t     * loadFreshLink always fetches the fresh link meta data from API, but\n   428\t     * the decryption is done only when its needed. Anyway, this should be\n   429\t     * used only when really needed, for example, if we need to make sure if\n   430\t     * the link doesn't have any shared link already before creating new one.\nexport class ApiError extends Error {\n    response?: Response;\n\n    status: number;\n\n    data?: any;\n\n    config: any;\n\n    constructor(message: string, status: number, name: string) {\n        super(message);\n        Object.setPrototypeOf(this, ApiError.prototype);\n        this.status = status;\n        this.name = name;\n    }\n}\n\nexport const createApiError = (name: string, response: Response, config: any, data?: any) => {\n    const { statusText, status } = response;\n\n    const error = new ApiError(statusText, status, name);\n\n    error.response = response;\n    error.data = data;\n    error.config = config;\n\n    return error;\n};\n\nexport const serializeApiErrorData = (error: ApiError) => {\n    /**\n     *      We are only interested in the data here, so we strip almost everything else. In particular:\n     *      * error.response is typically not serializable\n     *      * error.config might not be serializable either (for instance it can include (aborted) abort controllers)\n     */\n\n    return {\n        name: error.name,\n        status: error.status,\n        statusText: error.response?.statusText || error.message,\n        data: error.data,\n    };\n};\n\nexport const deserializeApiErrorData = ({\n    name,\n    status,\n    statusText,\n    data,\n}: ReturnType<typeof serializeApiErrorData>) => {\n    const error = new ApiError(statusText, status, name);\n\n    error.data = data;\n\n    return error;\n};\n\nexport const createOfflineError = (config: any) => {\n    const error = new ApiError('No network connection', 0, 'OfflineError');\n    error.config = config;\n    return error;\n};\n\nexport const createTimeoutError = (config: any) => {\n    const error = new ApiError('Request timed out', -1, 'TimeoutError');\n    error.config = config;\n    return error;\n};\nimport { c } from 'ttag';\n\nimport { HTTP_ERROR_CODES } from '../../errors';\n\nexport const getApiError = (e?: any) => {\n    if (!e) {\n        return {};\n    }\n    const { data, status } = e;\n\n    if (!data) {\n        return {\n            status,\n        };\n    }\n\n    const { Error: errorMessage, Code: errorCode, Details: errorDetails } = data;\n\n    if (!errorMessage) {\n        return {\n            status,\n        };\n    }\n\n    return {\n        status,\n        code: errorCode,\n        message: errorMessage,\n        details: errorDetails,\n    };\n};\n\nexport const getIs401Error = (e: any) => {\n    if (!e) {\n        return false;\n    }\n    return e.name === 'InactiveSession' || e.status === 401;\n};\n\nexport const getIsOfflineError = (e: any) => {\ngrep: unrecognized option: include=*.ts\nBusyBox v1.36.1 (2023-07-27 17:12:24 UTC) multi-call binary.\n\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\n\nSearch for PATTERN in FILEs (or stdin)\n\n\t-H\tAdd 'filename:' prefix\n\t-h\tDo not add 'filename:' prefix\n\t-n\tAdd 'line_no:' prefix\n\t-l\tShow only names of files that match\n\t-L\tShow only names of files that don't match\n\t-c\tShow only count of matching lines\n\t-o\tShow only the matching part of line\n\t-q\tQuiet. Return 0 if PATTERN is found, 1 otherwise\n\t-v\tSelect non-matching lines\n\t-s\tSuppress open and read errors\n\t-r\tRecurse\n\t-R\tRecurse and dereference symlinks\n\t-i\tIgnore case\n\t-w\tMatch whole words only\n\t-x\tMatch whole lines only\n\t-F\tPATTERN is a literal (not regexp)\n\t-E\tPATTERN is an extended regexp\n\t-m N\tMatch up to N times per file\n\t-A N\tPrint N lines of trailing context\n\t-B N\tPrint N lines of leading context\n\t-C N\tSame as '-A N -B N'\n\t-e PTRN\tPattern to match\n\t-f FILE\tRead pattern from file\napplications/drive/src/app/store/_uploads/worker/upload.test.ts\napplications/drive/src/app/store/_search/constants.ts\napplications/drive/src/app/containers/PreviewContainer.tsx\napplications/drive/src/app/components/AppErrorBoundary.tsx\napplications/drive/src/app/components/sections/Drive/DriveView.tsx\n",
+    "returncode": 0,
+    "timestamp": 1795772359.061256,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01WfWtvjBtCfetsD6Fo6FEif",
+   "role": "tool"
+  },
+  {
+   "content": "I need the actual Drive error codes for \"not found\", \"not allowed\", and \"invalid ID\". Let me check how the existing Drive code references them.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app/applications/drive/src/app && for f in store/_search/constants.ts containers/PreviewContainer.tsx components/sections/Drive/DriveView.tsx; do echo \\\"== $f\\\"; cat -n $f | grep -n \\\"250\\\\|2011\\\\|2061\\\\|ALLOWED\\\\|INVALID\\\\|NOT_FOUND\\\\|NOT_EXIST\\\" ; done; cd /app && grep -rn \\\"ALLOWED\\\\|INVALID_ID\\\\|NOT_EXIST\\\\|NOT_FOUND\\\" packages/shared/lib/drive/constants.ts packages/shared/lib/errors.js 2>/dev/null | head -20\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01Lx9FySC3LFWLMKU9sXXEmZ",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS0wcKEAgUGAI4AUIIdGhpbmtpbmcSDJRNFO89HnE/UFDGpxoMCpJ61PuS+SIAG6TDIjBnI2S+z9LQiDPFYZcj3B7T4IfjO5xmytVqW9WaHjnAoVM6tpWQYZDDmb1RFPLLAmIq8AYrdM807Qng3/HXmulC/xhxSVzpTjS+kb+gUUDZLOE0r4womtGFJmgPrnMCt8TrbSqEE0pXTJSaisxKgvKy7zlLXyQoD3ywrYmzeTFUlpbxb5IXBJbYVPsYLfKJ3ZKxma73GPlOSjlnZPBMfGzWegTtnJnJPrxoSlGlWFj0OcmjU4Qc78jKH5zZDBirbCx2BVO/WvQG/SMQ1X70wbwR92uUJVud8QciIGU0HP/tGk/mYzohxZhwG+9YFmSn5InVY5Pq/8HHF90ls3eF210x/n6fQ8K3+Pv5ZKwfMYyZsGkW89DCBDjsu+RZiaVOUWE8X8wcFxyun1MgGxJAl+bFfluteAsAb82y4rEv32sovSd2z0ffUlLJmimjg4VDEfCaAKx7EF6/DZgBFEbqToXFYHpV2VWzR49uV4UAMSTyDtW+SHNDEZlxBiV9dGVK4PyRaa+k1c/wU8W8d2TfUfHPCtEKYEsU8cBu8F0ZJVujS4elmuneapIpMrz4zBhHnjfrAJXuIGwnl0BkN4TC9mU+o/b/B5RJNAKPpzdRqQDchfD2wINxcr6e+mR7zBGkJwd2bxPeMKkfkHFslnxyIBEQtGgsEB29W2XouKiN37eH2ub89eO3dH41OsO/BrMSz+IiwASVjBKjnDNufaBFCxcXXhakk2rfuNJjasI4z/UTJINM7ApEIwNoBtGO7oKBglNqdEkoT13xsD/YinfLGeU42fF3ryS//7rTFPkldpIJ5ioAFcIEm47cDmK83MH2KP4Ay5T3t7FBCpKF57Bue9Wpx8ILQMQu2hiqRjCkanVpS2AJd/OSYBOMX1hj/hXprQupgbqck8dq/76oELGSuNLcOikIDcQkbKq5ofAjm9K2Gyic1WFkbu/IOC4HILrUMqzLWShgX7FNBaDAGwLgrEpgxx1aewIAma8bSBNDBfOymQWz9ghLZmwF3PEmc84JOkoQ6pYTO0HMLKo/7unvYxOXGZAwVv71Hjhb3Z3rfE4cuziGoUAoo9yDg/RiL12//oPxuo7mD848BnStLCnredb9cennfojcoitMc+kVwYyV19oAc9sDPT2QlJINnpf3OrddcRZeBTvBMgUONrHQ6l58wC3c7Xmcb+hEfRmjqJSXp//cq1QwDnFuq15dBrJnP039hVTMZooTfyccQoyLRFwMgeJkGAE="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS0wcKEAgUGAI4AUIIdGhpbmtpbmcSDJRNFO89HnE/UFDGpxoMCpJ61PuS+SIAG6TDIjBnI2S+z9LQiDPFYZcj3B7T4IfjO5xmytVqW9WaHjnAoVM6tpWQYZDDmb1RFPLLAmIq8AYrdM807Qng3/HXmulC/xhxSVzpTjS+kb+gUUDZLOE0r4womtGFJmgPrnMCt8TrbSqEE0pXTJSaisxKgvKy7zlLXyQoD3ywrYmzeTFUlpbxb5IXBJbYVPsYLfKJ3ZKxma73GPlOSjlnZPBMfGzWegTtnJnJPrxoSlGlWFj0OcmjU4Qc78jKH5zZDBirbCx2BVO/WvQG/SMQ1X70wbwR92uUJVud8QciIGU0HP/tGk/mYzohxZhwG+9YFmSn5InVY5Pq/8HHF90ls3eF210x/n6fQ8K3+Pv5ZKwfMYyZsGkW89DCBDjsu+RZiaVOUWE8X8wcFxyun1MgGxJAl+bFfluteAsAb82y4rEv32sovSd2z0ffUlLJmimjg4VDEfCaAKx7EF6/DZgBFEbqToXFYHpV2VWzR49uV4UAMSTyDtW+SHNDEZlxBiV9dGVK4PyRaa+k1c/wU8W8d2TfUfHPCtEKYEsU8cBu8F0ZJVujS4elmuneapIpMrz4zBhHnjfrAJXuIGwnl0BkN4TC9mU+o/b/B5RJNAKPpzdRqQDchfD2wINxcr6e+mR7zBGkJwd2bxPeMKkfkHFslnxyIBEQtGgsEB29W2XouKiN37eH2ub89eO3dH41OsO/BrMSz+IiwASVjBKjnDNufaBFCxcXXhakk2rfuNJjasI4z/UTJINM7ApEIwNoBtGO7oKBglNqdEkoT13xsD/YinfLGeU42fF3ryS//7rTFPkldpIJ5ioAFcIEm47cDmK83MH2KP4Ay5T3t7FBCpKF57Bue9Wpx8ILQMQu2hiqRjCkanVpS2AJd/OSYBOMX1hj/hXprQupgbqck8dq/76oELGSuNLcOikIDcQkbKq5ofAjm9K2Gyic1WFkbu/IOC4HILrUMqzLWShgX7FNBaDAGwLgrEpgxx1aewIAma8bSBNDBfOymQWz9ghLZmwF3PEmc84JOkoQ6pYTO0HMLKo/7unvYxOXGZAwVv71Hjhb3Z3rfE4cuziGoUAoo9yDg/RiL12//oPxuo7mD848BnStLCnredb9cennfojcoitMc+kVwYyV19oAc9sDPT2QlJINnpf3OrddcRZeBTvBMgUONrHQ6l58wC3c7Xmcb+hEfRmjqJSXp//cq1QwDnFuq15dBrJnP039hVTMZooTfyccQoyLRFwMgeJkGAE="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app/applications/drive/src/app && for f in store/_search/constants.ts containers/PreviewContainer.tsx components/sections/Drive/DriveView.tsx; do echo \"== $f\"; cat -n $f | grep -n \"250\\|2011\\|2061\\|ALLOWED\\|INVALID\\|NOT_FOUND\\|NOT_EXIST\" ; done; cd /app && grep -rn \"ALLOWED\\|INVALID_ID\\|NOT_EXIST\\|NOT_FOUND\" packages/shared/lib/drive/constants.ts packages/shared/lib/errors.js 2>/dev/null | head -20",
+      "tool_call_id": "toolu_01Lx9FySC3LFWLMKU9sXXEmZ"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-e7ee6e65-e866-4896-8202-40869c1977f2",
+     "created": 1795772360,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I need the actual Drive error codes for \"not found\", \"not allowed\", and \"invalid ID\". Let me check how the existing Drive code references them.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app/applications/drive/src/app && for f in store/_search/constants.ts containers/PreviewContainer.tsx components/sections/Drive/DriveView.tsx; do echo \\\"== $f\\\"; cat -n $f | grep -n \\\"250\\\\|2011\\\\|2061\\\\|ALLOWED\\\\|INVALID\\\\|NOT_FOUND\\\\|NOT_EXIST\\\" ; done; cd /app && grep -rn \\\"ALLOWED\\\\|INVALID_ID\\\\|NOT_EXIST\\\\|NOT_FOUND\\\" packages/shared/lib/drive/constants.ts packages/shared/lib/errors.js 2>/dev/null | head -20\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01Lx9FySC3LFWLMKU9sXXEmZ",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQS0wcKEAgUGAI4AUIIdGhpbmtpbmcSDJRNFO89HnE/UFDGpxoMCpJ61PuS+SIAG6TDIjBnI2S+z9LQiDPFYZcj3B7T4IfjO5xmytVqW9WaHjnAoVM6tpWQYZDDmb1RFPLLAmIq8AYrdM807Qng3/HXmulC/xhxSVzpTjS+kb+gUUDZLOE0r4womtGFJmgPrnMCt8TrbSqEE0pXTJSaisxKgvKy7zlLXyQoD3ywrYmzeTFUlpbxb5IXBJbYVPsYLfKJ3ZKxma73GPlOSjlnZPBMfGzWegTtnJnJPrxoSlGlWFj0OcmjU4Qc78jKH5zZDBirbCx2BVO/WvQG/SMQ1X70wbwR92uUJVud8QciIGU0HP/tGk/mYzohxZhwG+9YFmSn5InVY5Pq/8HHF90ls3eF210x/n6fQ8K3+Pv5ZKwfMYyZsGkW89DCBDjsu+RZiaVOUWE8X8wcFxyun1MgGxJAl+bFfluteAsAb82y4rEv32sovSd2z0ffUlLJmimjg4VDEfCaAKx7EF6/DZgBFEbqToXFYHpV2VWzR49uV4UAMSTyDtW+SHNDEZlxBiV9dGVK4PyRaa+k1c/wU8W8d2TfUfHPCtEKYEsU8cBu8F0ZJVujS4elmuneapIpMrz4zBhHnjfrAJXuIGwnl0BkN4TC9mU+o/b/B5RJNAKPpzdRqQDchfD2wINxcr6e+mR7zBGkJwd2bxPeMKkfkHFslnxyIBEQtGgsEB29W2XouKiN37eH2ub89eO3dH41OsO/BrMSz+IiwASVjBKjnDNufaBFCxcXXhakk2rfuNJjasI4z/UTJINM7ApEIwNoBtGO7oKBglNqdEkoT13xsD/YinfLGeU42fF3ryS//7rTFPkldpIJ5ioAFcIEm47cDmK83MH2KP4Ay5T3t7FBCpKF57Bue9Wpx8ILQMQu2hiqRjCkanVpS2AJd/OSYBOMX1hj/hXprQupgbqck8dq/76oELGSuNLcOikIDcQkbKq5ofAjm9K2Gyic1WFkbu/IOC4HILrUMqzLWShgX7FNBaDAGwLgrEpgxx1aewIAma8bSBNDBfOymQWz9ghLZmwF3PEmc84JOkoQ6pYTO0HMLKo/7unvYxOXGZAwVv71Hjhb3Z3rfE4cuziGoUAoo9yDg/RiL12//oPxuo7mD848BnStLCnredb9cennfojcoitMc+kVwYyV19oAc9sDPT2QlJINnpf3OrddcRZeBTvBMgUONrHQ6l58wC3c7Xmcb+hEfRmjqJSXp//cq1QwDnFuq15dBrJnP039hVTMZooTfyccQoyLRFwMgeJkGAE="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQS0wcKEAgUGAI4AUIIdGhpbmtpbmcSDJRNFO89HnE/UFDGpxoMCpJ61PuS+SIAG6TDIjBnI2S+z9LQiDPFYZcj3B7T4IfjO5xmytVqW9WaHjnAoVM6tpWQYZDDmb1RFPLLAmIq8AYrdM807Qng3/HXmulC/xhxSVzpTjS+kb+gUUDZLOE0r4womtGFJmgPrnMCt8TrbSqEE0pXTJSaisxKgvKy7zlLXyQoD3ywrYmzeTFUlpbxb5IXBJbYVPsYLfKJ3ZKxma73GPlOSjlnZPBMfGzWegTtnJnJPrxoSlGlWFj0OcmjU4Qc78jKH5zZDBirbCx2BVO/WvQG/SMQ1X70wbwR92uUJVud8QciIGU0HP/tGk/mYzohxZhwG+9YFmSn5InVY5Pq/8HHF90ls3eF210x/n6fQ8K3+Pv5ZKwfMYyZsGkW89DCBDjsu+RZiaVOUWE8X8wcFxyun1MgGxJAl+bFfluteAsAb82y4rEv32sovSd2z0ffUlLJmimjg4VDEfCaAKx7EF6/DZgBFEbqToXFYHpV2VWzR49uV4UAMSTyDtW+SHNDEZlxBiV9dGVK4PyRaa+k1c/wU8W8d2TfUfHPCtEKYEsU8cBu8F0ZJVujS4elmuneapIpMrz4zBhHnjfrAJXuIGwnl0BkN4TC9mU+o/b/B5RJNAKPpzdRqQDchfD2wINxcr6e+mR7zBGkJwd2bxPeMKkfkHFslnxyIBEQtGgsEB29W2XouKiN37eH2ub89eO3dH41OsO/BrMSz+IiwASVjBKjnDNufaBFCxcXXhakk2rfuNJjasI4z/UTJINM7ApEIwNoBtGO7oKBglNqdEkoT13xsD/YinfLGeU42fF3ryS//7rTFPkldpIJ5ioAFcIEm47cDmK83MH2KP4Ay5T3t7FBCpKF57Bue9Wpx8ILQMQu2hiqRjCkanVpS2AJd/OSYBOMX1hj/hXprQupgbqck8dq/76oELGSuNLcOikIDcQkbKq5ofAjm9K2Gyic1WFkbu/IOC4HILrUMqzLWShgX7FNBaDAGwLgrEpgxx1aewIAma8bSBNDBfOymQWz9ghLZmwF3PEmc84JOkoQ6pYTO0HMLKo/7unvYxOXGZAwVv71Hjhb3Z3rfE4cuziGoUAoo9yDg/RiL12//oPxuo7mD848BnStLCnredb9cennfojcoitMc+kVwYyV19oAc9sDPT2QlJINnpf3OrddcRZeBTvBMgUONrHQ6l58wC3c7Xmcb+hEfRmjqJSXp//cq1QwDnFuq15dBrJnP039hVTMZooTfyccQoyLRFwMgeJkGAE="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 375,
+      "prompt_tokens": 17741,
+      "total_tokens": 18116,
+      "completion_tokens_details": {
+       "reasoning_tokens": 66,
+       "text_tokens": 309
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2812,
+       "cached_tokens": 14927,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2812,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2812,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2812,
+      "cache_read_input_tokens": 14927,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.0006884699999999999,
+    "timestamp": 1795772360.97377
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"== store/_search/constants.ts\\n4:     4\\texport const SESSION_EXPIRED_ERROR_CODE = 2501;\\n== containers/PreviewContainer.tsx\\n67:    67\\t                error.status === HTTP_STATUS_CODE.NOT_FOUND ||\\n69:    69\\t                error.data?.Code === RESPONSE_CODE.NOT_FOUND ||\\n70:    70\\t                error.data?.Code === RESPONSE_CODE.INVALID_ID\\n== components/sections/Drive/DriveView.tsx\\n26:    26\\t            if (code === RESPONSE_CODE.INVALID_LINK_TYPE) {\\n28:    28\\t            } else if (code === RESPONSE_CODE.NOT_FOUND || code === RESPONSE_CODE.INVALID_ID) {\\npackages/shared/lib/drive/constants.ts:77:    NOT_ALLOWED = 2011,\\npackages/shared/lib/drive/constants.ts:81:    NOT_FOUND = 2501,\\npackages/shared/lib/drive/constants.ts:82:    INVALID_ID = 2061,\\npackages/shared/lib/errors.js:23:    INCOMING_DEFAULT_UPDATE_NOT_EXIST: 35023,\\n\"\n}",
+   "extra": {
+    "raw_output": "== store/_search/constants.ts\n4:     4\texport const SESSION_EXPIRED_ERROR_CODE = 2501;\n== containers/PreviewContainer.tsx\n67:    67\t                error.status === HTTP_STATUS_CODE.NOT_FOUND ||\n69:    69\t                error.data?.Code === RESPONSE_CODE.NOT_FOUND ||\n70:    70\t                error.data?.Code === RESPONSE_CODE.INVALID_ID\n== components/sections/Drive/DriveView.tsx\n26:    26\t            if (code === RESPONSE_CODE.INVALID_LINK_TYPE) {\n28:    28\t            } else if (code === RESPONSE_CODE.NOT_FOUND || code === RESPONSE_CODE.INVALID_ID) {\npackages/shared/lib/drive/constants.ts:77:    NOT_ALLOWED = 2011,\npackages/shared/lib/drive/constants.ts:81:    NOT_FOUND = 2501,\npackages/shared/lib/drive/constants.ts:82:    INVALID_ID = 2061,\npackages/shared/lib/errors.js:23:    INCOMING_DEFAULT_UPDATE_NOT_EXIST: 35023,\n",
+    "returncode": 0,
+    "timestamp": 1795772361.033469,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01Lx9FySC3LFWLMKU9sXXEmZ",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && sed -n 70,90p packages/shared/lib/drive/constants.ts; cd applications/drive/src/app/store/_links && sed -n 1,12p useLink.ts | head -0; grep -n \\\"RESPONSE_CODE\\\\|HTTP_STATUS_CODE\\\" /app/applications/drive/src/app/containers/PreviewContainer.tsx | head -3; sed -n 1,20p /app/applications/drive/src/app/store/_links/useLink.test.ts | cat -n | head -30; grep -n \\\"getLink\\\\b\\\" -A3 useLink.test.ts | sed -n 1,5p; cat /app/packages/shared/lib/constants.ts | grep -n \\\"HTTP_STATUS_CODE\\\" | head -2\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01Whr6A2fPAmoB6e5YocVM3T",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && sed -n 70,90p packages/shared/lib/drive/constants.ts; cd applications/drive/src/app/store/_links && sed -n 1,12p useLink.ts | head -0; grep -n \"RESPONSE_CODE\\|HTTP_STATUS_CODE\" /app/applications/drive/src/app/containers/PreviewContainer.tsx | head -3; sed -n 1,20p /app/applications/drive/src/app/store/_links/useLink.test.ts | cat -n | head -30; grep -n \"getLink\\b\" -A3 useLink.test.ts | sed -n 1,5p; cat /app/packages/shared/lib/constants.ts | grep -n \"HTTP_STATUS_CODE\" | head -2",
+      "tool_call_id": "toolu_01Whr6A2fPAmoB6e5YocVM3T"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-e4c3bab9-c326-4e9c-827f-2f041291a110",
+     "created": 1795772362,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && sed -n 70,90p packages/shared/lib/drive/constants.ts; cd applications/drive/src/app/store/_links && sed -n 1,12p useLink.ts | head -0; grep -n \\\"RESPONSE_CODE\\\\|HTTP_STATUS_CODE\\\" /app/applications/drive/src/app/containers/PreviewContainer.tsx | head -3; sed -n 1,20p /app/applications/drive/src/app/store/_links/useLink.test.ts | cat -n | head -30; grep -n \\\"getLink\\\\b\\\" -A3 useLink.test.ts | sed -n 1,5p; cat /app/packages/shared/lib/constants.ts | grep -n \\\"HTTP_STATUS_CODE\\\" | head -2\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01Whr6A2fPAmoB6e5YocVM3T",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 299,
+      "prompt_tokens": 18592,
+      "total_tokens": 18891,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 299
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 851,
+       "cached_tokens": 17739,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 851,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 851,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 851,
+      "cache_read_input_tokens": 17739,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000433465,
+    "timestamp": 1795772362.358347
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"    THIRTY = \\u002730\\u0027,\\n    SIXTY = \\u002760\\u0027,\\n    NINETY = \\u002790\\u0027,\\n}\\n\\nexport enum RESPONSE_CODE {\\n    SUCCESS = 1000,\\n    NOT_ALLOWED = 2011,\\n    INVALID_REQUIREMENT = 2000,\\n    INVALID_LINK_TYPE = 2001,\\n    ALREADY_EXISTS = 2500,\\n    NOT_FOUND = 2501,\\n    INVALID_ID = 2061,\\n}\\n\\nexport enum SupportedMimeTypes {\\n    aac = \\u0027audio/aac\\u0027,\\n    apk = \\u0027application/vnd.android.package-archive\\u0027,\\n    apng = \\u0027image/apng\\u0027,\\n    arc = \\u0027application/x-freearc\\u0027,\\n    avi = \\u0027video/x-msvideo\\u0027,\\n5:import { HTTP_STATUS_CODE } from \\u0027@proton/shared/lib/constants\\u0027;\\n6:import { RESPONSE_CODE } from \\u0027@proton/shared/lib/drive/constants\\u0027;\\n67:                error.status === HTTP_STATUS_CODE.NOT_FOUND ||\\n     1\\timport { act, renderHook } from \\u0027@testing-library/react-hooks\\u0027;\\n     2\\t\\n     3\\timport { decryptSigned } from \\u0027@proton/shared/lib/keys/driveKeys\\u0027;\\n     4\\timport { decryptPassphrase } from \\u0027@proton/shared/lib/keys/drivePassphrase\\u0027;\\n     5\\t\\n     6\\timport { useLinkInner } from \\u0027./useLink\\u0027;\\n     7\\t\\n     8\\tjest.mock(\\u0027@proton/shared/lib/keys/driveKeys\\u0027);\\n     9\\t\\n    10\\tjest.mock(\\u0027@proton/shared/lib/keys/drivePassphrase\\u0027);\\n    11\\t\\n    12\\tconst mockRequst = jest.fn();\\n    13\\tjest.mock(\\u0027../_api/useDebouncedRequest\\u0027, () =\\u003e {\\n    14\\t    const useDebouncedRequest = () =\\u003e {\\n    15\\t        return mockRequst;\\n    16\\t    };\\n    17\\t    return useDebouncedRequest;\\n    18\\t});\\n    19\\t\\n    20\\tjest.mock(\\u0027../_utils/useDebouncedFunction\\u0027, () =\\u003e {\\n42:        getLink: jest.fn(),\\n43-        setLinks: jest.fn(),\\n44-        setCachedThumbnail: jest.fn(),\\n45-    };\\n--\\n175:export enum HTTP_STATUS_CODE {\\n\"\n}",
+   "extra": {
+    "raw_output": "    THIRTY = '30',\n    SIXTY = '60',\n    NINETY = '90',\n}\n\nexport enum RESPONSE_CODE {\n    SUCCESS = 1000,\n    NOT_ALLOWED = 2011,\n    INVALID_REQUIREMENT = 2000,\n    INVALID_LINK_TYPE = 2001,\n    ALREADY_EXISTS = 2500,\n    NOT_FOUND = 2501,\n    INVALID_ID = 2061,\n}\n\nexport enum SupportedMimeTypes {\n    aac = 'audio/aac',\n    apk = 'application/vnd.android.package-archive',\n    apng = 'image/apng',\n    arc = 'application/x-freearc',\n    avi = 'video/x-msvideo',\n5:import { HTTP_STATUS_CODE } from '@proton/shared/lib/constants';\n6:import { RESPONSE_CODE } from '@proton/shared/lib/drive/constants';\n67:                error.status === HTTP_STATUS_CODE.NOT_FOUND ||\n     1\timport { act, renderHook } from '@testing-library/react-hooks';\n     2\t\n     3\timport { decryptSigned } from '@proton/shared/lib/keys/driveKeys';\n     4\timport { decryptPassphrase } from '@proton/shared/lib/keys/drivePassphrase';\n     5\t\n     6\timport { useLinkInner } from './useLink';\n     7\t\n     8\tjest.mock('@proton/shared/lib/keys/driveKeys');\n     9\t\n    10\tjest.mock('@proton/shared/lib/keys/drivePassphrase');\n    11\t\n    12\tconst mockRequst = jest.fn();\n    13\tjest.mock('../_api/useDebouncedRequest', () => {\n    14\t    const useDebouncedRequest = () => {\n    15\t        return mockRequst;\n    16\t    };\n    17\t    return useDebouncedRequest;\n    18\t});\n    19\t\n    20\tjest.mock('../_utils/useDebouncedFunction', () => {\n42:        getLink: jest.fn(),\n43-        setLinks: jest.fn(),\n44-        setCachedThumbnail: jest.fn(),\n45-    };\n--\n175:export enum HTTP_STATUS_CODE {\n",
+    "returncode": 0,
+    "timestamp": 1795772362.416662,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01Whr6A2fPAmoB6e5YocVM3T",
+   "role": "tool"
+  },
+  {
+   "content": "I have what I need. Here's the plan:\n\n- The Drive codes are `RESPONSE_CODE.NOT_FOUND` (2501), `NOT_ALLOWED` (2011) and `INVALID_ID` (2061). They arrive on `error.data.Code`.\n- I'll wrap the `fetchLink` parameter inside `useLinkInner` with a memo keyed by `shareId` + `linkId`. The memo lives in a `useRef`, so it's scoped to the hook instance.\n- Only those three codes get remembered, for a fixed backoff window measured with `Date.now()`. All call sites (`getEncryptedLink`, `getLink`) use the wrapper.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && cat > /tmp/patch.py <<'EOF'\\nimport re\\np = 'useLink.ts'\\ns = open(p).read()\\n\\ns = s.replace(\\\"import { queryGetLink } from '@proton/shared/lib/api/drive/link';\\\\n\\\",\\n\\\"import { queryGetLink } from '@proton/shared/lib/api/drive/link';\\\\nimport { RESPONSE_CODE } from '@proton/shared/lib/drive/constants';\\\\n\\\", 1)\\ns = s.replace(\\\"import { fromUnixTime, isAfter } from 'date-fns';\\\\nimport { c } from 'ttag';\\\\n\\\",\\n\\\"import { fromUnixTime, isAfter } from 'date-fns';\\\\nimport { c } from 'ttag';\\\\n\\\", 1)\\ns = s.replace(\\\"import { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\\\\n\\\",\\n\\\"import { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\\\\n\\\", 1)\\n\\nold_sig = \\\"export function useLinkInner(\\\\n    fetchLink: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\\\"\\nnew_sig = \\\"/**\\\\n * How long a remembered link fetch failure is reused before the API is asked again.\\\\n */\\\\nconst FAILED_LINK_FETCH_BACKOFF_MS = 30 * 1000;\\\\n\\\\n/**\\\\n * Failures for which a repeated fetch of the same link is pointless, so they\\\\n * are remembered for the backoff interval. Any other failure is not remembered.\\\\n */\\\\nconst isRememberableLinkFetchError = (error: any) => {\\\\n    const code = error?.data?.Code;\\\\n    return (\\\\n        code === RESPONSE_CODE.NOT_FOUND || code === RESPONSE_CODE.NOT_ALLOWED || code === RESPONSE_CODE.INVALID_ID\\\\n    );\\\\n};\\\\n\\\\nexport function useLinkInner(\\\\n    fetchLinkFromApi: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\\\"\\nassert old_sig in s\\ns = s.replace(old_sig, new_sig, 1)\\n\\nold_body = \\\"    const debouncedFunction = useDebouncedFunction();\\\\n    const debouncedRequest = useDebouncedRequest();\\\\n\\\\n    const handleSignatureCheck\\\"\\nnew_body = \\\"\\\"\\\"    const debouncedFunction = useDebouncedFunction();\\n    const debouncedRequest = useDebouncedRequest();\\n\\n    /**\\n     * Remembers failed link fetches per shareId+linkId so that repeated lookups\\n     * of an unavailable link do not hit the API again during the backoff.\\n     */\\n    const failedLinkFetchesRef = useRef<Map<string, { error: any; expiresAt: number }>>(new Map());\\n\\n    const fetchLink = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<EncryptedLink> => {\\n        const key = `${shareId}:${linkId}`;\\n        const failures = failedLinkFetchesRef.current;\\n        const remembered = failures.get(key);\\n        if (remembered) {\\n            if (Date.now() < remembered.expiresAt) {\\n                throw remembered.error;\\n            }\\n            failures.delete(key);\\n        }\\n\\n        try {\\n            return await fetchLinkFromApi(abortSignal, shareId, linkId);\\n        } catch (error) {\\n            if (isRememberableLinkFetchError(error)) {\\n                failures.set(key, { error, expiresAt: Date.now() + FAILED_LINK_FETCH_BACKOFF_MS });\\n            }\\n            throw error;\\n        }\\n    };\\n\\n    const handleSignatureCheck\\\"\\\"\\\"\\nassert old_body in s\\ns = s.replace(old_body, new_body, 1)\\ns = s.replace(\\\"import { fromUnixTime, isAfter } from 'date-fns';\\\", \\\"import { useRef } from 'react';\\\\nimport { fromUnixTime, isAfter } from 'date-fns';\\\", 1)\\nopen(p, 'w').write(s)\\nEOF\\npython3 /tmp/patch.py && cd /app && git diff --stat && head -12 applications/drive/src/app/store/_links/useLink.ts\"}",
+      "name": "bash"
+     },
+     "id": "toolu_017R5Wm1EUCjaGTYjt5vTSyj",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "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"
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app/applications/drive/src/app/store/_links && cat > /tmp/patch.py <<'EOF'\nimport re\np = 'useLink.ts'\ns = open(p).read()\n\ns = s.replace(\"import { queryGetLink } from '@proton/shared/lib/api/drive/link';\\n\",\n\"import { queryGetLink } from '@proton/shared/lib/api/drive/link';\\nimport { RESPONSE_CODE } from '@proton/shared/lib/drive/constants';\\n\", 1)\ns = s.replace(\"import { fromUnixTime, isAfter } from 'date-fns';\\nimport { c } from 'ttag';\\n\",\n\"import { fromUnixTime, isAfter } from 'date-fns';\\nimport { c } from 'ttag';\\n\", 1)\ns = s.replace(\"import { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\\n\",\n\"import { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\\n\", 1)\n\nold_sig = \"export function useLinkInner(\\n    fetchLink: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\"\nnew_sig = \"/**\\n * How long a remembered link fetch failure is reused before the API is asked again.\\n */\\nconst FAILED_LINK_FETCH_BACKOFF_MS = 30 * 1000;\\n\\n/**\\n * Failures for which a repeated fetch of the same link is pointless, so they\\n * are remembered for the backoff interval. Any other failure is not remembered.\\n */\\nconst isRememberableLinkFetchError = (error: any) => {\\n    const code = error?.data?.Code;\\n    return (\\n        code === RESPONSE_CODE.NOT_FOUND || code === RESPONSE_CODE.NOT_ALLOWED || code === RESPONSE_CODE.INVALID_ID\\n    );\\n};\\n\\nexport function useLinkInner(\\n    fetchLinkFromApi: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\"\nassert old_sig in s\ns = s.replace(old_sig, new_sig, 1)\n\nold_body = \"    const debouncedFunction = useDebouncedFunction();\\n    const debouncedRequest = useDebouncedRequest();\\n\\n    const handleSignatureCheck\"\nnew_body = \"\"\"    const debouncedFunction = useDebouncedFunction();\n    const debouncedRequest = useDebouncedRequest();\n\n    /**\n     * Remembers failed link fetches per shareId+linkId so that repeated lookups\n     * of an unavailable link do not hit the API again during the backoff.\n     */\n    const failedLinkFetchesRef = useRef<Map<string, { error: any; expiresAt: number }>>(new Map());\n\n    const fetchLink = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<EncryptedLink> => {\n        const key = `${shareId}:${linkId}`;\n        const failures = failedLinkFetchesRef.current;\n        const remembered = failures.get(key);\n        if (remembered) {\n            if (Date.now() < remembered.expiresAt) {\n                throw remembered.error;\n            }\n            failures.delete(key);\n        }\n\n        try {\n            return await fetchLinkFromApi(abortSignal, shareId, linkId);\n        } catch (error) {\n            if (isRememberableLinkFetchError(error)) {\n                failures.set(key, { error, expiresAt: Date.now() + FAILED_LINK_FETCH_BACKOFF_MS });\n            }\n            throw error;\n        }\n    };\n\n    const handleSignatureCheck\"\"\"\nassert old_body in s\ns = s.replace(old_body, new_body, 1)\ns = s.replace(\"import { fromUnixTime, isAfter } from 'date-fns';\", \"import { useRef } from 'react';\\nimport { fromUnixTime, isAfter } from 'date-fns';\", 1)\nopen(p, 'w').write(s)\nEOF\npython3 /tmp/patch.py && cd /app && git diff --stat && head -12 applications/drive/src/app/store/_links/useLink.ts",
+      "tool_call_id": "toolu_017R5Wm1EUCjaGTYjt5vTSyj"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-12144fcc-faff-438d-83e2-1d0fc4406a82",
+     "created": 1795772371,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I have what I need. Here's the plan:\n\n- The Drive codes are `RESPONSE_CODE.NOT_FOUND` (2501), `NOT_ALLOWED` (2011) and `INVALID_ID` (2061). They arrive on `error.data.Code`.\n- I'll wrap the `fetchLink` parameter inside `useLinkInner` with a memo keyed by `shareId` + `linkId`. The memo lives in a `useRef`, so it's scoped to the hook instance.\n- Only those three codes get remembered, for a fixed backoff window measured with `Date.now()`. All call sites (`getEncryptedLink`, `getLink`) use the wrapper.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app/applications/drive/src/app/store/_links && cat > /tmp/patch.py <<'EOF'\\nimport re\\np = 'useLink.ts'\\ns = open(p).read()\\n\\ns = s.replace(\\\"import { queryGetLink } from '@proton/shared/lib/api/drive/link';\\\\n\\\",\\n\\\"import { queryGetLink } from '@proton/shared/lib/api/drive/link';\\\\nimport { RESPONSE_CODE } from '@proton/shared/lib/drive/constants';\\\\n\\\", 1)\\ns = s.replace(\\\"import { fromUnixTime, isAfter } from 'date-fns';\\\\nimport { c } from 'ttag';\\\\n\\\",\\n\\\"import { fromUnixTime, isAfter } from 'date-fns';\\\\nimport { c } from 'ttag';\\\\n\\\", 1)\\ns = s.replace(\\\"import { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\\\\n\\\",\\n\\\"import { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\\\\n\\\", 1)\\n\\nold_sig = \\\"export function useLinkInner(\\\\n    fetchLink: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\\\"\\nnew_sig = \\\"/**\\\\n * How long a remembered link fetch failure is reused before the API is asked again.\\\\n */\\\\nconst FAILED_LINK_FETCH_BACKOFF_MS = 30 * 1000;\\\\n\\\\n/**\\\\n * Failures for which a repeated fetch of the same link is pointless, so they\\\\n * are remembered for the backoff interval. Any other failure is not remembered.\\\\n */\\\\nconst isRememberableLinkFetchError = (error: any) => {\\\\n    const code = error?.data?.Code;\\\\n    return (\\\\n        code === RESPONSE_CODE.NOT_FOUND || code === RESPONSE_CODE.NOT_ALLOWED || code === RESPONSE_CODE.INVALID_ID\\\\n    );\\\\n};\\\\n\\\\nexport function useLinkInner(\\\\n    fetchLinkFromApi: (abortSignal: AbortSignal, shareId: string, linkId: string) => Promise<EncryptedLink>,\\\"\\nassert old_sig in s\\ns = s.replace(old_sig, new_sig, 1)\\n\\nold_body = \\\"    const debouncedFunction = useDebouncedFunction();\\\\n    const debouncedRequest = useDebouncedRequest();\\\\n\\\\n    const handleSignatureCheck\\\"\\nnew_body = \\\"\\\"\\\"    const debouncedFunction = useDebouncedFunction();\\n    const debouncedRequest = useDebouncedRequest();\\n\\n    /**\\n     * Remembers failed link fetches per shareId+linkId so that repeated lookups\\n     * of an unavailable link do not hit the API again during the backoff.\\n     */\\n    const failedLinkFetchesRef = useRef<Map<string, { error: any; expiresAt: number }>>(new Map());\\n\\n    const fetchLink = async (abortSignal: AbortSignal, shareId: string, linkId: string): Promise<EncryptedLink> => {\\n        const key = `${shareId}:${linkId}`;\\n        const failures = failedLinkFetchesRef.current;\\n        const remembered = failures.get(key);\\n        if (remembered) {\\n            if (Date.now() < remembered.expiresAt) {\\n                throw remembered.error;\\n            }\\n            failures.delete(key);\\n        }\\n\\n        try {\\n            return await fetchLinkFromApi(abortSignal, shareId, linkId);\\n        } catch (error) {\\n            if (isRememberableLinkFetchError(error)) {\\n                failures.set(key, { error, expiresAt: Date.now() + FAILED_LINK_FETCH_BACKOFF_MS });\\n            }\\n            throw error;\\n        }\\n    };\\n\\n    const handleSignatureCheck\\\"\\\"\\\"\\nassert old_body in s\\ns = s.replace(old_body, new_body, 1)\\ns = s.replace(\\\"import { fromUnixTime, isAfter } from 'date-fns';\\\", \\\"import { useRef } from 'react';\\\\nimport { fromUnixTime, isAfter } from 'date-fns';\\\", 1)\\nopen(p, 'w').write(s)\\nEOF\\npython3 /tmp/patch.py && cd /app && git diff --stat && head -12 applications/drive/src/app/store/_links/useLink.ts\"}",
+           "name": "bash"
+          },
+          "id": "toolu_017R5Wm1EUCjaGTYjt5vTSyj",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 2406,
+      "prompt_tokens": 19896,
+      "total_tokens": 22302,
+      "completion_tokens_details": {
+       "reasoning_tokens": 680,
+       "text_tokens": 1726
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 1304,
+       "cached_tokens": 18590,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 1304,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 1304,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 1304,
+      "cache_read_input_tokens": 18590,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.0015520999999999998,
+    "timestamp": 1795772371.04525
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \" applications/drive/src/app/store/_links/useLink.ts | 47 +++++++++++++++++++++-\\n 1 file changed, 46 insertions(+), 1 deletion(-)\\nimport { useRef } from \\u0027react\\u0027;\\nimport { fromUnixTime, isAfter } from \\u0027date-fns\\u0027;\\nimport { c } from \\u0027ttag\\u0027;\\n\\nimport { CryptoProxy, PrivateKeyReference, SessionKey, VERIFICATION_STATUS } from \\u0027@proton/crypto\\u0027;\\nimport { queryFileRevisionThumbnail } from \\u0027@proton/shared/lib/api/drive/files\\u0027;\\nimport { queryGetLink } from \\u0027@proton/shared/lib/api/drive/link\\u0027;\\nimport { RESPONSE_CODE } from \\u0027@proton/shared/lib/drive/constants\\u0027;\\nimport { base64StringToUint8Array } from \\u0027@proton/shared/lib/helpers/encoding\\u0027;\\nimport { DriveFileRevisionThumbnailResult } from \\u0027@proton/shared/lib/interfaces/drive/file\\u0027;\\nimport { LinkMetaResult } from \\u0027@proton/shared/lib/interfaces/drive/link\\u0027;\\nimport { decryptSigned } from \\u0027@proton/shared/lib/keys/driveKeys\\u0027;\\n\"\n}",
+   "extra": {
+    "raw_output": " applications/drive/src/app/store/_links/useLink.ts | 47 +++++++++++++++++++++-\n 1 file changed, 46 insertions(+), 1 deletion(-)\nimport { useRef } from 'react';\nimport { fromUnixTime, isAfter } from 'date-fns';\nimport { c } from 'ttag';\n\nimport { CryptoProxy, PrivateKeyReference, SessionKey, VERIFICATION_STATUS } from '@proton/crypto';\nimport { queryFileRevisionThumbnail } from '@proton/shared/lib/api/drive/files';\nimport { queryGetLink } from '@proton/shared/lib/api/drive/link';\nimport { RESPONSE_CODE } from '@proton/shared/lib/drive/constants';\nimport { base64StringToUint8Array } from '@proton/shared/lib/helpers/encoding';\nimport { DriveFileRevisionThumbnailResult } from '@proton/shared/lib/interfaces/drive/file';\nimport { LinkMetaResult } from '@proton/shared/lib/interfaces/drive/link';\nimport { decryptSigned } from '@proton/shared/lib/keys/driveKeys';\n",
+    "returncode": 0,
+    "timestamp": 1795772371.8550808,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_017R5Wm1EUCjaGTYjt5vTSyj",
+   "role": "tool"
+  }
+ ],
+ "submitted": false,
+ "visible": {
+  "counts": {
+   "passed": 12,
+   "failed": 0,
+   "error": 0,
+   "skipped": 0
+  },
+  "failing": [],
+  "collected": true,
+  "all_passed": true,
+  "exit_code": 0,
+  "timed_out": false,
+  "output_tail": "Running selected tests: applications/drive/src/app/store/_links/useLink.test.ts\nRunning test file in proton-drive workspace: applications/drive/src/app/store/_links/useLink.test.ts\n\nPASS src/app/store/_links/useLink.test.ts (81.309 s)\n  useLink\n    \u2713 returns decrypted version from the cache (21 ms)\n    \u2713 decrypts when missing decrypted version in the cache (85 ms)\n    \u2713 decrypts link with parent link (4 ms)\n    \u2713 fetches link from API and decrypts when missing in the cache (4 ms)\n    \u2713 skips load of already cached thumbnail (3 ms)\n    \u2713 loads link thumbnail using cached link thumbnail info (3 ms)\n    \u2713 loads link thumbnail with expired cached link thumbnail info (3 ms)\n    \u2713 loads link thumbnail with its url on API (4 ms)\n    \u2713 decrypts badly signed thumbnail block (8 ms)\n    decrypts link meta data with signature issues\n      \u2713 decrypts badly signed passphrase (3 ms)\n      \u2713 decrypts badly signed hash (4 ms)\n      \u2713 decrypts badly signed name (2 ms)\n\nTest Suites: 1 passed, 1 total\nTests:       12 passed, 12 total\nSnapshots:   0 total\nTime:        82.154 s\nRan all test suites matching /applications\\/drive\\/src\\/app\\/store\\/_links\\/useLink.test.ts/i.\n",
+  "seconds": 85.28,
+  "inner_git": {
+   "head_is_base": true,
+   "stash_empty": true
+  }
+ },
+ "kind": "fixed",
+ "base_exit_status": "StepsExhausted"
+}

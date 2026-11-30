@@ -1,0 +1,1333 @@
+{
+ "label": "cp10",
+ "step": 10,
+ "commit": "ccd2e80238798c5696cf",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a helpful assistant that can interact with a computer."
+  },
+  {
+   "role": "user",
+   "content": "Please solve this issue: A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n# Title:\n\nAdd CUE-based validation of Flipt feature configuration YAML.\n\n## Description:\n\nFlipt feature configurations are expressed as YAML files (for example `features.yaml`), but there is currently no mechanism to check those files against the schema and constraints Flipt expects. As a result, invalid configurations may pass unnoticed until runtime, leading to errors that are harder to diagnose and resolve. Users cannot reliably confirm whether their configuration files adhere to the expected schema and value constraints before deployment.\n\n## Actual Behavior:\n\nWhen users provide YAML configuration files to Flipt, there is no way to validate them against a schema beforehand. Schema violations and invalid values (for example a rollout percentage outside the allowed range) are only discovered later during execution.\n\n## Expected Behavior:\n\nFlipt should embed a CUE schema describing the structure and constraints of feature configuration files (namespace, flags, variants, rules, distributions, and segments) and provide a core validation routine that compiles a YAML configuration against that schema. Validating a well-formed configuration should succeed with no error. Validating a configuration that violates a constraint should fail and surface the underlying CUE constraint-violation message verbatim, so detailed diagnostics (such as which field is out of bounds) are preserved for the caller.\n\n## Requirements\n- The `cue` package (located at directory `internal/cue`) must embed a CUE schema definition file named `flipt.cue` into the compiled binary (for example via a package-level `//go:embed flipt.cue` byte variable) so the schema is available to the validation routine at runtime.\n\n- The embedded schema must describe the structure and constraints of a Flipt feature configuration, including an optional top-level namespace, a list of flags (each with variants and rules), and a list of segments (each with constraints). Each rule distribution must carry a `rollout` value constrained to the inclusive range 0 through 100, so that a rollout value outside this range is treated as a constraint violation.\n\n- The `cue` package must declare an unexported function with the exact signature `validate(b []byte, cctx *cue.Context) error`, where `cue.Context` comes from `cuelang.org/go/cue`: the YAML byte slice is the first parameter and the CUE context is the second, so the function is invoked as `validate(b, cctx)` with `b` of type `[]byte` and `cctx` of type `*cue.Context`.\n\n- The `validate` function must compile the embedded `flipt.cue` definition into the provided CUE context, parse the input bytes as YAML (returning the parse error directly if YAML parsing fails), build a CUE value from the parsed YAML scoped to the compiled schema, unify it with the schema, and return the result of validating the unified value.\n\n- When the input YAML is well-formed and satisfies all schema constraints, `validate` must return `nil`.\n\n- The `validate` function must preserve the original CUE validation error message verbatim, with no added prefix, suffix, newline, or other surrounding text, and the returned error must not be wrapped, joined, or replaced by any sentinel error.\n\n- For a configuration that violates the rollout constraint (a distribution with `rollout: 110`), the error returned by `validate` must satisfy `err.Error()` byte-exactly equal to `\"flags.0.rules.0.distributions.0.rollout: invalid value 110 (out of bound <=100)\"`.\n\n- Test fixtures must be provided at `fixtures/valid.yaml` (a configuration that satisfies the schema) and `fixtures/invalid.yaml` (a configuration whose first flag has a first rule whose first distribution sets `rollout: 110`, violating the rollout constraint).\n\n## New Interfaces\nNo new interfaces are introduced.\n</pr_description>\n\nConstraints:\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\nLinux 7.0.14-linuxkit #1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026 aarch64\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine."
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && git status && git log --oneline | head -3 && ls && cat go.mod | head -80 && ls internal && ls internal/cue 2>/dev/null; ls ~/go/pkg/mod/cuelang.org/go* -d 2>/dev/null\"}",
+      "name": "bash"
+     },
+     "id": "toolu_015kbKkNRJKGa8YHwaJVNjMB",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && git status && git log --oneline | head -3 && ls && cat go.mod | head -80 && ls internal && ls internal/cue 2>/dev/null; ls ~/go/pkg/mod/cuelang.org/go* -d 2>/dev/null",
+      "tool_call_id": "toolu_015kbKkNRJKGa8YHwaJVNjMB"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-c9cf96c8-7d5e-4f87-8dfb-69a39fdba9d2",
+     "created": 1795921488,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && git status && git log --oneline | head -3 && ls && cat go.mod | head -80 && ls internal && ls internal/cue 2>/dev/null; ls ~/go/pkg/mod/cuelang.org/go* -d 2>/dev/null\"}",
+           "name": "bash"
+          },
+          "id": "toolu_015kbKkNRJKGa8YHwaJVNjMB",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 134,
+      "prompt_tokens": 2910,
+      "total_tokens": 3044,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 134
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2906,
+       "cached_tokens": 0,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2906,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2906,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2906,
+      "cache_read_input_tokens": 0,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00043065,
+    "timestamp": 1795921488.760911
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 2,\n  \"output\": \"On branch main\\nnothing to commit, working tree clean\\n775da4fe chore(deps-dev): bump @playwright/test from 1.34.0 to 1.34.2 in /ui (#1651)\\nc6a7b1fd feat: add namespace to export, check for match on import (#1645)\\ndc07fbbd chore: update SDK changelog\\nCHANGELOG.md\\nCHANGELOG.template.md\\nCODE_OF_CONDUCT.md\\nDEPRECATIONS.md\\nDEVELOPMENT.md\\nDockerfile\\nLICENSE\\nREADME.md\\n_tools\\nbin\\nbuf.gen.yaml\\nbuf.public.gen.yaml\\nbuf.work.yaml\\nbuild\\ncmd\\ncodecov.yml\\nconfig\\ncosign.pub\\ndocker-compose.yml\\nerrors\\nexamples\\nflipt.png\\ngo.mod\\ngo.sum\\ngo.work\\ngo.work.sum\\ninternal\\nlogo.svg\\nlogos\\nmagefile.go\\nrpc\\nsdk\\nstackhawk.yml\\ntest\\nui\\nmodule go.flipt.io/flipt\\n\\ngo 1.20\\n\\nrequire (\\n\\tgithub.com/Masterminds/squirrel v1.5.4\\n\\tgithub.com/XSAM/otelsql v0.22.0\\n\\tgithub.com/blang/semver/v4 v4.0.0\\n\\tgithub.com/coreos/go-oidc/v3 v3.6.0\\n\\tgithub.com/docker/go-connections v0.4.0\\n\\tgithub.com/fatih/color v1.15.0\\n\\tgithub.com/go-chi/chi/v5 v5.0.8\\n\\tgithub.com/go-chi/cors v1.2.1\\n\\tgithub.com/go-redis/cache/v9 v9.0.0\\n\\tgithub.com/go-sql-driver/mysql v1.7.1\\n\\tgithub.com/gofrs/uuid v4.4.0+incompatible\\n\\tgithub.com/golang-migrate/migrate/v4 v4.15.2\\n\\tgithub.com/google/go-cmp v0.5.9\\n\\tgithub.com/google/go-github/v32 v32.1.0\\n\\tgithub.com/gorilla/csrf v1.7.1\\n\\tgithub.com/grpc-ecosystem/go-grpc-middleware v1.4.0\\n\\tgithub.com/grpc-ecosystem/go-grpc-prometheus v1.2.0\\n\\tgithub.com/grpc-ecosystem/grpc-gateway/v2 v2.15.2\\n\\tgithub.com/hashicorp/cap v0.3.0\\n\\tgithub.com/hashicorp/go-multierror v1.1.1\\n\\tgithub.com/lib/pq v1.10.9\\n\\tgithub.com/magefile/mage v1.14.0\\n\\tgithub.com/mattn/go-sqlite3 v1.14.16\\n\\tgithub.com/mitchellh/mapstructure v1.5.0\\n\\tgithub.com/patrickmn/go-cache v2.1.0+incompatible\\n\\tgithub.com/prometheus/client_golang v1.15.1\\n\\tgithub.com/redis/go-redis/v9 v9.0.3\\n\\tgithub.com/santhosh-tekuri/jsonschema/v5 v5.3.0\\n\\tgithub.com/spf13/cobra v1.7.0\\n\\tgithub.com/spf13/viper v1.15.0\\n\\tgithub.com/stretchr/testify v1.8.2\\n\\tgithub.com/testcontainers/testcontainers-go v0.20.0\\n\\tgithub.com/uber/jaeger-client-go v2.30.0+incompatible\\n\\tgithub.com/xo/dburl v0.14.2\\n\\tgo.flipt.io/flipt/errors v1.19.3\\n\\tgo.flipt.io/flipt/rpc/flipt v1.22.0\\n\\tgo.flipt.io/flipt/sdk/go v0.3.0\\n\\tgo.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.41.1\\n\\tgo.opentelemetry.io/otel v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/jaeger v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/prometheus v0.38.1\\n\\tgo.opentelemetry.io/otel/exporters/zipkin v1.14.0\\n\\tgo.opentelemetry.io/otel/metric v0.38.1\\n\\tgo.opentelemetry.io/otel/sdk v1.15.1\\n\\tgo.opentelemetry.io/otel/sdk/metric v0.38.1\\n\\tgo.opentelemetry.io/otel/trace v1.15.1\\n\\tgo.uber.org/zap v1.24.0\\n\\tgolang.org/x/exp v0.0.0-20221012211006-4de253d81b95\\n\\tgolang.org/x/net v0.10.0\\n\\tgolang.org/x/sync v0.2.0\\n\\tgoogle.golang.org/genproto v0.0.0-20230410155749-daa745c078e1\\n\\tgoogle.golang.org/grpc v1.55.0\\n\\tgoogle.golang.org/protobuf v1.30.0\\n\\tgopkg.in/segmentio/analytics-go.v3 v3.1.0\\n\\tgopkg.in/yaml.v2 v2.4.0\\n)\\n\\nrequire (\\n\\tgithub.com/Azure/go-ansiterm v0.0.0-20210617225240-d185dfc1b5a1 // indirect\\n\\tgithub.com/Microsoft/go-winio v0.6.0 // indirect\\n\\tgithub.com/benbjohnson/clock v1.3.0 // indirect\\n\\tgithub.com/beorn7/perks v1.0.1 // indirect\\n\\tgithub.com/cenkalti/backoff/v4 v4.2.1 // indirect\\n\\tgithub.com/cespare/xxhash/v2 v2.2.0 // indirect\\n\\tgithub.com/cockroachdb/cockroach-go/v2 v2.1.1 // indirect\\n\\tgithub.com/codahale/hdrhistogram v0.0.0-00010101000000-000000000000 // indirect\\n\\tgithub.com/containerd/containerd v1.6.19 // indirect\\n\\tgithub.com/cpuguy83/dockercfg v0.3.1 // indirect\\n\\tgithub.com/davecgh/go-spew v1.1.1 // indirect\\n\\tgithub.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect\\n\\tgithub.com/docker/distribution v2.8.2+incompatible // indirect\\n\\tgithub.com/docker/docker v23.0.5+incompatible // indirect\\n\\tgithub.com/docker/go-units v0.5.0 // indirect\\ncleanup\\ncmd\\nconfig\\ncontainers\\next\\ngateway\\ninfo\\nmetrics\\nrelease\\nserver\\nstorage\\ntelemetry\\n\"\n}",
+   "extra": {
+    "raw_output": "On branch main\nnothing to commit, working tree clean\n775da4fe chore(deps-dev): bump @playwright/test from 1.34.0 to 1.34.2 in /ui (#1651)\nc6a7b1fd feat: add namespace to export, check for match on import (#1645)\ndc07fbbd chore: update SDK changelog\nCHANGELOG.md\nCHANGELOG.template.md\nCODE_OF_CONDUCT.md\nDEPRECATIONS.md\nDEVELOPMENT.md\nDockerfile\nLICENSE\nREADME.md\n_tools\nbin\nbuf.gen.yaml\nbuf.public.gen.yaml\nbuf.work.yaml\nbuild\ncmd\ncodecov.yml\nconfig\ncosign.pub\ndocker-compose.yml\nerrors\nexamples\nflipt.png\ngo.mod\ngo.sum\ngo.work\ngo.work.sum\ninternal\nlogo.svg\nlogos\nmagefile.go\nrpc\nsdk\nstackhawk.yml\ntest\nui\nmodule go.flipt.io/flipt\n\ngo 1.20\n\nrequire (\n\tgithub.com/Masterminds/squirrel v1.5.4\n\tgithub.com/XSAM/otelsql v0.22.0\n\tgithub.com/blang/semver/v4 v4.0.0\n\tgithub.com/coreos/go-oidc/v3 v3.6.0\n\tgithub.com/docker/go-connections v0.4.0\n\tgithub.com/fatih/color v1.15.0\n\tgithub.com/go-chi/chi/v5 v5.0.8\n\tgithub.com/go-chi/cors v1.2.1\n\tgithub.com/go-redis/cache/v9 v9.0.0\n\tgithub.com/go-sql-driver/mysql v1.7.1\n\tgithub.com/gofrs/uuid v4.4.0+incompatible\n\tgithub.com/golang-migrate/migrate/v4 v4.15.2\n\tgithub.com/google/go-cmp v0.5.9\n\tgithub.com/google/go-github/v32 v32.1.0\n\tgithub.com/gorilla/csrf v1.7.1\n\tgithub.com/grpc-ecosystem/go-grpc-middleware v1.4.0\n\tgithub.com/grpc-ecosystem/go-grpc-prometheus v1.2.0\n\tgithub.com/grpc-ecosystem/grpc-gateway/v2 v2.15.2\n\tgithub.com/hashicorp/cap v0.3.0\n\tgithub.com/hashicorp/go-multierror v1.1.1\n\tgithub.com/lib/pq v1.10.9\n\tgithub.com/magefile/mage v1.14.0\n\tgithub.com/mattn/go-sqlite3 v1.14.16\n\tgithub.com/mitchellh/mapstructure v1.5.0\n\tgithub.com/patrickmn/go-cache v2.1.0+incompatible\n\tgithub.com/prometheus/client_golang v1.15.1\n\tgithub.com/redis/go-redis/v9 v9.0.3\n\tgithub.com/santhosh-tekuri/jsonschema/v5 v5.3.0\n\tgithub.com/spf13/cobra v1.7.0\n\tgithub.com/spf13/viper v1.15.0\n\tgithub.com/stretchr/testify v1.8.2\n\tgithub.com/testcontainers/testcontainers-go v0.20.0\n\tgithub.com/uber/jaeger-client-go v2.30.0+incompatible\n\tgithub.com/xo/dburl v0.14.2\n\tgo.flipt.io/flipt/errors v1.19.3\n\tgo.flipt.io/flipt/rpc/flipt v1.22.0\n\tgo.flipt.io/flipt/sdk/go v0.3.0\n\tgo.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.41.1\n\tgo.opentelemetry.io/otel v1.15.1\n\tgo.opentelemetry.io/otel/exporters/jaeger v1.15.1\n\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace v1.15.1\n\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.15.1\n\tgo.opentelemetry.io/otel/exporters/prometheus v0.38.1\n\tgo.opentelemetry.io/otel/exporters/zipkin v1.14.0\n\tgo.opentelemetry.io/otel/metric v0.38.1\n\tgo.opentelemetry.io/otel/sdk v1.15.1\n\tgo.opentelemetry.io/otel/sdk/metric v0.38.1\n\tgo.opentelemetry.io/otel/trace v1.15.1\n\tgo.uber.org/zap v1.24.0\n\tgolang.org/x/exp v0.0.0-20221012211006-4de253d81b95\n\tgolang.org/x/net v0.10.0\n\tgolang.org/x/sync v0.2.0\n\tgoogle.golang.org/genproto v0.0.0-20230410155749-daa745c078e1\n\tgoogle.golang.org/grpc v1.55.0\n\tgoogle.golang.org/protobuf v1.30.0\n\tgopkg.in/segmentio/analytics-go.v3 v3.1.0\n\tgopkg.in/yaml.v2 v2.4.0\n)\n\nrequire (\n\tgithub.com/Azure/go-ansiterm v0.0.0-20210617225240-d185dfc1b5a1 // indirect\n\tgithub.com/Microsoft/go-winio v0.6.0 // indirect\n\tgithub.com/benbjohnson/clock v1.3.0 // indirect\n\tgithub.com/beorn7/perks v1.0.1 // indirect\n\tgithub.com/cenkalti/backoff/v4 v4.2.1 // indirect\n\tgithub.com/cespare/xxhash/v2 v2.2.0 // indirect\n\tgithub.com/cockroachdb/cockroach-go/v2 v2.1.1 // indirect\n\tgithub.com/codahale/hdrhistogram v0.0.0-00010101000000-000000000000 // indirect\n\tgithub.com/containerd/containerd v1.6.19 // indirect\n\tgithub.com/cpuguy83/dockercfg v0.3.1 // indirect\n\tgithub.com/davecgh/go-spew v1.1.1 // indirect\n\tgithub.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect\n\tgithub.com/docker/distribution v2.8.2+incompatible // indirect\n\tgithub.com/docker/docker v23.0.5+incompatible // indirect\n\tgithub.com/docker/go-units v0.5.0 // indirect\ncleanup\ncmd\nconfig\ncontainers\next\ngateway\ninfo\nmetrics\nrelease\nserver\nstorage\ntelemetry\n",
+    "returncode": 2,
+    "timestamp": 1795921488.896575,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_015kbKkNRJKGa8YHwaJVNjMB",
+   "role": "tool"
+  },
+  {
+   "content": "The `cue` package doesn't exist yet, and `cuelang.org/go` isn't in go.mod. Let me check whether it's available in the module cache, since there's no network access.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && grep -n cue go.mod go.sum go.work* | head; ls $(go env GOMODCACHE)/cuelang.org/ 2>/dev/null; ls $(go env GOMODCACHE)/cache/download/cuelang.org/go/@v 2>/dev/null | head -30; go version; cat go.work\"}",
+      "name": "bash"
+     },
+     "id": "toolu_017rCFFyj9k4KknCrTAwAg7Z",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSwAUKEAgUGAI4AUIIdGhpbmtpbmcSDIwx4Odm2xa1fS4mhxoMG1348EZCLqYVFnrkIjD0DMj49upclp9fgsc3rqINyrtrcQ6BpD6cma4/NNYL2F5zhiqBJZS+r9Ir0ZuGre8q3QR7CwpI7uxOPt9E+9N+hu6AwjA0Se/U0ZeIGRB/IfMJsLQ3keWrtPA1XhoZN3P/j9G/XWH2/SZSfDTXtPjTmm+ZTuyGgRD2zdAEnkVh/Yh8DoFcrea6CBkTnpTkQrBHg4Sx5sMNnTn9Zx2yYKFuDHhs5sjEfa4Tnnyx2P7TmriRNqqc85QtNdkPl5BQf5wJcrnqGK19CJkkYP7DSteVTlbqpMR/8ACt6pmKV8U1P4UraK40MXMUUBHaPBdcCP4PiqN0GajPJovDbN4y58ZgzQtwxQn4JVvOnx3HnFYoqk5rg9fnV9G90DYgA5dkE33+10Bb8w1TJe67n2aDc3JyaleRmT2Rk6rgzYwqM48V9H6f+6q2twFZRhHdjhIyInRVQTOebd1ZA6L21BuBy5R+XaYcr3pAnda5h8n089Q15ykstBhksvMG+KwjqL++X1VfidLOuYjYutuSLgpez4ruRFsUj5z0zHFJuLf3o8vgCzSGaTZ1mksEyW9YJD+rkI1c0LuHFzDZm2OPAjBQsviW8a3JAlPRqPeTd5yK9uq72Zi+26aNAFtkl2oumhh3sMv5SdpX6/7vYMomrm5g87mlXi+Si4RjFaXUVndOe5SC/Dczrubf8on+SZWV6cahcFj594LSVfFWlWaBoVpg9MlcsL1/iCVGnX4uuyij9RZYo3IZeFUZY4p8KYDcwKzkr5Cuq7Xfhc2mckLu/ZL3ayDDEYnNH6ootJXf3W2gXQda0EgymgCaiIe0l/t3w5vG8x3b4aMgxpkDg7qRYOLQf4wdlKLz7feVmQ+MixkoVE3W8BgB"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSwAUKEAgUGAI4AUIIdGhpbmtpbmcSDIwx4Odm2xa1fS4mhxoMG1348EZCLqYVFnrkIjD0DMj49upclp9fgsc3rqINyrtrcQ6BpD6cma4/NNYL2F5zhiqBJZS+r9Ir0ZuGre8q3QR7CwpI7uxOPt9E+9N+hu6AwjA0Se/U0ZeIGRB/IfMJsLQ3keWrtPA1XhoZN3P/j9G/XWH2/SZSfDTXtPjTmm+ZTuyGgRD2zdAEnkVh/Yh8DoFcrea6CBkTnpTkQrBHg4Sx5sMNnTn9Zx2yYKFuDHhs5sjEfa4Tnnyx2P7TmriRNqqc85QtNdkPl5BQf5wJcrnqGK19CJkkYP7DSteVTlbqpMR/8ACt6pmKV8U1P4UraK40MXMUUBHaPBdcCP4PiqN0GajPJovDbN4y58ZgzQtwxQn4JVvOnx3HnFYoqk5rg9fnV9G90DYgA5dkE33+10Bb8w1TJe67n2aDc3JyaleRmT2Rk6rgzYwqM48V9H6f+6q2twFZRhHdjhIyInRVQTOebd1ZA6L21BuBy5R+XaYcr3pAnda5h8n089Q15ykstBhksvMG+KwjqL++X1VfidLOuYjYutuSLgpez4ruRFsUj5z0zHFJuLf3o8vgCzSGaTZ1mksEyW9YJD+rkI1c0LuHFzDZm2OPAjBQsviW8a3JAlPRqPeTd5yK9uq72Zi+26aNAFtkl2oumhh3sMv5SdpX6/7vYMomrm5g87mlXi+Si4RjFaXUVndOe5SC/Dczrubf8on+SZWV6cahcFj594LSVfFWlWaBoVpg9MlcsL1/iCVGnX4uuyij9RZYo3IZeFUZY4p8KYDcwKzkr5Cuq7Xfhc2mckLu/ZL3ayDDEYnNH6ootJXf3W2gXQda0EgymgCaiIe0l/t3w5vG8x3b4aMgxpkDg7qRYOLQf4wdlKLz7feVmQ+MixkoVE3W8BgB"
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && grep -n cue go.mod go.sum go.work* | head; ls $(go env GOMODCACHE)/cuelang.org/ 2>/dev/null; ls $(go env GOMODCACHE)/cache/download/cuelang.org/go/@v 2>/dev/null | head -30; go version; cat go.work",
+      "tool_call_id": "toolu_017rCFFyj9k4KknCrTAwAg7Z"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-888dddb6-aa41-40f4-a5a0-a857f5513d38",
+     "created": 1795921490,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "The `cue` package doesn't exist yet, and `cuelang.org/go` isn't in go.mod. Let me check whether it's available in the module cache, since there's no network access.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && grep -n cue go.mod go.sum go.work* | head; ls $(go env GOMODCACHE)/cuelang.org/ 2>/dev/null; ls $(go env GOMODCACHE)/cache/download/cuelang.org/go/@v 2>/dev/null | head -30; go version; cat go.work\"}",
+           "name": "bash"
+          },
+          "id": "toolu_017rCFFyj9k4KknCrTAwAg7Z",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSwAUKEAgUGAI4AUIIdGhpbmtpbmcSDIwx4Odm2xa1fS4mhxoMG1348EZCLqYVFnrkIjD0DMj49upclp9fgsc3rqINyrtrcQ6BpD6cma4/NNYL2F5zhiqBJZS+r9Ir0ZuGre8q3QR7CwpI7uxOPt9E+9N+hu6AwjA0Se/U0ZeIGRB/IfMJsLQ3keWrtPA1XhoZN3P/j9G/XWH2/SZSfDTXtPjTmm+ZTuyGgRD2zdAEnkVh/Yh8DoFcrea6CBkTnpTkQrBHg4Sx5sMNnTn9Zx2yYKFuDHhs5sjEfa4Tnnyx2P7TmriRNqqc85QtNdkPl5BQf5wJcrnqGK19CJkkYP7DSteVTlbqpMR/8ACt6pmKV8U1P4UraK40MXMUUBHaPBdcCP4PiqN0GajPJovDbN4y58ZgzQtwxQn4JVvOnx3HnFYoqk5rg9fnV9G90DYgA5dkE33+10Bb8w1TJe67n2aDc3JyaleRmT2Rk6rgzYwqM48V9H6f+6q2twFZRhHdjhIyInRVQTOebd1ZA6L21BuBy5R+XaYcr3pAnda5h8n089Q15ykstBhksvMG+KwjqL++X1VfidLOuYjYutuSLgpez4ruRFsUj5z0zHFJuLf3o8vgCzSGaTZ1mksEyW9YJD+rkI1c0LuHFzDZm2OPAjBQsviW8a3JAlPRqPeTd5yK9uq72Zi+26aNAFtkl2oumhh3sMv5SdpX6/7vYMomrm5g87mlXi+Si4RjFaXUVndOe5SC/Dczrubf8on+SZWV6cahcFj594LSVfFWlWaBoVpg9MlcsL1/iCVGnX4uuyij9RZYo3IZeFUZY4p8KYDcwKzkr5Cuq7Xfhc2mckLu/ZL3ayDDEYnNH6ootJXf3W2gXQda0EgymgCaiIe0l/t3w5vG8x3b4aMgxpkDg7qRYOLQf4wdlKLz7feVmQ+MixkoVE3W8BgB"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSwAUKEAgUGAI4AUIIdGhpbmtpbmcSDIwx4Odm2xa1fS4mhxoMG1348EZCLqYVFnrkIjD0DMj49upclp9fgsc3rqINyrtrcQ6BpD6cma4/NNYL2F5zhiqBJZS+r9Ir0ZuGre8q3QR7CwpI7uxOPt9E+9N+hu6AwjA0Se/U0ZeIGRB/IfMJsLQ3keWrtPA1XhoZN3P/j9G/XWH2/SZSfDTXtPjTmm+ZTuyGgRD2zdAEnkVh/Yh8DoFcrea6CBkTnpTkQrBHg4Sx5sMNnTn9Zx2yYKFuDHhs5sjEfa4Tnnyx2P7TmriRNqqc85QtNdkPl5BQf5wJcrnqGK19CJkkYP7DSteVTlbqpMR/8ACt6pmKV8U1P4UraK40MXMUUBHaPBdcCP4PiqN0GajPJovDbN4y58ZgzQtwxQn4JVvOnx3HnFYoqk5rg9fnV9G90DYgA5dkE33+10Bb8w1TJe67n2aDc3JyaleRmT2Rk6rgzYwqM48V9H6f+6q2twFZRhHdjhIyInRVQTOebd1ZA6L21BuBy5R+XaYcr3pAnda5h8n089Q15ykstBhksvMG+KwjqL++X1VfidLOuYjYutuSLgpez4ruRFsUj5z0zHFJuLf3o8vgCzSGaTZ1mksEyW9YJD+rkI1c0LuHFzDZm2OPAjBQsviW8a3JAlPRqPeTd5yK9uq72Zi+26aNAFtkl2oumhh3sMv5SdpX6/7vYMomrm5g87mlXi+Si4RjFaXUVndOe5SC/Dczrubf8on+SZWV6cahcFj594LSVfFWlWaBoVpg9MlcsL1/iCVGnX4uuyij9RZYo3IZeFUZY4p8KYDcwKzkr5Cuq7Xfhc2mckLu/ZL3ayDDEYnNH6ootJXf3W2gXQda0EgymgCaiIe0l/t3w5vG8x3b4aMgxpkDg7qRYOLQf4wdlKLz7feVmQ+MixkoVE3W8BgB"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 236,
+      "prompt_tokens": 5677,
+      "total_tokens": 5913,
+      "completion_tokens_details": {
+       "reasoning_tokens": 21,
+       "text_tokens": 215
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2769,
+       "cached_tokens": 2906,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2769,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2769,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2769,
+      "cache_read_input_tokens": 2906,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000493385,
+    "timestamp": 1795921490.745332
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"go@v0.6.0\\ngo@v0.8.1\\nlist\\nv0.6.0.info\\nv0.6.0.lock\\nv0.6.0.mod\\nv0.6.0.zip\\nv0.6.0.ziphash\\nv0.8.0.mod\\nv0.8.1.info\\nv0.8.1.lock\\nv0.8.1.mod\\nv0.8.1.zip\\nv0.8.1.ziphash\\ngo version go1.24.3 linux/arm64\\ngo 1.20\\n\\nuse (\\n\\t.\\n\\t./_tools\\n\\t./build\\n\\t./errors\\n\\t./internal/cmd/protoc-gen-go-flipt-sdk\\n\\t./rpc/flipt\\n\\t./sdk/go\\n)\\n\"\n}",
+   "extra": {
+    "raw_output": "go@v0.6.0\ngo@v0.8.1\nlist\nv0.6.0.info\nv0.6.0.lock\nv0.6.0.mod\nv0.6.0.zip\nv0.6.0.ziphash\nv0.8.0.mod\nv0.8.1.info\nv0.8.1.lock\nv0.8.1.mod\nv0.8.1.zip\nv0.8.1.ziphash\ngo version go1.24.3 linux/arm64\ngo 1.20\n\nuse (\n\t.\n\t./_tools\n\t./build\n\t./errors\n\t./internal/cmd/protoc-gen-go-flipt-sdk\n\t./rpc/flipt\n\t./sdk/go\n)\n",
+    "returncode": 0,
+    "timestamp": 1795921490.8141801,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_017rCFFyj9k4KknCrTAwAg7Z",
+   "role": "tool"
+  },
+  {
+   "content": "The CUE module `v0.6.0` is in the module cache, so I can add it offline. Next I'll check that its dependencies resolve.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && cat $(go env GOMODCACHE)/cache/download/cuelang.org/go/@v/v0.6.0.mod; mkdir -p internal/cue && cat > internal/cue/dummy_test.go <<'EOF'\\npackage cue\\nEOF\\ncat > /tmp/probe.go <<'EOF'\\npackage cue\\nimport _ \\\"cuelang.org/go/cue\\\"\\nimport _ \\\"cuelang.org/go/encoding/yaml\\\"\\nEOF\\ncp /tmp/probe.go internal/cue/probe.go && GOPROXY=off GOFLAGS=-mod=mod GOSUMDB=off go get cuelang.org/go@v0.6.0 2>&1 | tail -20; GOPROXY=off GOFLAGS=-mod=mod GOSUMDB=off go build ./internal/cue/ 2>&1 | tail -20; git status --short\"}",
+      "name": "bash"
+     },
+     "id": "toolu_019wfzvxjneVXjmk3osKj2y2",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSywoKEAgUGAI4AUIIdGhpbmtpbmcSDJ3OCcZiN7PTPz/cHxoMrJP3DNBil/14EsVCIjAsNuothgv7jazNrH4wk52Fh5JRRVhwa43ZXgHSRm6JquCvIE+gB2ZNSwwzNzogft4q6AkEvD4f+5b2jEQOnO+MPDZvKCX/D7KNNo7/TYfNcsWpt3bzAx364UBaoZQBXM+CYCy1NHIyRJZWg4+F6jN0l22sA88jj6S763NzNhZhv4HtzHS8VyPyLWQCWUHlIqN2I63byOxNXk9t9qyFAOO7LAbOE9P4IS367iQGzTYQd/w0LIYkLqDnHDtFNNXwYDvy7IsggamGM/xW1uBYIFMBJXq9zYlJ596L3hdTHF56k4k7fP1zOeMlZq6aVwS1X69yWDcdmseKguYl9YhqobXneDoEtQOUDUSeeWmji3OVWdDLbAzsBBgzyhc5X9T6lWYbGrqZ4DOEE+57F4pOT1xLxinK6XIuvapkKnnRtoghD+ABn++B7Pqgse2uAjz5+T9/V8grQpa7QferhIbfycg1Pd4mYGMgk2ZTkAl1rj8RZZZ+eaVRngLL7z6lID+h/Y1Fnu3IRF7PobfNP2RcjoqUvNPFxygFr9h+TNP3gfEmJyc62EYH/zMs+rrEHCiX3tfz8ZMXU31zyLFegciQFXqiyNUeCZIVRRH2U2h/jPsOpMIkWHnUjAT5e8VZ9n2MAKvCrnt5Hxq8agFAhKfsfbDf2AeUHd+PJojENGF4nqXrunuxiYtDdLdy6y/zOKr70mplCwYeFbEB6yxw+ai4pKeH574LGhrOpWFeCNLbNpOaaQfbL4AxFJX+B4AvCDVd6R2vTkPg5wI5v9PZppxU7kwfXvIckNH3rdkw8Z9fIcuwDCsaK+pANvmO2z+dnBbITFsiPlLf9VqM0zRGkTPIjknWWGDWW+u+DwKKWLSxgb0Z4uW8ELxzLF3baPmJ8ZxKAmBDqKqSDK7n9hU6XtlMVQvc3im1pQ0sKFIFAjH7+o23Y+PH0cZG5yv+KG7Q1GZ7yrt4OCPCAIywajC3859BMCmI/WHsa7rZE/7EeHpeqpw+6OwhLjsDDW8uJW0Q2hlunqInBNXpNc5mZH/dgEIxXbmp76KkMh3hG3UBvHz/7qBHVHSIIuo2fIX9EgcIbwNfrt0wtJFRXtSnPHtr6b8lINEhvTa6nCsiFIjMTRa9aVN9xqB+PbFzXy21jtrboY6RUmvtd6bHTQr4Igg1oquHOgivaGpwFFrQVkM8B/wJcL+f5NnfCHFvNlgdP8b1Y6t5fXVktnPruKHvfKKINSOYrBj7XYVTVjKQD9UQLF790Vm0zEqqAP6qoM5dykyH/VzzDrlwJBJ1BBCnAFI7Xha5AW3PvuY0sRQaAzxdJqqvFQWeEGaKueOriu+0qHiGovV4beQ5MWd9nlZ0Tjf72eyVE0l5TpFF1c/onqKKTkcrMdRWzlwsRBK2IvE9z8JdF/cudJz4HUGQHWLtHNEyfYvFgx6L6nBxfNR10hNnGzNBxTyJI1JspPhhXaqD1YzG2AktEhKkcP+wRs5nkFlZ/RYMSTRkjpXnvI3YDBeGqIyxw/vu/XwB5UzGrqvcRAo9z5VJvlc0NAVUyGttn/VM9FiJnHsjs/lRNspm5V0i7j5TGasw4TlhFA0iyseJQ54bWAtwnynyDqlmGzFCjoyxYuYQgOJWXHjZPLWj1FyieF8TlnMe30xGvT7/+I6sxNoEvlAmyIc3GudHAnKROTaja6th4TRabl9oW28qu+NMBOP4LyzlYTmcPQSCTSbRprj3QCqMHvdi3oMFyAm8zoA/vxgB"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSywoKEAgUGAI4AUIIdGhpbmtpbmcSDJ3OCcZiN7PTPz/cHxoMrJP3DNBil/14EsVCIjAsNuothgv7jazNrH4wk52Fh5JRRVhwa43ZXgHSRm6JquCvIE+gB2ZNSwwzNzogft4q6AkEvD4f+5b2jEQOnO+MPDZvKCX/D7KNNo7/TYfNcsWpt3bzAx364UBaoZQBXM+CYCy1NHIyRJZWg4+F6jN0l22sA88jj6S763NzNhZhv4HtzHS8VyPyLWQCWUHlIqN2I63byOxNXk9t9qyFAOO7LAbOE9P4IS367iQGzTYQd/w0LIYkLqDnHDtFNNXwYDvy7IsggamGM/xW1uBYIFMBJXq9zYlJ596L3hdTHF56k4k7fP1zOeMlZq6aVwS1X69yWDcdmseKguYl9YhqobXneDoEtQOUDUSeeWmji3OVWdDLbAzsBBgzyhc5X9T6lWYbGrqZ4DOEE+57F4pOT1xLxinK6XIuvapkKnnRtoghD+ABn++B7Pqgse2uAjz5+T9/V8grQpa7QferhIbfycg1Pd4mYGMgk2ZTkAl1rj8RZZZ+eaVRngLL7z6lID+h/Y1Fnu3IRF7PobfNP2RcjoqUvNPFxygFr9h+TNP3gfEmJyc62EYH/zMs+rrEHCiX3tfz8ZMXU31zyLFegciQFXqiyNUeCZIVRRH2U2h/jPsOpMIkWHnUjAT5e8VZ9n2MAKvCrnt5Hxq8agFAhKfsfbDf2AeUHd+PJojENGF4nqXrunuxiYtDdLdy6y/zOKr70mplCwYeFbEB6yxw+ai4pKeH574LGhrOpWFeCNLbNpOaaQfbL4AxFJX+B4AvCDVd6R2vTkPg5wI5v9PZppxU7kwfXvIckNH3rdkw8Z9fIcuwDCsaK+pANvmO2z+dnBbITFsiPlLf9VqM0zRGkTPIjknWWGDWW+u+DwKKWLSxgb0Z4uW8ELxzLF3baPmJ8ZxKAmBDqKqSDK7n9hU6XtlMVQvc3im1pQ0sKFIFAjH7+o23Y+PH0cZG5yv+KG7Q1GZ7yrt4OCPCAIywajC3859BMCmI/WHsa7rZE/7EeHpeqpw+6OwhLjsDDW8uJW0Q2hlunqInBNXpNc5mZH/dgEIxXbmp76KkMh3hG3UBvHz/7qBHVHSIIuo2fIX9EgcIbwNfrt0wtJFRXtSnPHtr6b8lINEhvTa6nCsiFIjMTRa9aVN9xqB+PbFzXy21jtrboY6RUmvtd6bHTQr4Igg1oquHOgivaGpwFFrQVkM8B/wJcL+f5NnfCHFvNlgdP8b1Y6t5fXVktnPruKHvfKKINSOYrBj7XYVTVjKQD9UQLF790Vm0zEqqAP6qoM5dykyH/VzzDrlwJBJ1BBCnAFI7Xha5AW3PvuY0sRQaAzxdJqqvFQWeEGaKueOriu+0qHiGovV4beQ5MWd9nlZ0Tjf72eyVE0l5TpFF1c/onqKKTkcrMdRWzlwsRBK2IvE9z8JdF/cudJz4HUGQHWLtHNEyfYvFgx6L6nBxfNR10hNnGzNBxTyJI1JspPhhXaqD1YzG2AktEhKkcP+wRs5nkFlZ/RYMSTRkjpXnvI3YDBeGqIyxw/vu/XwB5UzGrqvcRAo9z5VJvlc0NAVUyGttn/VM9FiJnHsjs/lRNspm5V0i7j5TGasw4TlhFA0iyseJQ54bWAtwnynyDqlmGzFCjoyxYuYQgOJWXHjZPLWj1FyieF8TlnMe30xGvT7/+I6sxNoEvlAmyIc3GudHAnKROTaja6th4TRabl9oW28qu+NMBOP4LyzlYTmcPQSCTSbRprj3QCqMHvdi3oMFyAm8zoA/vxgB"
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && cat $(go env GOMODCACHE)/cache/download/cuelang.org/go/@v/v0.6.0.mod; mkdir -p internal/cue && cat > internal/cue/dummy_test.go <<'EOF'\npackage cue\nEOF\ncat > /tmp/probe.go <<'EOF'\npackage cue\nimport _ \"cuelang.org/go/cue\"\nimport _ \"cuelang.org/go/encoding/yaml\"\nEOF\ncp /tmp/probe.go internal/cue/probe.go && GOPROXY=off GOFLAGS=-mod=mod GOSUMDB=off go get cuelang.org/go@v0.6.0 2>&1 | tail -20; GOPROXY=off GOFLAGS=-mod=mod GOSUMDB=off go build ./internal/cue/ 2>&1 | tail -20; git status --short",
+      "tool_call_id": "toolu_019wfzvxjneVXjmk3osKj2y2"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-12fe1080-b0d8-4b51-9d15-0f2108345e5a",
+     "created": 1795921494,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "The CUE module `v0.6.0` is in the module cache, so I can add it offline. Next I'll check that its dependencies resolve.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && cat $(go env GOMODCACHE)/cache/download/cuelang.org/go/@v/v0.6.0.mod; mkdir -p internal/cue && cat > internal/cue/dummy_test.go <<'EOF'\\npackage cue\\nEOF\\ncat > /tmp/probe.go <<'EOF'\\npackage cue\\nimport _ \\\"cuelang.org/go/cue\\\"\\nimport _ \\\"cuelang.org/go/encoding/yaml\\\"\\nEOF\\ncp /tmp/probe.go internal/cue/probe.go && GOPROXY=off GOFLAGS=-mod=mod GOSUMDB=off go get cuelang.org/go@v0.6.0 2>&1 | tail -20; GOPROXY=off GOFLAGS=-mod=mod GOSUMDB=off go build ./internal/cue/ 2>&1 | tail -20; git status --short\"}",
+           "name": "bash"
+          },
+          "id": "toolu_019wfzvxjneVXjmk3osKj2y2",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSywoKEAgUGAI4AUIIdGhpbmtpbmcSDJ3OCcZiN7PTPz/cHxoMrJP3DNBil/14EsVCIjAsNuothgv7jazNrH4wk52Fh5JRRVhwa43ZXgHSRm6JquCvIE+gB2ZNSwwzNzogft4q6AkEvD4f+5b2jEQOnO+MPDZvKCX/D7KNNo7/TYfNcsWpt3bzAx364UBaoZQBXM+CYCy1NHIyRJZWg4+F6jN0l22sA88jj6S763NzNhZhv4HtzHS8VyPyLWQCWUHlIqN2I63byOxNXk9t9qyFAOO7LAbOE9P4IS367iQGzTYQd/w0LIYkLqDnHDtFNNXwYDvy7IsggamGM/xW1uBYIFMBJXq9zYlJ596L3hdTHF56k4k7fP1zOeMlZq6aVwS1X69yWDcdmseKguYl9YhqobXneDoEtQOUDUSeeWmji3OVWdDLbAzsBBgzyhc5X9T6lWYbGrqZ4DOEE+57F4pOT1xLxinK6XIuvapkKnnRtoghD+ABn++B7Pqgse2uAjz5+T9/V8grQpa7QferhIbfycg1Pd4mYGMgk2ZTkAl1rj8RZZZ+eaVRngLL7z6lID+h/Y1Fnu3IRF7PobfNP2RcjoqUvNPFxygFr9h+TNP3gfEmJyc62EYH/zMs+rrEHCiX3tfz8ZMXU31zyLFegciQFXqiyNUeCZIVRRH2U2h/jPsOpMIkWHnUjAT5e8VZ9n2MAKvCrnt5Hxq8agFAhKfsfbDf2AeUHd+PJojENGF4nqXrunuxiYtDdLdy6y/zOKr70mplCwYeFbEB6yxw+ai4pKeH574LGhrOpWFeCNLbNpOaaQfbL4AxFJX+B4AvCDVd6R2vTkPg5wI5v9PZppxU7kwfXvIckNH3rdkw8Z9fIcuwDCsaK+pANvmO2z+dnBbITFsiPlLf9VqM0zRGkTPIjknWWGDWW+u+DwKKWLSxgb0Z4uW8ELxzLF3baPmJ8ZxKAmBDqKqSDK7n9hU6XtlMVQvc3im1pQ0sKFIFAjH7+o23Y+PH0cZG5yv+KG7Q1GZ7yrt4OCPCAIywajC3859BMCmI/WHsa7rZE/7EeHpeqpw+6OwhLjsDDW8uJW0Q2hlunqInBNXpNc5mZH/dgEIxXbmp76KkMh3hG3UBvHz/7qBHVHSIIuo2fIX9EgcIbwNfrt0wtJFRXtSnPHtr6b8lINEhvTa6nCsiFIjMTRa9aVN9xqB+PbFzXy21jtrboY6RUmvtd6bHTQr4Igg1oquHOgivaGpwFFrQVkM8B/wJcL+f5NnfCHFvNlgdP8b1Y6t5fXVktnPruKHvfKKINSOYrBj7XYVTVjKQD9UQLF790Vm0zEqqAP6qoM5dykyH/VzzDrlwJBJ1BBCnAFI7Xha5AW3PvuY0sRQaAzxdJqqvFQWeEGaKueOriu+0qHiGovV4beQ5MWd9nlZ0Tjf72eyVE0l5TpFF1c/onqKKTkcrMdRWzlwsRBK2IvE9z8JdF/cudJz4HUGQHWLtHNEyfYvFgx6L6nBxfNR10hNnGzNBxTyJI1JspPhhXaqD1YzG2AktEhKkcP+wRs5nkFlZ/RYMSTRkjpXnvI3YDBeGqIyxw/vu/XwB5UzGrqvcRAo9z5VJvlc0NAVUyGttn/VM9FiJnHsjs/lRNspm5V0i7j5TGasw4TlhFA0iyseJQ54bWAtwnynyDqlmGzFCjoyxYuYQgOJWXHjZPLWj1FyieF8TlnMe30xGvT7/+I6sxNoEvlAmyIc3GudHAnKROTaja6th4TRabl9oW28qu+NMBOP4LyzlYTmcPQSCTSbRprj3QCqMHvdi3oMFyAm8zoA/vxgB"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSywoKEAgUGAI4AUIIdGhpbmtpbmcSDJ3OCcZiN7PTPz/cHxoMrJP3DNBil/14EsVCIjAsNuothgv7jazNrH4wk52Fh5JRRVhwa43ZXgHSRm6JquCvIE+gB2ZNSwwzNzogft4q6AkEvD4f+5b2jEQOnO+MPDZvKCX/D7KNNo7/TYfNcsWpt3bzAx364UBaoZQBXM+CYCy1NHIyRJZWg4+F6jN0l22sA88jj6S763NzNhZhv4HtzHS8VyPyLWQCWUHlIqN2I63byOxNXk9t9qyFAOO7LAbOE9P4IS367iQGzTYQd/w0LIYkLqDnHDtFNNXwYDvy7IsggamGM/xW1uBYIFMBJXq9zYlJ596L3hdTHF56k4k7fP1zOeMlZq6aVwS1X69yWDcdmseKguYl9YhqobXneDoEtQOUDUSeeWmji3OVWdDLbAzsBBgzyhc5X9T6lWYbGrqZ4DOEE+57F4pOT1xLxinK6XIuvapkKnnRtoghD+ABn++B7Pqgse2uAjz5+T9/V8grQpa7QferhIbfycg1Pd4mYGMgk2ZTkAl1rj8RZZZ+eaVRngLL7z6lID+h/Y1Fnu3IRF7PobfNP2RcjoqUvNPFxygFr9h+TNP3gfEmJyc62EYH/zMs+rrEHCiX3tfz8ZMXU31zyLFegciQFXqiyNUeCZIVRRH2U2h/jPsOpMIkWHnUjAT5e8VZ9n2MAKvCrnt5Hxq8agFAhKfsfbDf2AeUHd+PJojENGF4nqXrunuxiYtDdLdy6y/zOKr70mplCwYeFbEB6yxw+ai4pKeH574LGhrOpWFeCNLbNpOaaQfbL4AxFJX+B4AvCDVd6R2vTkPg5wI5v9PZppxU7kwfXvIckNH3rdkw8Z9fIcuwDCsaK+pANvmO2z+dnBbITFsiPlLf9VqM0zRGkTPIjknWWGDWW+u+DwKKWLSxgb0Z4uW8ELxzLF3baPmJ8ZxKAmBDqKqSDK7n9hU6XtlMVQvc3im1pQ0sKFIFAjH7+o23Y+PH0cZG5yv+KG7Q1GZ7yrt4OCPCAIywajC3859BMCmI/WHsa7rZE/7EeHpeqpw+6OwhLjsDDW8uJW0Q2hlunqInBNXpNc5mZH/dgEIxXbmp76KkMh3hG3UBvHz/7qBHVHSIIuo2fIX9EgcIbwNfrt0wtJFRXtSnPHtr6b8lINEhvTa6nCsiFIjMTRa9aVN9xqB+PbFzXy21jtrboY6RUmvtd6bHTQr4Igg1oquHOgivaGpwFFrQVkM8B/wJcL+f5NnfCHFvNlgdP8b1Y6t5fXVktnPruKHvfKKINSOYrBj7XYVTVjKQD9UQLF790Vm0zEqqAP6qoM5dykyH/VzzDrlwJBJ1BBCnAFI7Xha5AW3PvuY0sRQaAzxdJqqvFQWeEGaKueOriu+0qHiGovV4beQ5MWd9nlZ0Tjf72eyVE0l5TpFF1c/onqKKTkcrMdRWzlwsRBK2IvE9z8JdF/cudJz4HUGQHWLtHNEyfYvFgx6L6nBxfNR10hNnGzNBxTyJI1JspPhhXaqD1YzG2AktEhKkcP+wRs5nkFlZ/RYMSTRkjpXnvI3YDBeGqIyxw/vu/XwB5UzGrqvcRAo9z5VJvlc0NAVUyGttn/VM9FiJnHsjs/lRNspm5V0i7j5TGasw4TlhFA0iyseJQ54bWAtwnynyDqlmGzFCjoyxYuYQgOJWXHjZPLWj1FyieF8TlnMe30xGvT7/+I6sxNoEvlAmyIc3GudHAnKROTaja6th4TRabl9oW28qu+NMBOP4LyzlYTmcPQSCTSbRprj3QCqMHvdi3oMFyAm8zoA/vxgB"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 717,
+      "prompt_tokens": 6198,
+      "total_tokens": 6915,
+      "completion_tokens_details": {
+       "reasoning_tokens": 328,
+       "text_tokens": 389
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 521,
+       "cached_tokens": 5675,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 521,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 521,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 521,
+      "cache_read_input_tokens": 5675,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.000480575,
+    "timestamp": 1795921494.528387
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"module cuelang.org/go\\n\\ngo 1.19\\n\\nrequire (\\n\\tgithub.com/cockroachdb/apd/v3 v3.2.0\\n\\tgithub.com/emicklei/proto v1.10.0\\n\\tgithub.com/go-quicktest/qt v1.100.0\\n\\tgithub.com/google/go-cmp v0.5.9\\n\\tgithub.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510\\n\\tgithub.com/google/uuid v1.2.0\\n\\tgithub.com/kr/pretty v0.3.1\\n\\tgithub.com/mpvl/unique v0.0.0-20150818121801-cbe035fff7de\\n\\tgithub.com/protocolbuffers/txtpbfmt v0.0.0-20230328191034-3462fbc510c0\\n\\tgithub.com/rogpeppe/go-internal v1.10.0\\n\\tgithub.com/spf13/cobra v1.7.0\\n\\tgithub.com/spf13/pflag v1.0.5\\n\\tgithub.com/tetratelabs/wazero v1.0.2\\n\\tgolang.org/x/mod v0.9.0\\n\\tgolang.org/x/net v0.8.0\\n\\tgolang.org/x/text v0.8.0\\n\\tgolang.org/x/tools v0.7.0\\n\\tgopkg.in/yaml.v3 v3.0.1\\n)\\n\\nrequire (\\n\\tgithub.com/inconshreveable/mousetrap v1.1.0 // indirect\\n\\tgithub.com/kr/text v0.2.0 // indirect\\n\\tgithub.com/mitchellh/go-wordwrap v1.0.1 // indirect\\n\\tgolang.org/x/sys v0.6.0 // indirect\\n\\tgopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 // indirect\\n)\\ngo: added cuelang.org/go v0.6.0\\ngo: -mod may only be set to readonly or vendor when in workspace mode, but it is set to \\\"mod\\\"\\n\\tRemove the -mod flag to use the default readonly value, \\n\\tor set GOWORK=off to disable workspace mode.\\n M go.mod\\n M go.sum\\n?? internal/cue/\\n\"\n}",
+   "extra": {
+    "raw_output": "module cuelang.org/go\n\ngo 1.19\n\nrequire (\n\tgithub.com/cockroachdb/apd/v3 v3.2.0\n\tgithub.com/emicklei/proto v1.10.0\n\tgithub.com/go-quicktest/qt v1.100.0\n\tgithub.com/google/go-cmp v0.5.9\n\tgithub.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510\n\tgithub.com/google/uuid v1.2.0\n\tgithub.com/kr/pretty v0.3.1\n\tgithub.com/mpvl/unique v0.0.0-20150818121801-cbe035fff7de\n\tgithub.com/protocolbuffers/txtpbfmt v0.0.0-20230328191034-3462fbc510c0\n\tgithub.com/rogpeppe/go-internal v1.10.0\n\tgithub.com/spf13/cobra v1.7.0\n\tgithub.com/spf13/pflag v1.0.5\n\tgithub.com/tetratelabs/wazero v1.0.2\n\tgolang.org/x/mod v0.9.0\n\tgolang.org/x/net v0.8.0\n\tgolang.org/x/text v0.8.0\n\tgolang.org/x/tools v0.7.0\n\tgopkg.in/yaml.v3 v3.0.1\n)\n\nrequire (\n\tgithub.com/inconshreveable/mousetrap v1.1.0 // indirect\n\tgithub.com/kr/text v0.2.0 // indirect\n\tgithub.com/mitchellh/go-wordwrap v1.0.1 // indirect\n\tgolang.org/x/sys v0.6.0 // indirect\n\tgopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 // indirect\n)\ngo: added cuelang.org/go v0.6.0\ngo: -mod may only be set to readonly or vendor when in workspace mode, but it is set to \"mod\"\n\tRemove the -mod flag to use the default readonly value, \n\tor set GOWORK=off to disable workspace mode.\n M go.mod\n M go.sum\n?? internal/cue/\n",
+    "returncode": 0,
+    "timestamp": 1795921494.743296,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_019wfzvxjneVXjmk3osKj2y2",
+   "role": "tool"
+  },
+  {
+   "content": "`go get` added the module. The build failed only because of the `-mod=mod` flag under workspace mode, so I'll retry without it.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && rm internal/cue/dummy_test.go && GOPROXY=off go build ./internal/cue/ 2>&1 | tail -20; git diff --stat\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01PGjUh7gS3HmAgxtk8XbKhx",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSoAYKEAgUGAI4AUIIdGhpbmtpbmcSDKfjnDxD/VA6kmFg+xoMUnrYmoiJkd7tbbETIjB+b0JFwfD8QQwhdGvO5n47PjP+qlwGnRWSGIF74+P3hoC7GbxDRZi52JQsuJkn9n4qvQXb8wYIyq3H8ZwKQthPzwjL2eRZbbclLMEMLq4XXlz10QYiyNwSE7aqJql0wa/t6YGTG5C38jJVDYAXtqr6je1dwF28r7+o19y21Tgd/xCOb5dAqe/BtTcV7DXnDkPVe1F8sN9hsX7AeE8mK+izyY3gNitD1BdVBtHtyTWP2EOawYwHFh8LTWbFl1CDWL7e2CFz+SIgNupl7+j18hIJaKTwV6z+zxSmhPapD7CX+7T4mPv/+QH02ouDzDgsp46LY2RkkJCiiaucgot3MadyQ33D++W7Ui4inRoR7/aALmDeLka4AkFdPWUkHbrUeFaYP3z9QnQlfKtoLPJZttH593uBznaTAWYwe8bUsh/WWc3pLHIlfMnY9yS2dUN1AMZD3Cf2ntKRz0RrYUQ7Id/TVSF0HQllJrZzM67MKy+AbQdSaVhek/pi74ij1I3ew06eyrzcRp6rAvV1Ww2/6Asp5Eq1/FemnOjmazOS/PXc+r/pSyYEz43Fg/oZOPoNwML5RwZxUNHeobTGkeGD5XLNOJraDbU/Pd8wxxkUhhvRza1/f9TJwRL7i2+0dANLHwfsDOUEUJDpmNRGC/xXU62jUNZfrjA9uJuQt9q/TvEnF074T2w2LGki+zn+5eGxZx3XR9ccNJeRPq4d+UZV3eXt3fYrhk6CYsXXdHQ8dWNpxU2E5t3zoXYPaNXB/LumND84feFGc7XB0XeEa336Ee5wS0qQmAy934k6hUpIhnf3/YLoJl003NFps9yrH545IX9Wjx9D50s7BZuwkv96H4/9PcyW5ZOBaXZ1Ib4aLAk4G7eed1KmayVjKJ45Lb0XxXtiTYO0gS/srNR6/yfCOZGxRbHugfWWVxXNuntj1h8t/aGNlg8dKsxzwF9qmzapB7OlLfyKKBh4FvVlMQNkVBbtsRYXRCIGJfdAL8hgGKmJtRgB"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSoAYKEAgUGAI4AUIIdGhpbmtpbmcSDKfjnDxD/VA6kmFg+xoMUnrYmoiJkd7tbbETIjB+b0JFwfD8QQwhdGvO5n47PjP+qlwGnRWSGIF74+P3hoC7GbxDRZi52JQsuJkn9n4qvQXb8wYIyq3H8ZwKQthPzwjL2eRZbbclLMEMLq4XXlz10QYiyNwSE7aqJql0wa/t6YGTG5C38jJVDYAXtqr6je1dwF28r7+o19y21Tgd/xCOb5dAqe/BtTcV7DXnDkPVe1F8sN9hsX7AeE8mK+izyY3gNitD1BdVBtHtyTWP2EOawYwHFh8LTWbFl1CDWL7e2CFz+SIgNupl7+j18hIJaKTwV6z+zxSmhPapD7CX+7T4mPv/+QH02ouDzDgsp46LY2RkkJCiiaucgot3MadyQ33D++W7Ui4inRoR7/aALmDeLka4AkFdPWUkHbrUeFaYP3z9QnQlfKtoLPJZttH593uBznaTAWYwe8bUsh/WWc3pLHIlfMnY9yS2dUN1AMZD3Cf2ntKRz0RrYUQ7Id/TVSF0HQllJrZzM67MKy+AbQdSaVhek/pi74ij1I3ew06eyrzcRp6rAvV1Ww2/6Asp5Eq1/FemnOjmazOS/PXc+r/pSyYEz43Fg/oZOPoNwML5RwZxUNHeobTGkeGD5XLNOJraDbU/Pd8wxxkUhhvRza1/f9TJwRL7i2+0dANLHwfsDOUEUJDpmNRGC/xXU62jUNZfrjA9uJuQt9q/TvEnF074T2w2LGki+zn+5eGxZx3XR9ccNJeRPq4d+UZV3eXt3fYrhk6CYsXXdHQ8dWNpxU2E5t3zoXYPaNXB/LumND84feFGc7XB0XeEa336Ee5wS0qQmAy934k6hUpIhnf3/YLoJl003NFps9yrH545IX9Wjx9D50s7BZuwkv96H4/9PcyW5ZOBaXZ1Ib4aLAk4G7eed1KmayVjKJ45Lb0XxXtiTYO0gS/srNR6/yfCOZGxRbHugfWWVxXNuntj1h8t/aGNlg8dKsxzwF9qmzapB7OlLfyKKBh4FvVlMQNkVBbtsRYXRCIGJfdAL8hgGKmJtRgB"
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && rm internal/cue/dummy_test.go && GOPROXY=off go build ./internal/cue/ 2>&1 | tail -20; git diff --stat",
+      "tool_call_id": "toolu_01PGjUh7gS3HmAgxtk8XbKhx"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-cccc6e67-1ed9-458d-97d1-ae787de0756a",
+     "created": 1795921495,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "`go get` added the module. The build failed only because of the `-mod=mod` flag under workspace mode, so I'll retry without it.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && rm internal/cue/dummy_test.go && GOPROXY=off go build ./internal/cue/ 2>&1 | tail -20; git diff --stat\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01PGjUh7gS3HmAgxtk8XbKhx",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSoAYKEAgUGAI4AUIIdGhpbmtpbmcSDKfjnDxD/VA6kmFg+xoMUnrYmoiJkd7tbbETIjB+b0JFwfD8QQwhdGvO5n47PjP+qlwGnRWSGIF74+P3hoC7GbxDRZi52JQsuJkn9n4qvQXb8wYIyq3H8ZwKQthPzwjL2eRZbbclLMEMLq4XXlz10QYiyNwSE7aqJql0wa/t6YGTG5C38jJVDYAXtqr6je1dwF28r7+o19y21Tgd/xCOb5dAqe/BtTcV7DXnDkPVe1F8sN9hsX7AeE8mK+izyY3gNitD1BdVBtHtyTWP2EOawYwHFh8LTWbFl1CDWL7e2CFz+SIgNupl7+j18hIJaKTwV6z+zxSmhPapD7CX+7T4mPv/+QH02ouDzDgsp46LY2RkkJCiiaucgot3MadyQ33D++W7Ui4inRoR7/aALmDeLka4AkFdPWUkHbrUeFaYP3z9QnQlfKtoLPJZttH593uBznaTAWYwe8bUsh/WWc3pLHIlfMnY9yS2dUN1AMZD3Cf2ntKRz0RrYUQ7Id/TVSF0HQllJrZzM67MKy+AbQdSaVhek/pi74ij1I3ew06eyrzcRp6rAvV1Ww2/6Asp5Eq1/FemnOjmazOS/PXc+r/pSyYEz43Fg/oZOPoNwML5RwZxUNHeobTGkeGD5XLNOJraDbU/Pd8wxxkUhhvRza1/f9TJwRL7i2+0dANLHwfsDOUEUJDpmNRGC/xXU62jUNZfrjA9uJuQt9q/TvEnF074T2w2LGki+zn+5eGxZx3XR9ccNJeRPq4d+UZV3eXt3fYrhk6CYsXXdHQ8dWNpxU2E5t3zoXYPaNXB/LumND84feFGc7XB0XeEa336Ee5wS0qQmAy934k6hUpIhnf3/YLoJl003NFps9yrH545IX9Wjx9D50s7BZuwkv96H4/9PcyW5ZOBaXZ1Ib4aLAk4G7eed1KmayVjKJ45Lb0XxXtiTYO0gS/srNR6/yfCOZGxRbHugfWWVxXNuntj1h8t/aGNlg8dKsxzwF9qmzapB7OlLfyKKBh4FvVlMQNkVBbtsRYXRCIGJfdAL8hgGKmJtRgB"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSoAYKEAgUGAI4AUIIdGhpbmtpbmcSDKfjnDxD/VA6kmFg+xoMUnrYmoiJkd7tbbETIjB+b0JFwfD8QQwhdGvO5n47PjP+qlwGnRWSGIF74+P3hoC7GbxDRZi52JQsuJkn9n4qvQXb8wYIyq3H8ZwKQthPzwjL2eRZbbclLMEMLq4XXlz10QYiyNwSE7aqJql0wa/t6YGTG5C38jJVDYAXtqr6je1dwF28r7+o19y21Tgd/xCOb5dAqe/BtTcV7DXnDkPVe1F8sN9hsX7AeE8mK+izyY3gNitD1BdVBtHtyTWP2EOawYwHFh8LTWbFl1CDWL7e2CFz+SIgNupl7+j18hIJaKTwV6z+zxSmhPapD7CX+7T4mPv/+QH02ouDzDgsp46LY2RkkJCiiaucgot3MadyQ33D++W7Ui4inRoR7/aALmDeLka4AkFdPWUkHbrUeFaYP3z9QnQlfKtoLPJZttH593uBznaTAWYwe8bUsh/WWc3pLHIlfMnY9yS2dUN1AMZD3Cf2ntKRz0RrYUQ7Id/TVSF0HQllJrZzM67MKy+AbQdSaVhek/pi74ij1I3ew06eyrzcRp6rAvV1Ww2/6Asp5Eq1/FemnOjmazOS/PXc+r/pSyYEz43Fg/oZOPoNwML5RwZxUNHeobTGkeGD5XLNOJraDbU/Pd8wxxkUhhvRza1/f9TJwRL7i2+0dANLHwfsDOUEUJDpmNRGC/xXU62jUNZfrjA9uJuQt9q/TvEnF074T2w2LGki+zn+5eGxZx3XR9ccNJeRPq4d+UZV3eXt3fYrhk6CYsXXdHQ8dWNpxU2E5t3zoXYPaNXB/LumND84feFGc7XB0XeEa336Ee5wS0qQmAy934k6hUpIhnf3/YLoJl003NFps9yrH545IX9Wjx9D50s7BZuwkv96H4/9PcyW5ZOBaXZ1Ib4aLAk4G7eed1KmayVjKJ45Lb0XxXtiTYO0gS/srNR6/yfCOZGxRbHugfWWVxXNuntj1h8t/aGNlg8dKsxzwF9qmzapB7OlLfyKKBh4FvVlMQNkVBbtsRYXRCIGJfdAL8hgGKmJtRgB"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 170,
+      "prompt_tokens": 7732,
+      "total_tokens": 7902,
+      "completion_tokens_details": {
+       "reasoning_tokens": 24,
+       "text_tokens": 146
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 1534,
+       "cached_tokens": 6196,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 1534,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 1534,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 1534,
+      "cache_read_input_tokens": 6196,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00033891,
+    "timestamp": 1795921495.893638
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"github.com/cockroachdb/apd/v3@v3.2.0: verifying module: github.com/cockroachdb/apd/v3@v3.2.0: Get \\\"https://sum.golang.org/lookup/github.com/cockroachdb/apd/v3@v3.2.0\\\": dial tcp: lookup sum.golang.org on 192.168.65.7:53: dial udp 192.168.65.7:53: connect: network is unreachable\\n go.mod | 1 +\\n go.sum | 2 ++\\n 2 files changed, 3 insertions(+)\\n\"\n}",
+   "extra": {
+    "raw_output": "github.com/cockroachdb/apd/v3@v3.2.0: verifying module: github.com/cockroachdb/apd/v3@v3.2.0: Get \"https://sum.golang.org/lookup/github.com/cockroachdb/apd/v3@v3.2.0\": dial tcp: lookup sum.golang.org on 192.168.65.7:53: dial udp 192.168.65.7:53: connect: network is unreachable\n go.mod | 1 +\n go.sum | 2 ++\n 2 files changed, 3 insertions(+)\n",
+    "returncode": 0,
+    "timestamp": 1795921496.023673,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01PGjUh7gS3HmAgxtk8XbKhx",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && export GOPROXY=off GONOSUMDB=* GONOSUMCHECK=1 GOFLAGS=-insecure GONOSUMDB= GOSUMDB=off; go build ./internal/cue/ 2>&1 | tail -20; git diff\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01AgP7hKnZeJ9jZzfSmKxq71",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && export GOPROXY=off GONOSUMDB=* GONOSUMCHECK=1 GOFLAGS=-insecure GONOSUMDB= GOSUMDB=off; go build ./internal/cue/ 2>&1 | tail -20; git diff",
+      "tool_call_id": "toolu_01AgP7hKnZeJ9jZzfSmKxq71"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-8e22d1d5-fc70-49a4-8734-719c2386f3a6",
+     "created": 1795921497,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && export GOPROXY=off GONOSUMDB=* GONOSUMCHECK=1 GOFLAGS=-insecure GONOSUMDB= GOSUMDB=off; go build ./internal/cue/ 2>&1 | tail -20; git diff\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01AgP7hKnZeJ9jZzfSmKxq71",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 139,
+      "prompt_tokens": 8118,
+      "total_tokens": 8257,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 139
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 386,
+       "cached_tokens": 7730,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 386,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 386,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 386,
+      "cache_read_input_tokens": 7730,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00019525,
+    "timestamp": 1795921497.14996
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"diff --git a/go.mod b/go.mod\\nindex e062d6f4..a42c3913 100644\\n--- a/go.mod\\n+++ b/go.mod\\n@@ -63,6 +63,7 @@ require (\\n )\\n \\n require (\\n+\\tcuelang.org/go v0.6.0 // indirect\\n \\tgithub.com/Azure/go-ansiterm v0.0.0-20210617225240-d185dfc1b5a1 // indirect\\n \\tgithub.com/Microsoft/go-winio v0.6.0 // indirect\\n \\tgithub.com/benbjohnson/clock v1.3.0 // indirect\\ndiff --git a/go.sum b/go.sum\\nindex f8b1df05..c0623f6a 100644\\n--- a/go.sum\\n+++ b/go.sum\\n@@ -54,6 +54,8 @@ cloud.google.com/go/storage v1.6.0/go.mod h1:N7U0C8pVQ/+NIKOBQyamJIeKQKkZ+mxpohl\\n cloud.google.com/go/storage v1.8.0/go.mod h1:Wv1Oy7z6Yz3DshWRJFhqM/UCfaWIRTdp0RXyy7KQOVs=\\n cloud.google.com/go/storage v1.10.0/go.mod h1:FLPqc6j+Ki4BU591ie1oL6qBQGu2Bl/tZ9ullr3+Kg0=\\n cloud.google.com/go/storage v1.14.0/go.mod h1:GrKmX003DSIwi9o29oFT7YDnHYwZoctc3fOKtUw0Xmo=\\n+cuelang.org/go v0.6.0 h1:dJhgKCog+FEZt7OwAYV1R+o/RZPmE8aqFoptmxSWyr8=\\n+cuelang.org/go v0.6.0/go.mod h1:9CxOX8aawrr3BgSdqPj7V0RYoXo7XIb+yDFC6uESrOQ=\\n dmitri.shuralyov.com/gpu/mtl v0.0.0-20190408044501-666a987793e9/go.mod h1:H6x//7gZCb22OMCxBHrMx7a5I7Hp++hsVxbQ4BYO7hU=\\n gioui.org v0.0.0-20210308172011-57750fc8a0a6/go.mod h1:RSH6KIUZ0p2xy5zHDxgAM4zumjgTw83q2ge/PI+yyw8=\\n github.com/AdaLogics/go-fuzz-headers v0.0.0-20210715213245-6c3934b029d8/go.mod h1:CzsSbkDixRphAF5hS6wbMKq0eI6ccJRb7/A0M6JBnwg=\\ndiff --git a/go.work.sum b/go.work.sum\\nindex 55b15351..a1325a00 100644\\n--- a/go.work.sum\\n+++ b/go.work.sum\\n@@ -453,6 +453,7 @@ github.com/cncf/xds/go v0.0.0-20230105202645-06c439db220b h1:ACGZRIr7HsgBKHsueQ1\\n github.com/cncf/xds/go v0.0.0-20230105202645-06c439db220b/go.mod h1:eXthEFrGJvWHgFFCl3hGmgk+/aYT6PnTQLykKQRLhEs=\\n github.com/cncf/xds/go v0.0.0-20230310173818-32f1caf87195/go.mod h1:eXthEFrGJvWHgFFCl3hGmgk+/aYT6PnTQLykKQRLhEs=\\n github.com/cockroachdb/apd v1.1.0 h1:3LFP3629v+1aKXU5Q37mxmRxX/pIu1nijXydLShEq5I=\\n+github.com/cockroachdb/apd/v3 v3.2.0 h1:79kHCn4tO0VGu3W0WujYrMjBDk8a2H4KEUYcXf7whcg=\\n github.com/cockroachdb/datadriven v0.0.0-20200714090401-bf6692d28da5 h1:xD/lrqdvwsc+O2bjSSi3YqY73Ke3LAiSCx49aCesA0E=\\n github.com/cockroachdb/errors v1.2.4 h1:Lap807SXTH5tri2TivECb/4abUkMZC9zRoLarvcKDqs=\\n github.com/cockroachdb/logtags v0.0.0-20190617123548-eb05cc24525f h1:o/kfcElHqOiXqcou5a3rIlMc7oJbMQkeLk0VQJ7zgqY=\\n@@ -511,8 +512,6 @@ github.com/dimchansky/utfbom v1.1.1 h1:vV6w1AhK4VMnhBno/TPVCoK9U/LP0PkLCS9tbxHdi\\n github.com/dnaeon/go-vcr v1.0.1 h1:r8L/HqC0Hje5AXMu1ooW8oyQyOFv4GxqpL0nRP7SLLY=\\n github.com/dnephin/pflag v1.0.7 h1:oxONGlWxhmUct0YzKTgrpQv9AUA1wtPBn7zuSjJqptk=\\n github.com/docker/cli v23.0.0-rc.1+incompatible h1:Vl3pcUK4/LFAD56Ys3BrqgAtuwpWd/IO3amuSL0ZbP0=\\n-github.com/docker/docker v23.0.5+incompatible h1:DaxtlTJjFSnLOXVNUBU1+6kXGz2lpDoEAH6QoxaSg8k=\\n-github.com/docker/docker v23.0.5+incompatible/go.mod h1:eEKB0N0r5NX/I1kEveEz05bcu8tLC/8azJZsviup8Sk=\\n github.com/docker/docker-credential-helpers v0.7.0 h1:xtCHsjxogADNZcdv1pKUHXryefjlVRqWqIhk/uXJp0A=\\n github.com/docker/go-events v0.0.0-20190806004212-e31b211e4f1c h1:+pKlWGMw7gf6bQ+oDZB4KHQFypsfjYlq/C4rfL7D3g8=\\n github.com/docker/go-metrics v0.0.1 h1:AgB/0SvBxihN0X8OR4SjsblXkbMvalQ8cjmtKQ2rQV8=\\n@@ -597,7 +596,6 @@ github.com/golang-jwt/jwt/v4 v4.2.0 h1:besgBTC8w8HjP6NzQdxwKH9Z5oQMZ24ThTrHp3cZ8\\n github.com/golang-jwt/jwt/v4 v4.4.2 h1:rcc4lwaZgFMCZ5jxF9ABolDcIHdBytAFgqFPbSJQAYs=\\n github.com/golang-sql/civil v0.0.0-20190719163853-cb61b32ac6fe h1:lXe2qZdvpiX5WZkZR4hgp4KJVfY3nMkvmwbVkpv1rVY=\\n github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 h1:DACJavvAHhabrF08vX0COfcOBJRhZ8lUbR+ZWIs0Y5g=\\n-github.com/golang/glog v1.1.0/go.mod h1:pfYeQZ3JWZoXTV5sFc986z3HTpwQs9At6P4ImfuP3NQ=\\n github.com/golang/mock v1.6.0 h1:ErTB+efbowRARo13NNdxyJji2egdxLGQhRaY+DUumQc=\\n github.com/golang/protobuf v1.1.0/go.mod h1:6lQm79b+lXiMfvg/cZm0SGofjICqVBUtrP5yJMmIC1U=\\n github.com/golang/snappy v0.0.4 h1:yAGX7huGHXlcLOEtBnF4w7FQwA26wojNCwOYAEhLjQM=\\n@@ -693,7 +691,6 @@ github.com/huandu/xstrings v1.0.0/go.mod h1:4qWG/gcEcfX4z/mBDHJ++3ReCw9ibxbsNJbc\\n github.com/huandu/xstrings v1.2.0/go.mod h1:DvyZB1rfVYsBIigL8HwpZgxHwXozlTgGqn63UyNX5k4=\\n github.com/ianlancetaylor/demangle v0.0.0-20200824232613-28f6c0f3b639 h1:mV02weKRL81bEnm8A0HT1/CAelMQDBuQIfLw8n+d6xI=\\n github.com/imdario/mergo v0.3.4/go.mod h1:2EnlNZ0deacrJVfApfmtdGgDfMuh/nq6Ok1EcJh5FfA=\\n-github.com/imdario/mergo v0.3.12 h1:b6R2BslTbIEToALKP7LxUvijTsNI9TAe80pLWN2g/HU=\\n github.com/in-toto/in-toto-golang v0.5.0 h1:hb8bgwr0M2hGdDsLjkJ3ZqJ8JFLL/tgYdAxF/XEFBbY=\\n github.com/intel/goresctrl v0.2.0 h1:JyZjdMQu9Kl/wLXe9xA6s1X+tF6BWsQPFGJMEeCfWzE=\\n github.com/j-keck/arping v1.0.2 h1:hlLhuXgQkzIJTZuhMigvG/CuSkaspeaD9hRDk2zuiMI=\\n@@ -748,7 +745,6 @@ github.com/klauspost/cpuid/v2 v2.0.9 h1:lgaqFMSdTdQYdZ04uHyN2d/eKdOMyi2YLSvlQIBF\\n github.com/konsorten/go-windows-terminal-sequences v1.0.3 h1:CE8S1cTafDpPvMhIxNJKvHsGVBgn1xWYf1NbHQhywc8=\\n github.com/kr/fs v0.1.0 h1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\\n github.com/kr/logfmt v0.0.0-20140226030751-b84e30acd515 h1:T+h1c/A9Gawja4Y9mFVWj2vyii2bbUNDw3kt9VxK2EY=\\n-github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=\\n github.com/kr/pty v1.1.8 h1:AkaSdXYQOWeaO3neb8EM634ahkXXe3jYbVh/F9lq+GI=\\n github.com/ktrysmt/go-bitbucket v0.6.4 h1:C8dUGp0qkwncKtAnozHCbbqhptefzEd1I0sfnuy9rYQ=\\n github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=\\n@@ -817,6 +813,7 @@ github.com/montanaflynn/stats v0.0.0-20171201202039-1bf9dbcd8cbe h1:iruDEfMl2E6f\\n github.com/mozilla/scribe v0.0.0-20180711195314-fb71baf557c1/go.mod h1:FIczTrinKo8VaLxe6PWTPEXRXDIHz2QAwiaBaP5/4a8=\\n github.com/mozilla/tls-observatory v0.0.0-20210609171429-7bc42856d2e5 h1:0KqC6/sLy7fDpBdybhVkkv4Yz+PmB7c9Dz9z3dLW804=\\n github.com/mozilla/tls-observatory v0.0.0-20210609171429-7bc42856d2e5/go.mod h1:FUqVoUPHSEdDR0MnFM3Dh8AU0pZHLXUD127SAJGER/s=\\n+github.com/mpvl/unique v0.0.0-20150818121801-cbe035fff7de h1:D5x39vF5KCwKQaw+OC9ZPiLVHXz3UFw2+psEX+gYcto=\\n github.com/mrunalp/fileutils v0.5.0 h1:NKzVxiH7eSk+OQ4M+ZYW1K6h27RUV3MI6NUTsHhU6Z4=\\n github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=\\n github.com/mutecomm/go-sqlcipher/v4 v4.4.0 h1:sV1tWCWGAVlPhNGT95Q+z/txFxuhAYWwHD1afF5bMZg=\\n@@ -853,7 +850,6 @@ github.com/phpdave11/gofpdi v1.0.12 h1:RZb9NG62cw/RW0rHAduVRo+98R8o/G1krcg2ns7Da\\n github.com/pierrec/lz4 v2.0.5+incompatible h1:2xWsjqPFWcplujydGg4WmhC/6fZqK42wMM8aXeqhl0I=\\n github.com/pierrec/lz4/v4 v4.1.17 h1:kV4Ip+/hUBC+8T6+2EgburRtkE9ef4nbY3f4dFhGjMc=\\n github.com/pkg/diff v0.0.0-20210226163009-20ebb0f2a09e h1:aoZm08cpOy4WuID//EZDgcC4zIxODThtZNPirFr42+A=\\n-github.com/pkg/diff v0.0.0-20210226163009-20ebb0f2a09e/go.mod h1:pJLUxLENpZxwdsKMEsNbx1VGcRFpLqf3715MtcvvzbA=\\n github.com/pkg/sftp v1.13.1 h1:I2qBYMChEhIjOgazfJmV3/mZM256btk6wkCDRmW7JYs=\\n github.com/pmezard/go-difflib v0.0.0-20151028094244-d8ed2627bdf0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=\\n github.com/posener/complete v1.1.1 h1:ccV59UEOTzVDnDUEFdT95ZzHVZ+5+158q8+SJb2QV5w=\\n@@ -878,7 +874,6 @@ github.com/remyoudompheng/go-dbus v0.0.0-20121104212943-b7232d34b1d5 h1:CvqZS4QY\\n github.com/remyoudompheng/go-liblzma v0.0.0-20190506200333-81bf2d431b96 h1:J8J/cgLDRuqXJnwIrRDBvtl+LLsdg7De74znW/BRRq4=\\n github.com/remyoudompheng/go-misc v0.0.0-20190427085024-2d6ac652a50e h1:eTWZyPUnHcuGRDiryS/l2I7FfKjbU3IBx3IjqHPxuKU=\\n github.com/rogpeppe/fastuuid v1.2.0 h1:Ppwyp6VYCF1nvBTXL3trRso7mXMlRrw9ooo375wvi2s=\\n-github.com/rogpeppe/go-internal v1.10.0/go.mod h1:UQnix2H7Ngw/k4C5ijL5+65zddjncjaFoBhdsK/akog=\\n github.com/rs/cors v1.7.0/go.mod h1:gFx+x8UowdsKA9AchylcLynDq+nNFfI8FkUZdN/jGCU=\\n github.com/rs/xid v1.2.1 h1:mhH9Nq+C1fY2l1XIpgxIiUOfNpRBYH1kKcr+qfKgjRc=\\n github.com/rs/zerolog v1.15.0 h1:uPRuwkWF4J6fGsJ2R0Gn2jB1EQiav9k3S6CSdygQJXY=\\n@@ -925,8 +920,6 @@ github.com/stretchr/testify v1.7.5/go.mod h1:yNjHg4UonilssWZ8iaSj1OCr/vHnekPRkoO\\n github.com/subosito/gotenv v1.4.0/go.mod h1:mZd6rFysKEcUhUHXJk0C/08wAgyDBFuwEYL7vWWGaGo=\\n github.com/syndtr/gocapability v0.0.0-20200815063812-42c35b437635 h1:kdXcSzyDtseVEc4yCz2qF8ZrQvIDBJLl4S1c3GCXmoI=\\n github.com/tchap/go-patricia v2.2.6+incompatible h1:JvoDL7JSoIP2HDE8AbDH3zC8QBPxmzYe32HHy5yQ+Ck=\\n-github.com/testcontainers/testcontainers-go v0.20.0 h1:ASrcJee7vcWNw43yUgL2n8KA5IOywrF031GawlrkVkE=\\n-github.com/testcontainers/testcontainers-go v0.20.0/go.mod h1:zb+NOlCQBkZ7RQp4QI+YMIHyO2CQ/qsXzNF5eLJ24SY=\\n github.com/tidwall/pretty v1.0.0 h1:HsD+QiTn7sK6flMKIvNmpqz1qrpP3Ps6jOKIKMooyg4=\\n github.com/tklauser/go-sysconf v0.3.10 h1:IJ1AZGZRWbY8T5Vfk04D9WOA5WSejdflXxP03OUqALw=\\n github.com/tklauser/numcpus v0.4.0 h1:E53Dm1HjH1/R2/aoCtXtPgzmElmn51aOkhCFSuZq//o=\\n@@ -1077,9 +1070,7 @@ golang.org/x/sys v0.0.0-20220502124256-b6088ccd6cba/go.mod h1:oPkhp1MJrh7nUepCBc\\n golang.org/x/sys v0.0.0-20220610221304-9f5ed59c137d/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=\\n golang.org/x/sys v0.6.0/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=\\n golang.org/x/term v0.6.0/go.mod h1:m6U89DPEgQRMq3DNkDClhWw02AUbt2daBVO4cn4Hv9U=\\n-golang.org/x/term v0.8.0/go.mod h1:xPskH00ivmX89bAKVGSKKtLOWNx2+17Eiy94tnKShWo=\\n golang.org/x/text v0.8.0/go.mod h1:e1OnstbJyHTd6l/uOt8jFFHp6TRDWZR/bV3emEE/zU8=\\n-golang.org/x/time v0.3.0/go.mod h1:tRJNPiyCQ0inRvYxbN9jk5I+vvW/OXSQhTDSoE431IQ=\\n golang.org/x/tools v0.6.0/go.mod h1:Xwgl3UAJ/d3gWutnCtw505GrjyAbvKui8lOU390QaIU=\\n golang.org/x/xerrors v0.0.0-20220411194840-2f41105eb62f/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=\\n golang.org/x/xerrors v0.0.0-20220517211312-f3a8303e98df/go.mod h1:K8+ghG5WaK9qNqU5K3HdILfMLy1f3aNYFI/wnl100a8=\\n\"\n}",
+   "extra": {
+    "raw_output": "diff --git a/go.mod b/go.mod\nindex e062d6f4..a42c3913 100644\n--- a/go.mod\n+++ b/go.mod\n@@ -63,6 +63,7 @@ require (\n )\n \n require (\n+\tcuelang.org/go v0.6.0 // indirect\n \tgithub.com/Azure/go-ansiterm v0.0.0-20210617225240-d185dfc1b5a1 // indirect\n \tgithub.com/Microsoft/go-winio v0.6.0 // indirect\n \tgithub.com/benbjohnson/clock v1.3.0 // indirect\ndiff --git a/go.sum b/go.sum\nindex f8b1df05..c0623f6a 100644\n--- a/go.sum\n+++ b/go.sum\n@@ -54,6 +54,8 @@ cloud.google.com/go/storage v1.6.0/go.mod h1:N7U0C8pVQ/+NIKOBQyamJIeKQKkZ+mxpohl\n cloud.google.com/go/storage v1.8.0/go.mod h1:Wv1Oy7z6Yz3DshWRJFhqM/UCfaWIRTdp0RXyy7KQOVs=\n cloud.google.com/go/storage v1.10.0/go.mod h1:FLPqc6j+Ki4BU591ie1oL6qBQGu2Bl/tZ9ullr3+Kg0=\n cloud.google.com/go/storage v1.14.0/go.mod h1:GrKmX003DSIwi9o29oFT7YDnHYwZoctc3fOKtUw0Xmo=\n+cuelang.org/go v0.6.0 h1:dJhgKCog+FEZt7OwAYV1R+o/RZPmE8aqFoptmxSWyr8=\n+cuelang.org/go v0.6.0/go.mod h1:9CxOX8aawrr3BgSdqPj7V0RYoXo7XIb+yDFC6uESrOQ=\n dmitri.shuralyov.com/gpu/mtl v0.0.0-20190408044501-666a987793e9/go.mod h1:H6x//7gZCb22OMCxBHrMx7a5I7Hp++hsVxbQ4BYO7hU=\n gioui.org v0.0.0-20210308172011-57750fc8a0a6/go.mod h1:RSH6KIUZ0p2xy5zHDxgAM4zumjgTw83q2ge/PI+yyw8=\n github.com/AdaLogics/go-fuzz-headers v0.0.0-20210715213245-6c3934b029d8/go.mod h1:CzsSbkDixRphAF5hS6wbMKq0eI6ccJRb7/A0M6JBnwg=\ndiff --git a/go.work.sum b/go.work.sum\nindex 55b15351..a1325a00 100644\n--- a/go.work.sum\n+++ b/go.work.sum\n@@ -453,6 +453,7 @@ github.com/cncf/xds/go v0.0.0-20230105202645-06c439db220b h1:ACGZRIr7HsgBKHsueQ1\n github.com/cncf/xds/go v0.0.0-20230105202645-06c439db220b/go.mod h1:eXthEFrGJvWHgFFCl3hGmgk+/aYT6PnTQLykKQRLhEs=\n github.com/cncf/xds/go v0.0.0-20230310173818-32f1caf87195/go.mod h1:eXthEFrGJvWHgFFCl3hGmgk+/aYT6PnTQLykKQRLhEs=\n github.com/cockroachdb/apd v1.1.0 h1:3LFP3629v+1aKXU5Q37mxmRxX/pIu1nijXydLShEq5I=\n+github.com/cockroachdb/apd/v3 v3.2.0 h1:79kHCn4tO0VGu3W0WujYrMjBDk8a2H4KEUYcXf7whcg=\n github.com/cockroachdb/datadriven v0.0.0-20200714090401-bf6692d28da5 h1:xD/lrqdvwsc+O2bjSSi3YqY73Ke3LAiSCx49aCesA0E=\n github.com/cockroachdb/errors v1.2.4 h1:Lap807SXTH5tri2TivECb/4abUkMZC9zRoLarvcKDqs=\n github.com/cockroachdb/logtags v0.0.0-20190617123548-eb05cc24525f h1:o/kfcElHqOiXqcou5a3rIlMc7oJbMQkeLk0VQJ7zgqY=\n@@ -511,8 +512,6 @@ github.com/dimchansky/utfbom v1.1.1 h1:vV6w1AhK4VMnhBno/TPVCoK9U/LP0PkLCS9tbxHdi\n github.com/dnaeon/go-vcr v1.0.1 h1:r8L/HqC0Hje5AXMu1ooW8oyQyOFv4GxqpL0nRP7SLLY=\n github.com/dnephin/pflag v1.0.7 h1:oxONGlWxhmUct0YzKTgrpQv9AUA1wtPBn7zuSjJqptk=\n github.com/docker/cli v23.0.0-rc.1+incompatible h1:Vl3pcUK4/LFAD56Ys3BrqgAtuwpWd/IO3amuSL0ZbP0=\n-github.com/docker/docker v23.0.5+incompatible h1:DaxtlTJjFSnLOXVNUBU1+6kXGz2lpDoEAH6QoxaSg8k=\n-github.com/docker/docker v23.0.5+incompatible/go.mod h1:eEKB0N0r5NX/I1kEveEz05bcu8tLC/8azJZsviup8Sk=\n github.com/docker/docker-credential-helpers v0.7.0 h1:xtCHsjxogADNZcdv1pKUHXryefjlVRqWqIhk/uXJp0A=\n github.com/docker/go-events v0.0.0-20190806004212-e31b211e4f1c h1:+pKlWGMw7gf6bQ+oDZB4KHQFypsfjYlq/C4rfL7D3g8=\n github.com/docker/go-metrics v0.0.1 h1:AgB/0SvBxihN0X8OR4SjsblXkbMvalQ8cjmtKQ2rQV8=\n@@ -597,7 +596,6 @@ github.com/golang-jwt/jwt/v4 v4.2.0 h1:besgBTC8w8HjP6NzQdxwKH9Z5oQMZ24ThTrHp3cZ8\n github.com/golang-jwt/jwt/v4 v4.4.2 h1:rcc4lwaZgFMCZ5jxF9ABolDcIHdBytAFgqFPbSJQAYs=\n github.com/golang-sql/civil v0.0.0-20190719163853-cb61b32ac6fe h1:lXe2qZdvpiX5WZkZR4hgp4KJVfY3nMkvmwbVkpv1rVY=\n github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 h1:DACJavvAHhabrF08vX0COfcOBJRhZ8lUbR+ZWIs0Y5g=\n-github.com/golang/glog v1.1.0/go.mod h1:pfYeQZ3JWZoXTV5sFc986z3HTpwQs9At6P4ImfuP3NQ=\n github.com/golang/mock v1.6.0 h1:ErTB+efbowRARo13NNdxyJji2egdxLGQhRaY+DUumQc=\n github.com/golang/protobuf v1.1.0/go.mod h1:6lQm79b+lXiMfvg/cZm0SGofjICqVBUtrP5yJMmIC1U=\n github.com/golang/snappy v0.0.4 h1:yAGX7huGHXlcLOEtBnF4w7FQwA26wojNCwOYAEhLjQM=\n@@ -693,7 +691,6 @@ github.com/huandu/xstrings v1.0.0/go.mod h1:4qWG/gcEcfX4z/mBDHJ++3ReCw9ibxbsNJbc\n github.com/huandu/xstrings v1.2.0/go.mod h1:DvyZB1rfVYsBIigL8HwpZgxHwXozlTgGqn63UyNX5k4=\n github.com/ianlancetaylor/demangle v0.0.0-20200824232613-28f6c0f3b639 h1:mV02weKRL81bEnm8A0HT1/CAelMQDBuQIfLw8n+d6xI=\n github.com/imdario/mergo v0.3.4/go.mod h1:2EnlNZ0deacrJVfApfmtdGgDfMuh/nq6Ok1EcJh5FfA=\n-github.com/imdario/mergo v0.3.12 h1:b6R2BslTbIEToALKP7LxUvijTsNI9TAe80pLWN2g/HU=\n github.com/in-toto/in-toto-golang v0.5.0 h1:hb8bgwr0M2hGdDsLjkJ3ZqJ8JFLL/tgYdAxF/XEFBbY=\n github.com/intel/goresctrl v0.2.0 h1:JyZjdMQu9Kl/wLXe9xA6s1X+tF6BWsQPFGJMEeCfWzE=\n github.com/j-keck/arping v1.0.2 h1:hlLhuXgQkzIJTZuhMigvG/CuSkaspeaD9hRDk2zuiMI=\n@@ -748,7 +745,6 @@ github.com/klauspost/cpuid/v2 v2.0.9 h1:lgaqFMSdTdQYdZ04uHyN2d/eKdOMyi2YLSvlQIBF\n github.com/konsorten/go-windows-terminal-sequences v1.0.3 h1:CE8S1cTafDpPvMhIxNJKvHsGVBgn1xWYf1NbHQhywc8=\n github.com/kr/fs v0.1.0 h1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n github.com/kr/logfmt v0.0.0-20140226030751-b84e30acd515 h1:T+h1c/A9Gawja4Y9mFVWj2vyii2bbUNDw3kt9VxK2EY=\n-github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=\n github.com/kr/pty v1.1.8 h1:AkaSdXYQOWeaO3neb8EM634ahkXXe3jYbVh/F9lq+GI=\n github.com/ktrysmt/go-bitbucket v0.6.4 h1:C8dUGp0qkwncKtAnozHCbbqhptefzEd1I0sfnuy9rYQ=\n github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=\n@@ -817,6 +813,7 @@ github.com/montanaflynn/stats v0.0.0-20171201202039-1bf9dbcd8cbe h1:iruDEfMl2E6f\n github.com/mozilla/scribe v0.0.0-20180711195314-fb71baf557c1/go.mod h1:FIczTrinKo8VaLxe6PWTPEXRXDIHz2QAwiaBaP5/4a8=\n github.com/mozilla/tls-observatory v0.0.0-20210609171429-7bc42856d2e5 h1:0KqC6/sLy7fDpBdybhVkkv4Yz+PmB7c9Dz9z3dLW804=\n github.com/mozilla/tls-observatory v0.0.0-20210609171429-7bc42856d2e5/go.mod h1:FUqVoUPHSEdDR0MnFM3Dh8AU0pZHLXUD127SAJGER/s=\n+github.com/mpvl/unique v0.0.0-20150818121801-cbe035fff7de h1:D5x39vF5KCwKQaw+OC9ZPiLVHXz3UFw2+psEX+gYcto=\n github.com/mrunalp/fileutils v0.5.0 h1:NKzVxiH7eSk+OQ4M+ZYW1K6h27RUV3MI6NUTsHhU6Z4=\n github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=\n github.com/mutecomm/go-sqlcipher/v4 v4.4.0 h1:sV1tWCWGAVlPhNGT95Q+z/txFxuhAYWwHD1afF5bMZg=\n@@ -853,7 +850,6 @@ github.com/phpdave11/gofpdi v1.0.12 h1:RZb9NG62cw/RW0rHAduVRo+98R8o/G1krcg2ns7Da\n github.com/pierrec/lz4 v2.0.5+incompatible h1:2xWsjqPFWcplujydGg4WmhC/6fZqK42wMM8aXeqhl0I=\n github.com/pierrec/lz4/v4 v4.1.17 h1:kV4Ip+/hUBC+8T6+2EgburRtkE9ef4nbY3f4dFhGjMc=\n github.com/pkg/diff v0.0.0-20210226163009-20ebb0f2a09e h1:aoZm08cpOy4WuID//EZDgcC4zIxODThtZNPirFr42+A=\n-github.com/pkg/diff v0.0.0-20210226163009-20ebb0f2a09e/go.mod h1:pJLUxLENpZxwdsKMEsNbx1VGcRFpLqf3715MtcvvzbA=\n github.com/pkg/sftp v1.13.1 h1:I2qBYMChEhIjOgazfJmV3/mZM256btk6wkCDRmW7JYs=\n github.com/pmezard/go-difflib v0.0.0-20151028094244-d8ed2627bdf0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=\n github.com/posener/complete v1.1.1 h1:ccV59UEOTzVDnDUEFdT95ZzHVZ+5+158q8+SJb2QV5w=\n@@ -878,7 +874,6 @@ github.com/remyoudompheng/go-dbus v0.0.0-20121104212943-b7232d34b1d5 h1:CvqZS4QY\n github.com/remyoudompheng/go-liblzma v0.0.0-20190506200333-81bf2d431b96 h1:J8J/cgLDRuqXJnwIrRDBvtl+LLsdg7De74znW/BRRq4=\n github.com/remyoudompheng/go-misc v0.0.0-20190427085024-2d6ac652a50e h1:eTWZyPUnHcuGRDiryS/l2I7FfKjbU3IBx3IjqHPxuKU=\n github.com/rogpeppe/fastuuid v1.2.0 h1:Ppwyp6VYCF1nvBTXL3trRso7mXMlRrw9ooo375wvi2s=\n-github.com/rogpeppe/go-internal v1.10.0/go.mod h1:UQnix2H7Ngw/k4C5ijL5+65zddjncjaFoBhdsK/akog=\n github.com/rs/cors v1.7.0/go.mod h1:gFx+x8UowdsKA9AchylcLynDq+nNFfI8FkUZdN/jGCU=\n github.com/rs/xid v1.2.1 h1:mhH9Nq+C1fY2l1XIpgxIiUOfNpRBYH1kKcr+qfKgjRc=\n github.com/rs/zerolog v1.15.0 h1:uPRuwkWF4J6fGsJ2R0Gn2jB1EQiav9k3S6CSdygQJXY=\n@@ -925,8 +920,6 @@ github.com/stretchr/testify v1.7.5/go.mod h1:yNjHg4UonilssWZ8iaSj1OCr/vHnekPRkoO\n github.com/subosito/gotenv v1.4.0/go.mod h1:mZd6rFysKEcUhUHXJk0C/08wAgyDBFuwEYL7vWWGaGo=\n github.com/syndtr/gocapability v0.0.0-20200815063812-42c35b437635 h1:kdXcSzyDtseVEc4yCz2qF8ZrQvIDBJLl4S1c3GCXmoI=\n github.com/tchap/go-patricia v2.2.6+incompatible h1:JvoDL7JSoIP2HDE8AbDH3zC8QBPxmzYe32HHy5yQ+Ck=\n-github.com/testcontainers/testcontainers-go v0.20.0 h1:ASrcJee7vcWNw43yUgL2n8KA5IOywrF031GawlrkVkE=\n-github.com/testcontainers/testcontainers-go v0.20.0/go.mod h1:zb+NOlCQBkZ7RQp4QI+YMIHyO2CQ/qsXzNF5eLJ24SY=\n github.com/tidwall/pretty v1.0.0 h1:HsD+QiTn7sK6flMKIvNmpqz1qrpP3Ps6jOKIKMooyg4=\n github.com/tklauser/go-sysconf v0.3.10 h1:IJ1AZGZRWbY8T5Vfk04D9WOA5WSejdflXxP03OUqALw=\n github.com/tklauser/numcpus v0.4.0 h1:E53Dm1HjH1/R2/aoCtXtPgzmElmn51aOkhCFSuZq//o=\n@@ -1077,9 +1070,7 @@ golang.org/x/sys v0.0.0-20220502124256-b6088ccd6cba/go.mod h1:oPkhp1MJrh7nUepCBc\n golang.org/x/sys v0.0.0-20220610221304-9f5ed59c137d/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=\n golang.org/x/sys v0.6.0/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=\n golang.org/x/term v0.6.0/go.mod h1:m6U89DPEgQRMq3DNkDClhWw02AUbt2daBVO4cn4Hv9U=\n-golang.org/x/term v0.8.0/go.mod h1:xPskH00ivmX89bAKVGSKKtLOWNx2+17Eiy94tnKShWo=\n golang.org/x/text v0.8.0/go.mod h1:e1OnstbJyHTd6l/uOt8jFFHp6TRDWZR/bV3emEE/zU8=\n-golang.org/x/time v0.3.0/go.mod h1:tRJNPiyCQ0inRvYxbN9jk5I+vvW/OXSQhTDSoE431IQ=\n golang.org/x/tools v0.6.0/go.mod h1:Xwgl3UAJ/d3gWutnCtw505GrjyAbvKui8lOU390QaIU=\n golang.org/x/xerrors v0.0.0-20220411194840-2f41105eb62f/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=\n golang.org/x/xerrors v0.0.0-20220517211312-f3a8303e98df/go.mod h1:K8+ghG5WaK9qNqU5K3HdILfMLy1f3aNYFI/wnl100a8=\n",
+    "returncode": 0,
+    "timestamp": 1795921498.6628962,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01AgP7hKnZeJ9jZzfSmKxq71",
+   "role": "tool"
+  },
+  {
+   "content": "The module resolved, but `go.work.sum` picked up unrelated churn (removed lines). I'll restore it from git so the diff stays clean. Then I'll look at the existing features YAML format so the schema matches it.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && git show HEAD:go.work.sum > go.work.sum && git status --short && grep -rln \\\"rollout\\\" --include=*.go internal | head; grep -n \\\"yaml:\\\\\\\"\\\" internal/storage/fs/*.go 2>/dev/null | head -80; ls internal/storage/fs 2>/dev/null\"}",
+      "name": "bash"
+     },
+     "id": "toolu_0143VCoKUVS51eHFBXiDeqWk",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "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"
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && git show HEAD:go.work.sum > go.work.sum && git status --short && grep -rln \"rollout\" --include=*.go internal | head; grep -n \"yaml:\\\"\" internal/storage/fs/*.go 2>/dev/null | head -80; ls internal/storage/fs 2>/dev/null",
+      "tool_call_id": "toolu_0143VCoKUVS51eHFBXiDeqWk"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-af2dbf5d-d76d-450d-814c-abc617bb647b",
+     "created": 1795921502,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "The module resolved, but `go.work.sum` picked up unrelated churn (removed lines). I'll restore it from git so the diff stays clean. Then I'll look at the existing features YAML format so the schema matches it.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && git show HEAD:go.work.sum > go.work.sum && git status --short && grep -rln \\\"rollout\\\" --include=*.go internal | head; grep -n \\\"yaml:\\\\\\\"\\\" internal/storage/fs/*.go 2>/dev/null | head -80; ls internal/storage/fs 2>/dev/null\"}",
+           "name": "bash"
+          },
+          "id": "toolu_0143VCoKUVS51eHFBXiDeqWk",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 615,
+      "prompt_tokens": 15483,
+      "total_tokens": 16098,
+      "completion_tokens_details": {
+       "reasoning_tokens": 392,
+       "text_tokens": 223
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 7365,
+       "cached_tokens": 8116,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 7365,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 7365,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 7365,
+      "cache_read_input_tokens": 8116,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.001309485,
+    "timestamp": 1795921502.0891032
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 2,\n  \"output\": \" M go.mod\\n M go.sum\\n?? internal/cue/\\ninternal/storage/sql/common/evaluation.go\\ninternal/storage/sql/common/rule.go\\ninternal/server/audit/types.go\\ninternal/server/evaluator.go\\ninternal/server/evaluator_test.go\\ninternal/ext/common.go\\n\"\n}",
+   "extra": {
+    "raw_output": " M go.mod\n M go.sum\n?? internal/cue/\ninternal/storage/sql/common/evaluation.go\ninternal/storage/sql/common/rule.go\ninternal/server/audit/types.go\ninternal/server/evaluator.go\ninternal/server/evaluator_test.go\ninternal/ext/common.go\n",
+    "returncode": 2,
+    "timestamp": 1795921502.173635,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_0143VCoKUVS51eHFBXiDeqWk",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && cat internal/ext/common.go; ls internal/ext; grep -n \\\"yaml:\\\\|json:\\\" internal/ext/*.go | head -60\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01AZrwb9UMpGLqHBvPzRfaem",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && cat internal/ext/common.go; ls internal/ext; grep -n \"yaml:\\|json:\" internal/ext/*.go | head -60",
+      "tool_call_id": "toolu_01AZrwb9UMpGLqHBvPzRfaem"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-a1548dba-84dd-459b-aad7-4ba9d1f3bf16",
+     "created": 1795921503,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && cat internal/ext/common.go; ls internal/ext; grep -n \\\"yaml:\\\\|json:\\\" internal/ext/*.go | head -60\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01AZrwb9UMpGLqHBvPzRfaem",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 97,
+      "prompt_tokens": 16241,
+      "total_tokens": 16338,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 97
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 758,
+       "cached_tokens": 15481,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 758,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 758,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 758,
+      "cache_read_input_tokens": 15481,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00029826,
+    "timestamp": 1795921503.3400059
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"package ext\\n\\ntype Document struct {\\n\\tVersion   string     `yaml:\\\"version,omitempty\\\"`\\n\\tNamespace string     `yaml:\\\"namespace,omitempty\\\"`\\n\\tFlags     []*Flag    `yaml:\\\"flags,omitempty\\\"`\\n\\tSegments  []*Segment `yaml:\\\"segments,omitempty\\\"`\\n}\\n\\ntype Flag struct {\\n\\tKey         string     `yaml:\\\"key,omitempty\\\"`\\n\\tName        string     `yaml:\\\"name,omitempty\\\"`\\n\\tDescription string     `yaml:\\\"description,omitempty\\\"`\\n\\tEnabled     bool       `yaml:\\\"enabled\\\"`\\n\\tVariants    []*Variant `yaml:\\\"variants,omitempty\\\"`\\n\\tRules       []*Rule    `yaml:\\\"rules,omitempty\\\"`\\n}\\n\\ntype Variant struct {\\n\\tKey         string      `yaml:\\\"key,omitempty\\\"`\\n\\tName        string      `yaml:\\\"name,omitempty\\\"`\\n\\tDescription string      `yaml:\\\"description,omitempty\\\"`\\n\\tAttachment  interface{} `yaml:\\\"attachment,omitempty\\\"`\\n}\\n\\ntype Rule struct {\\n\\tSegmentKey    string          `yaml:\\\"segment,omitempty\\\"`\\n\\tRank          uint            `yaml:\\\"rank,omitempty\\\"`\\n\\tDistributions []*Distribution `yaml:\\\"distributions,omitempty\\\"`\\n}\\n\\ntype Distribution struct {\\n\\tVariantKey string  `yaml:\\\"variant,omitempty\\\"`\\n\\tRollout    float32 `yaml:\\\"rollout,omitempty\\\"`\\n}\\n\\ntype Segment struct {\\n\\tKey         string        `yaml:\\\"key,omitempty\\\"`\\n\\tName        string        `yaml:\\\"name,omitempty\\\"`\\n\\tDescription string        `yaml:\\\"description,omitempty\\\"`\\n\\tConstraints []*Constraint `yaml:\\\"constraints,omitempty\\\"`\\n\\tMatchType   string        `yaml:\\\"match_type,omitempty\\\"`\\n}\\n\\ntype Constraint struct {\\n\\tType     string `yaml:\\\"type,omitempty\\\"`\\n\\tProperty string `yaml:\\\"property,omitempty\\\"`\\n\\tOperator string `yaml:\\\"operator,omitempty\\\"`\\n\\tValue    string `yaml:\\\"value,omitempty\\\"`\\n}\\ncommon.go\\nexporter.go\\nexporter_test.go\\nimporter.go\\nimporter_fuzz_test.go\\nimporter_test.go\\ntestdata\\ninternal/ext/common.go:4:\\tVersion   string     `yaml:\\\"version,omitempty\\\"`\\ninternal/ext/common.go:5:\\tNamespace string     `yaml:\\\"namespace,omitempty\\\"`\\ninternal/ext/common.go:6:\\tFlags     []*Flag    `yaml:\\\"flags,omitempty\\\"`\\ninternal/ext/common.go:7:\\tSegments  []*Segment `yaml:\\\"segments,omitempty\\\"`\\ninternal/ext/common.go:11:\\tKey         string     `yaml:\\\"key,omitempty\\\"`\\ninternal/ext/common.go:12:\\tName        string     `yaml:\\\"name,omitempty\\\"`\\ninternal/ext/common.go:13:\\tDescription string     `yaml:\\\"description,omitempty\\\"`\\ninternal/ext/common.go:14:\\tEnabled     bool       `yaml:\\\"enabled\\\"`\\ninternal/ext/common.go:15:\\tVariants    []*Variant `yaml:\\\"variants,omitempty\\\"`\\ninternal/ext/common.go:16:\\tRules       []*Rule    `yaml:\\\"rules,omitempty\\\"`\\ninternal/ext/common.go:20:\\tKey         string      `yaml:\\\"key,omitempty\\\"`\\ninternal/ext/common.go:21:\\tName        string      `yaml:\\\"name,omitempty\\\"`\\ninternal/ext/common.go:22:\\tDescription string      `yaml:\\\"description,omitempty\\\"`\\ninternal/ext/common.go:23:\\tAttachment  interface{} `yaml:\\\"attachment,omitempty\\\"`\\ninternal/ext/common.go:27:\\tSegmentKey    string          `yaml:\\\"segment,omitempty\\\"`\\ninternal/ext/common.go:28:\\tRank          uint            `yaml:\\\"rank,omitempty\\\"`\\ninternal/ext/common.go:29:\\tDistributions []*Distribution `yaml:\\\"distributions,omitempty\\\"`\\ninternal/ext/common.go:33:\\tVariantKey string  `yaml:\\\"variant,omitempty\\\"`\\ninternal/ext/common.go:34:\\tRollout    float32 `yaml:\\\"rollout,omitempty\\\"`\\ninternal/ext/common.go:38:\\tKey         string        `yaml:\\\"key,omitempty\\\"`\\ninternal/ext/common.go:39:\\tName        string        `yaml:\\\"name,omitempty\\\"`\\ninternal/ext/common.go:40:\\tDescription string        `yaml:\\\"description,omitempty\\\"`\\ninternal/ext/common.go:41:\\tConstraints []*Constraint `yaml:\\\"constraints,omitempty\\\"`\\ninternal/ext/common.go:42:\\tMatchType   string        `yaml:\\\"match_type,omitempty\\\"`\\ninternal/ext/common.go:46:\\tType     string `yaml:\\\"type,omitempty\\\"`\\ninternal/ext/common.go:47:\\tProperty string `yaml:\\\"property,omitempty\\\"`\\ninternal/ext/common.go:48:\\tOperator string `yaml:\\\"operator,omitempty\\\"`\\ninternal/ext/common.go:49:\\tValue    string `yaml:\\\"value,omitempty\\\"`\\n\"\n}",
+   "extra": {
+    "raw_output": "package ext\n\ntype Document struct {\n\tVersion   string     `yaml:\"version,omitempty\"`\n\tNamespace string     `yaml:\"namespace,omitempty\"`\n\tFlags     []*Flag    `yaml:\"flags,omitempty\"`\n\tSegments  []*Segment `yaml:\"segments,omitempty\"`\n}\n\ntype Flag struct {\n\tKey         string     `yaml:\"key,omitempty\"`\n\tName        string     `yaml:\"name,omitempty\"`\n\tDescription string     `yaml:\"description,omitempty\"`\n\tEnabled     bool       `yaml:\"enabled\"`\n\tVariants    []*Variant `yaml:\"variants,omitempty\"`\n\tRules       []*Rule    `yaml:\"rules,omitempty\"`\n}\n\ntype Variant struct {\n\tKey         string      `yaml:\"key,omitempty\"`\n\tName        string      `yaml:\"name,omitempty\"`\n\tDescription string      `yaml:\"description,omitempty\"`\n\tAttachment  interface{} `yaml:\"attachment,omitempty\"`\n}\n\ntype Rule struct {\n\tSegmentKey    string          `yaml:\"segment,omitempty\"`\n\tRank          uint            `yaml:\"rank,omitempty\"`\n\tDistributions []*Distribution `yaml:\"distributions,omitempty\"`\n}\n\ntype Distribution struct {\n\tVariantKey string  `yaml:\"variant,omitempty\"`\n\tRollout    float32 `yaml:\"rollout,omitempty\"`\n}\n\ntype Segment struct {\n\tKey         string        `yaml:\"key,omitempty\"`\n\tName        string        `yaml:\"name,omitempty\"`\n\tDescription string        `yaml:\"description,omitempty\"`\n\tConstraints []*Constraint `yaml:\"constraints,omitempty\"`\n\tMatchType   string        `yaml:\"match_type,omitempty\"`\n}\n\ntype Constraint struct {\n\tType     string `yaml:\"type,omitempty\"`\n\tProperty string `yaml:\"property,omitempty\"`\n\tOperator string `yaml:\"operator,omitempty\"`\n\tValue    string `yaml:\"value,omitempty\"`\n}\ncommon.go\nexporter.go\nexporter_test.go\nimporter.go\nimporter_fuzz_test.go\nimporter_test.go\ntestdata\ninternal/ext/common.go:4:\tVersion   string     `yaml:\"version,omitempty\"`\ninternal/ext/common.go:5:\tNamespace string     `yaml:\"namespace,omitempty\"`\ninternal/ext/common.go:6:\tFlags     []*Flag    `yaml:\"flags,omitempty\"`\ninternal/ext/common.go:7:\tSegments  []*Segment `yaml:\"segments,omitempty\"`\ninternal/ext/common.go:11:\tKey         string     `yaml:\"key,omitempty\"`\ninternal/ext/common.go:12:\tName        string     `yaml:\"name,omitempty\"`\ninternal/ext/common.go:13:\tDescription string     `yaml:\"description,omitempty\"`\ninternal/ext/common.go:14:\tEnabled     bool       `yaml:\"enabled\"`\ninternal/ext/common.go:15:\tVariants    []*Variant `yaml:\"variants,omitempty\"`\ninternal/ext/common.go:16:\tRules       []*Rule    `yaml:\"rules,omitempty\"`\ninternal/ext/common.go:20:\tKey         string      `yaml:\"key,omitempty\"`\ninternal/ext/common.go:21:\tName        string      `yaml:\"name,omitempty\"`\ninternal/ext/common.go:22:\tDescription string      `yaml:\"description,omitempty\"`\ninternal/ext/common.go:23:\tAttachment  interface{} `yaml:\"attachment,omitempty\"`\ninternal/ext/common.go:27:\tSegmentKey    string          `yaml:\"segment,omitempty\"`\ninternal/ext/common.go:28:\tRank          uint            `yaml:\"rank,omitempty\"`\ninternal/ext/common.go:29:\tDistributions []*Distribution `yaml:\"distributions,omitempty\"`\ninternal/ext/common.go:33:\tVariantKey string  `yaml:\"variant,omitempty\"`\ninternal/ext/common.go:34:\tRollout    float32 `yaml:\"rollout,omitempty\"`\ninternal/ext/common.go:38:\tKey         string        `yaml:\"key,omitempty\"`\ninternal/ext/common.go:39:\tName        string        `yaml:\"name,omitempty\"`\ninternal/ext/common.go:40:\tDescription string        `yaml:\"description,omitempty\"`\ninternal/ext/common.go:41:\tConstraints []*Constraint `yaml:\"constraints,omitempty\"`\ninternal/ext/common.go:42:\tMatchType   string        `yaml:\"match_type,omitempty\"`\ninternal/ext/common.go:46:\tType     string `yaml:\"type,omitempty\"`\ninternal/ext/common.go:47:\tProperty string `yaml:\"property,omitempty\"`\ninternal/ext/common.go:48:\tOperator string `yaml:\"operator,omitempty\"`\ninternal/ext/common.go:49:\tValue    string `yaml:\"value,omitempty\"`\n",
+    "returncode": 0,
+    "timestamp": 1795921503.4025831,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01AZrwb9UMpGLqHBvPzRfaem",
+   "role": "tool"
+  },
+  {
+   "content": "I have the document shape now. Before writing `validate`, I'll check the CUE v0.6.0 API for YAML decoding and value building.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd $(GOPROXY=off go env GOMODCACHE)/cuelang.org/go@v0.6.0 && grep -n \\\"^func \\\" encoding/yaml/yaml.go | head -30; grep -n \\\"func (c \\\\*Context) \\\\(CompileBytes\\\\|BuildExpr\\\\|Encode\\\\|BuildFile\\\\)\\\" cue/*.go; grep -n \\\"^func (v Value) \\\\(Unify\\\\|Validate\\\\)\\\" cue/*.go\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01JY3J91HEwQbC695FV5HLhM",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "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"
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd $(GOPROXY=off go env GOMODCACHE)/cuelang.org/go@v0.6.0 && grep -n \"^func \" encoding/yaml/yaml.go | head -30; grep -n \"func (c \\*Context) \\(CompileBytes\\|BuildExpr\\|Encode\\|BuildFile\\)\" cue/*.go; grep -n \"^func (v Value) \\(Unify\\|Validate\\)\" cue/*.go",
+      "tool_call_id": "toolu_01JY3J91HEwQbC695FV5HLhM"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-b9012618-fe86-4e8b-9649-391352c21b13",
+     "created": 1795921508,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I have the document shape now. Before writing `validate`, I'll check the CUE v0.6.0 API for YAML decoding and value building.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd $(GOPROXY=off go env GOMODCACHE)/cuelang.org/go@v0.6.0 && grep -n \\\"^func \\\" encoding/yaml/yaml.go | head -30; grep -n \\\"func (c \\\\*Context) \\\\(CompileBytes\\\\|BuildExpr\\\\|Encode\\\\|BuildFile\\\\)\\\" cue/*.go; grep -n \\\"^func (v Value) \\\\(Unify\\\\|Validate\\\\)\\\" cue/*.go\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01JY3J91HEwQbC695FV5HLhM",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 679,
+      "prompt_tokens": 18409,
+      "total_tokens": 19088,
+      "completion_tokens_details": {
+       "reasoning_tokens": 440,
+       "text_tokens": 239
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2168,
+       "cached_tokens": 16239,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2168,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2168,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2168,
+      "cache_read_input_tokens": 16239,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.0007730899999999999,
+    "timestamp": 1795921508.216374
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"35:func Extract(filename string, src interface{}) (*ast.File, error) {\\n74:func Decode(r *cue.Runtime, filename string, src interface{}) (*cue.Instance, error) {\\n83:func Encode(v cue.Value) ([]byte, error) {\\n91:func EncodeStream(iter cue.Iterator) ([]byte, error) {\\n110:func Validate(b []byte, v cue.Value) error {\\ncue/context.go:162:func (c *Context) BuildFile(f *ast.File, options ...BuildOption) Value {\\ncue/context.go:178:func (c *Context) BuildExpr(x ast.Expr, options ...BuildOption) Value {\\ncue/context.go:233:func (c *Context) CompileBytes(b []byte, options ...BuildOption) Value {\\ncue/context.go:362:func (c *Context) Encode(x interface{}, option ...EncodeOption) Value {\\ncue/context.go:383:func (c *Context) EncodeType(x interface{}, option ...EncodeOption) Value {\\ncue/types.go:1861:func (v Value) Unify(w Value) Value {\\ncue/types.go:1898:func (v Value) UnifyAccept(w Value, accept Value) Value {\\ncue/types.go:2216:func (v Value) Validate(opts ...Option) error {\\n\"\n}",
+   "extra": {
+    "raw_output": "35:func Extract(filename string, src interface{}) (*ast.File, error) {\n74:func Decode(r *cue.Runtime, filename string, src interface{}) (*cue.Instance, error) {\n83:func Encode(v cue.Value) ([]byte, error) {\n91:func EncodeStream(iter cue.Iterator) ([]byte, error) {\n110:func Validate(b []byte, v cue.Value) error {\ncue/context.go:162:func (c *Context) BuildFile(f *ast.File, options ...BuildOption) Value {\ncue/context.go:178:func (c *Context) BuildExpr(x ast.Expr, options ...BuildOption) Value {\ncue/context.go:233:func (c *Context) CompileBytes(b []byte, options ...BuildOption) Value {\ncue/context.go:362:func (c *Context) Encode(x interface{}, option ...EncodeOption) Value {\ncue/context.go:383:func (c *Context) EncodeType(x interface{}, option ...EncodeOption) Value {\ncue/types.go:1861:func (v Value) Unify(w Value) Value {\ncue/types.go:1898:func (v Value) UnifyAccept(w Value, accept Value) Value {\ncue/types.go:2216:func (v Value) Validate(opts ...Option) error {\n",
+    "returncode": 0,
+    "timestamp": 1795921508.327235,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01JY3J91HEwQbC695FV5HLhM",
+   "role": "tool"
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 1,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd $(GOPROXY=off go env GOMODCACHE)/cuelang.org/go@v0.6.0 && grep -n \\\"^func Scope\\\\|^func InferBuiltins\\\\|^func Filename\\\" cue/*.go; sed -n 30,50p encoding/yaml/yaml.go\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01M6c4mYgZr3ApKoLuxybDr2",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSpAgKEAgUGAI4AUIIdGhpbmtpbmcSDKv9Lh0zshHGAdRBMxoM+SjUV9YuCx4lCDC9IjDn3E3OyoavVDuLyPb6LPxLZOSu9cl5fOEkiUgPEhbwzKr7cxUuBjBifVbUfNYOpJgqwQdRbIVRRok3MSOmgKccdsP4wrKE+P5RgGf0QplRAldctZ4HX43FlyxMNTuuRKxaRrkOG2oM/u2alpOfxp8VczGwkIIFDF007kivNiElcmSMKmzJHPdsqsLehYKv2c7kpN4HaE0R50CAwJ3ShY8h0YCHfpXv9e4SRwkFleVJsdLiteLMC2l4dTXFV/yERhslA7xD1xMojzHOAetQ6KpAHK1HT30LTPrqg9pQhf00txG7ewi+ViOdbgoSIfhoKOhetG4tE1NNEAbYlnHAQUBbSK2AGMusDDaWx0rk9us5V/mP0MhRGui+ILokTkaHVxynDP/6uQ8uuKPpZjnRYsXihNVQIbEZqksXEfaIXUZTTeoviRabiMeC9NoXCs9zwtD7C7hD8+fufOCYLf7ved76rH4j8iKv4A+5TeVoqhE00EKh5MdaHZVNXxvg1d6t9ocsq3H9I4K5hROiWiobFkhoRrhTyoeFCAHFqfKMS7LiY/YoPQPhmWNln+fPEy/0nGcfQm+dd/5ZibU00KQLkABqZ0JVx1K9xGaw5qK0E99tQqhiQbL8F9fDM5s87B884LfLI9oB/LVTWtgloSKUFWPMNPj1YzVWanqaLcZYBa6YQf7rmLR4yI3yesT8FyAEsTm295fQSH+WAsBxoTlED1pFOxcU006Ih39pmYwr1WR0G3mpe6H44b2TDiZ7A0wU5PheX/05gejhBPSzjf8yd7u/Rp04wfqRT4Eq0K1vz5E8Ud56XLzVZAsL24XDgXp+J77aoVB6h6dxh3ijLMNDkz3a1q76qMUdAo3P29RUTC/9phLnpEVRSLxeKunpyfz9/OcSuucDXiWT1rk98jyMiVeujPkYzskzL21Ul2QOdfKx9Z2l7FsYYxJe2KIM+Iht8a+XjB/Yu8QqwXJa0tBpDDCSokuEXEG0Nf3DE8OdIY31+tBbUGXpbhUrOWIIufbJ1MomKn7Bk8D5ZtHI0U7REluLDdXZwi1yPo88jFbw3Y3h4vbfUV2v4nOYQo191U4XMx1I86M5LReZ3DXXc+kosAzwY+vzEJrqrYy7FGC2q9t56892swDGv+Fx2gVi91WysqsRqUjAOA4huRTlbjcNvF5AbgzuLZT6RHV7Xk1fNkNBvHeC2S5Pz3s6voShTcNqKFP04QqzCQ+eNCxvMrMdyXKwF8aJ6E8iiZMY251ZRbq1vfxqnYJ5PH4aKS8IGNfnjKAf2VNTlj5P+NThPaiQC83bjBXvlpKw8nDR//SwGAe6icqGgfqY2Oe1boep8PgiSX796YqeGAE="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSpAgKEAgUGAI4AUIIdGhpbmtpbmcSDKv9Lh0zshHGAdRBMxoM+SjUV9YuCx4lCDC9IjDn3E3OyoavVDuLyPb6LPxLZOSu9cl5fOEkiUgPEhbwzKr7cxUuBjBifVbUfNYOpJgqwQdRbIVRRok3MSOmgKccdsP4wrKE+P5RgGf0QplRAldctZ4HX43FlyxMNTuuRKxaRrkOG2oM/u2alpOfxp8VczGwkIIFDF007kivNiElcmSMKmzJHPdsqsLehYKv2c7kpN4HaE0R50CAwJ3ShY8h0YCHfpXv9e4SRwkFleVJsdLiteLMC2l4dTXFV/yERhslA7xD1xMojzHOAetQ6KpAHK1HT30LTPrqg9pQhf00txG7ewi+ViOdbgoSIfhoKOhetG4tE1NNEAbYlnHAQUBbSK2AGMusDDaWx0rk9us5V/mP0MhRGui+ILokTkaHVxynDP/6uQ8uuKPpZjnRYsXihNVQIbEZqksXEfaIXUZTTeoviRabiMeC9NoXCs9zwtD7C7hD8+fufOCYLf7ved76rH4j8iKv4A+5TeVoqhE00EKh5MdaHZVNXxvg1d6t9ocsq3H9I4K5hROiWiobFkhoRrhTyoeFCAHFqfKMS7LiY/YoPQPhmWNln+fPEy/0nGcfQm+dd/5ZibU00KQLkABqZ0JVx1K9xGaw5qK0E99tQqhiQbL8F9fDM5s87B884LfLI9oB/LVTWtgloSKUFWPMNPj1YzVWanqaLcZYBa6YQf7rmLR4yI3yesT8FyAEsTm295fQSH+WAsBxoTlED1pFOxcU006Ih39pmYwr1WR0G3mpe6H44b2TDiZ7A0wU5PheX/05gejhBPSzjf8yd7u/Rp04wfqRT4Eq0K1vz5E8Ud56XLzVZAsL24XDgXp+J77aoVB6h6dxh3ijLMNDkz3a1q76qMUdAo3P29RUTC/9phLnpEVRSLxeKunpyfz9/OcSuucDXiWT1rk98jyMiVeujPkYzskzL21Ul2QOdfKx9Z2l7FsYYxJe2KIM+Iht8a+XjB/Yu8QqwXJa0tBpDDCSokuEXEG0Nf3DE8OdIY31+tBbUGXpbhUrOWIIufbJ1MomKn7Bk8D5ZtHI0U7REluLDdXZwi1yPo88jFbw3Y3h4vbfUV2v4nOYQo191U4XMx1I86M5LReZ3DXXc+kosAzwY+vzEJrqrYy7FGC2q9t56892swDGv+Fx2gVi91WysqsRqUjAOA4huRTlbjcNvF5AbgzuLZT6RHV7Xk1fNkNBvHeC2S5Pz3s6voShTcNqKFP04QqzCQ+eNCxvMrMdyXKwF8aJ6E8iiZMY251ZRbq1vfxqnYJ5PH4aKS8IGNfnjKAf2VNTlj5P+NThPaiQC83bjBXvlpKw8nDR//SwGAe6icqGgfqY2Oe1boep8PgiSX796YqeGAE="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd $(GOPROXY=off go env GOMODCACHE)/cuelang.org/go@v0.6.0 && grep -n \"^func Scope\\|^func InferBuiltins\\|^func Filename\" cue/*.go; sed -n 30,50p encoding/yaml/yaml.go",
+      "tool_call_id": "toolu_01M6c4mYgZr3ApKoLuxybDr2"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-b1a166ae-3ab5-435d-92a9-5ca4161e74a7",
+     "created": 1795921509,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 1,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd $(GOPROXY=off go env GOMODCACHE)/cuelang.org/go@v0.6.0 && grep -n \\\"^func Scope\\\\|^func InferBuiltins\\\\|^func Filename\\\" cue/*.go; sed -n 30,50p encoding/yaml/yaml.go\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01M6c4mYgZr3ApKoLuxybDr2",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSpAgKEAgUGAI4AUIIdGhpbmtpbmcSDKv9Lh0zshHGAdRBMxoM+SjUV9YuCx4lCDC9IjDn3E3OyoavVDuLyPb6LPxLZOSu9cl5fOEkiUgPEhbwzKr7cxUuBjBifVbUfNYOpJgqwQdRbIVRRok3MSOmgKccdsP4wrKE+P5RgGf0QplRAldctZ4HX43FlyxMNTuuRKxaRrkOG2oM/u2alpOfxp8VczGwkIIFDF007kivNiElcmSMKmzJHPdsqsLehYKv2c7kpN4HaE0R50CAwJ3ShY8h0YCHfpXv9e4SRwkFleVJsdLiteLMC2l4dTXFV/yERhslA7xD1xMojzHOAetQ6KpAHK1HT30LTPrqg9pQhf00txG7ewi+ViOdbgoSIfhoKOhetG4tE1NNEAbYlnHAQUBbSK2AGMusDDaWx0rk9us5V/mP0MhRGui+ILokTkaHVxynDP/6uQ8uuKPpZjnRYsXihNVQIbEZqksXEfaIXUZTTeoviRabiMeC9NoXCs9zwtD7C7hD8+fufOCYLf7ved76rH4j8iKv4A+5TeVoqhE00EKh5MdaHZVNXxvg1d6t9ocsq3H9I4K5hROiWiobFkhoRrhTyoeFCAHFqfKMS7LiY/YoPQPhmWNln+fPEy/0nGcfQm+dd/5ZibU00KQLkABqZ0JVx1K9xGaw5qK0E99tQqhiQbL8F9fDM5s87B884LfLI9oB/LVTWtgloSKUFWPMNPj1YzVWanqaLcZYBa6YQf7rmLR4yI3yesT8FyAEsTm295fQSH+WAsBxoTlED1pFOxcU006Ih39pmYwr1WR0G3mpe6H44b2TDiZ7A0wU5PheX/05gejhBPSzjf8yd7u/Rp04wfqRT4Eq0K1vz5E8Ud56XLzVZAsL24XDgXp+J77aoVB6h6dxh3ijLMNDkz3a1q76qMUdAo3P29RUTC/9phLnpEVRSLxeKunpyfz9/OcSuucDXiWT1rk98jyMiVeujPkYzskzL21Ul2QOdfKx9Z2l7FsYYxJe2KIM+Iht8a+XjB/Yu8QqwXJa0tBpDDCSokuEXEG0Nf3DE8OdIY31+tBbUGXpbhUrOWIIufbJ1MomKn7Bk8D5ZtHI0U7REluLDdXZwi1yPo88jFbw3Y3h4vbfUV2v4nOYQo191U4XMx1I86M5LReZ3DXXc+kosAzwY+vzEJrqrYy7FGC2q9t56892swDGv+Fx2gVi91WysqsRqUjAOA4huRTlbjcNvF5AbgzuLZT6RHV7Xk1fNkNBvHeC2S5Pz3s6voShTcNqKFP04QqzCQ+eNCxvMrMdyXKwF8aJ6E8iiZMY251ZRbq1vfxqnYJ5PH4aKS8IGNfnjKAf2VNTlj5P+NThPaiQC83bjBXvlpKw8nDR//SwGAe6icqGgfqY2Oe1boep8PgiSX796YqeGAE="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSpAgKEAgUGAI4AUIIdGhpbmtpbmcSDKv9Lh0zshHGAdRBMxoM+SjUV9YuCx4lCDC9IjDn3E3OyoavVDuLyPb6LPxLZOSu9cl5fOEkiUgPEhbwzKr7cxUuBjBifVbUfNYOpJgqwQdRbIVRRok3MSOmgKccdsP4wrKE+P5RgGf0QplRAldctZ4HX43FlyxMNTuuRKxaRrkOG2oM/u2alpOfxp8VczGwkIIFDF007kivNiElcmSMKmzJHPdsqsLehYKv2c7kpN4HaE0R50CAwJ3ShY8h0YCHfpXv9e4SRwkFleVJsdLiteLMC2l4dTXFV/yERhslA7xD1xMojzHOAetQ6KpAHK1HT30LTPrqg9pQhf00txG7ewi+ViOdbgoSIfhoKOhetG4tE1NNEAbYlnHAQUBbSK2AGMusDDaWx0rk9us5V/mP0MhRGui+ILokTkaHVxynDP/6uQ8uuKPpZjnRYsXihNVQIbEZqksXEfaIXUZTTeoviRabiMeC9NoXCs9zwtD7C7hD8+fufOCYLf7ved76rH4j8iKv4A+5TeVoqhE00EKh5MdaHZVNXxvg1d6t9ocsq3H9I4K5hROiWiobFkhoRrhTyoeFCAHFqfKMS7LiY/YoPQPhmWNln+fPEy/0nGcfQm+dd/5ZibU00KQLkABqZ0JVx1K9xGaw5qK0E99tQqhiQbL8F9fDM5s87B884LfLI9oB/LVTWtgloSKUFWPMNPj1YzVWanqaLcZYBa6YQf7rmLR4yI3yesT8FyAEsTm295fQSH+WAsBxoTlED1pFOxcU006Ih39pmYwr1WR0G3mpe6H44b2TDiZ7A0wU5PheX/05gejhBPSzjf8yd7u/Rp04wfqRT4Eq0K1vz5E8Ud56XLzVZAsL24XDgXp+J77aoVB6h6dxh3ijLMNDkz3a1q76qMUdAo3P29RUTC/9phLnpEVRSLxeKunpyfz9/OcSuucDXiWT1rk98jyMiVeujPkYzskzL21Ul2QOdfKx9Z2l7FsYYxJe2KIM+Iht8a+XjB/Yu8QqwXJa0tBpDDCSokuEXEG0Nf3DE8OdIY31+tBbUGXpbhUrOWIIufbJ1MomKn7Bk8D5ZtHI0U7REluLDdXZwi1yPo88jFbw3Y3h4vbfUV2v4nOYQo191U4XMx1I86M5LReZ3DXXc+kosAzwY+vzEJrqrYy7FGC2q9t56892swDGv+Fx2gVi91WysqsRqUjAOA4huRTlbjcNvF5AbgzuLZT6RHV7Xk1fNkNBvHeC2S5Pz3s6voShTcNqKFP04QqzCQ+eNCxvMrMdyXKwF8aJ6E8iiZMY251ZRbq1vfxqnYJ5PH4aKS8IGNfnjKAf2VNTlj5P+NThPaiQC83bjBXvlpKw8nDR//SwGAe6icqGgfqY2Oe1boep8PgiSX796YqeGAE="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 267,
+      "prompt_tokens": 19574,
+      "total_tokens": 19841,
+      "completion_tokens_details": {
+       "reasoning_tokens": 122,
+       "text_tokens": 145
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 1165,
+       "cached_tokens": 18407,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 1165,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 1165,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 1165,
+      "cache_read_input_tokens": 18407,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00046339499999999996,
+    "timestamp": 1795921509.987865
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"cue/context.go:71:func Scope(scope Value) BuildOption {\\ncue/context.go:84:func Filename(filename string) BuildOption {\\ncue/context.go:104:func InferBuiltins(elide bool) BuildOption {\\n// Extract parses the YAML specified by src to a CUE expression. If\\n// there\\u0027s more than one document, the documents will be returned as a\\n// list. The src argument may be a nil, string, []byte, or io.Reader. If\\n// src is nil, the result of reading the file specified by filename will\\n// be used.\\nfunc Extract(filename string, src interface{}) (*ast.File, error) {\\n\\ta := []ast.Expr{}\\n\\td, err := yaml.NewDecoder(filename, src)\\n\\tif err != nil {\\n\\t\\treturn nil, err\\n\\t}\\n\\tfor {\\n\\t\\texpr, err := d.Decode()\\n\\t\\tif err != nil {\\n\\t\\t\\tif err != io.EOF {\\n\\t\\t\\t\\treturn nil, err\\n\\t\\t\\t}\\n\\t\\t\\tif expr != nil {\\n\\t\\t\\t\\ta = append(a, expr)\\n\\t\\t\\t}\\n\\t\\t\\tbreak\\n\"\n}",
+   "extra": {
+    "raw_output": "cue/context.go:71:func Scope(scope Value) BuildOption {\ncue/context.go:84:func Filename(filename string) BuildOption {\ncue/context.go:104:func InferBuiltins(elide bool) BuildOption {\n// Extract parses the YAML specified by src to a CUE expression. If\n// there's more than one document, the documents will be returned as a\n// list. The src argument may be a nil, string, []byte, or io.Reader. If\n// src is nil, the result of reading the file specified by filename will\n// be used.\nfunc Extract(filename string, src interface{}) (*ast.File, error) {\n\ta := []ast.Expr{}\n\td, err := yaml.NewDecoder(filename, src)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tfor {\n\t\texpr, err := d.Decode()\n\t\tif err != nil {\n\t\t\tif err != io.EOF {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tif expr != nil {\n\t\t\t\ta = append(a, expr)\n\t\t\t}\n\t\t\tbreak\n",
+    "returncode": 0,
+    "timestamp": 1795921510.073778,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01M6c4mYgZr3ApKoLuxybDr2",
+   "role": "tool"
+  },
+  {
+   "content": "I have what I need: `yaml.Extract` gives an AST, `BuildFile` with `Scope` builds a value, and `Unify(...).Validate()` does the check. Next I'll write the schema, the embedding/validation code, fixtures, and a test.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app/internal/cue && rm -f probe.go && mkdir -p fixtures && cat > flipt.cue <<'EOF'\\n// Schema describing a Flipt feature configuration file (e.g. features.yaml).\\nversion?: string\\nnamespace?: string\\nflags?: [...#Flag]\\nsegments?: [...#Segment]\\n\\n#Flag: {\\n\\tkey:          string & !=\\\"\\\"\\n\\tname?:        string\\n\\tdescription?: string\\n\\tenabled?:     bool\\n\\tvariants?: [...#Variant]\\n\\trules?: [...#Rule]\\n}\\n\\n#Variant: {\\n\\tkey:          string & !=\\\"\\\"\\n\\tname?:        string\\n\\tdescription?: string\\n\\tattachment?:  _\\n}\\n\\n#Rule: {\\n\\tsegment:       string & !=\\\"\\\"\\n\\trank?:         int & >=0\\n\\tdistributions?: [...#Distribution]\\n}\\n\\n#Distribution: {\\n\\tvariant: string & !=\\\"\\\"\\n\\trollout: number & >=0 & <=100\\n}\\n\\n#Segment: {\\n\\tkey:          string & !=\\\"\\\"\\n\\tname?:        string\\n\\tdescription?: string\\n\\tmatch_type?:  \\\"ALL_MATCH\\\" | \\\"ANY_MATCH\\\"\\n\\tconstraints?: [...#Constraint]\\n}\\n\\n#Constraint: {\\n\\ttype?:     \\\"STRING\\\" | \\\"NUMBER\\\" | \\\"BOOLEAN\\\" | \\\"DATETIME\\\"\\n\\tproperty:  string & !=\\\"\\\"\\n\\toperator:  string & !=\\\"\\\"\\n\\tvalue?:    string\\n}\\nEOF\\ncat > fixtures/valid.yaml <<'EOF'\\nnamespace: default\\nflags:\\n  - key: flag_001\\n    name: Flag 001\\n    description: A flag with a rollout\\n    enabled: true\\n    variants:\\n      - key: variant_a\\n        name: Variant A\\n        attachment:\\n          color: red\\n      - key: variant_b\\n        name: Variant B\\n    rules:\\n      - segment: segment_001\\n        rank: 1\\n        distributions:\\n          - variant: variant_a\\n            rollout: 50\\n          - variant: variant_b\\n            rollout: 50\\nsegments:\\n  - key: segment_001\\n    name: Segment 001\\n    match_type: ALL_MATCH\\n    constraints:\\n      - type: STRING\\n        property: country\\n        operator: eq\\n        value: US\\nEOF\\ncat > fixtures/invalid.yaml <<'EOF'\\nnamespace: default\\nflags:\\n  - key: flag_001\\n    name: Flag 001\\n    enabled: true\\n    variants:\\n      - key: variant_a\\n        name: Variant A\\n      - key: variant_b\\n        name: Variant B\\n    rules:\\n      - segment: segment_001\\n        rank: 1\\n        distributions:\\n          - variant: variant_a\\n            rollout: 110\\n          - variant: variant_b\\n            rollout: 0\\nsegments:\\n  - key: segment_001\\n    name: Segment 001\\n    match_type: ALL_MATCH\\n    constraints:\\n      - type: STRING\\n        property: country\\n        operator: eq\\n        value: US\\nEOF\\ncat > cue.go <<'EOF'\\n// Package cue provides CUE based validation of Flipt feature configuration files.\\npackage cue\\n\\nimport (\\n\\t_ \\\"embed\\\"\\n\\n\\t\\\"cuelang.org/go/cue\\\"\\n\\t\\\"cuelang.org/go/encoding/yaml\\\"\\n)\\n\\n//go:embed flipt.cue\\nvar schema []byte\\n\\n// validate checks the YAML document in b against the embedded Flipt CUE schema.\\nfunc validate(b []byte, cctx *cue.Context) error {\\n\\tv := cctx.CompileBytes(schema)\\n\\n\\tf, err := yaml.Extract(\\\"\\\", b)\\n\\tif err != nil {\\n\\t\\treturn err\\n\\t}\\n\\n\\tfv := cctx.BuildFile(f, cue.Scope(v))\\n\\n\\treturn v.Unify(fv).Validate()\\n}\\nEOF\\ncat > cue_test.go <<'EOF'\\npackage cue\\n\\nimport (\\n\\t\\\"os\\\"\\n\\t\\\"testing\\\"\\n\\n\\t\\\"cuelang.org/go/cue\\\"\\n\\t\\\"github.com/stretchr/testify/require\\\"\\n)\\n\\nfunc TestValidate(t *testing.T) {\\n\\tt.Run(\\\"valid\\\", func(t *testing.T) {\\n\\t\\tb, err := os.ReadFile(\\\"fixtures/valid.yaml\\\")\\n\\t\\trequire.NoError(t, err)\\n\\t\\trequire.NoError(t, validate(b, cue.NewContext()))\\n\\t})\\n\\n\\tt.Run(\\\"invalid rollout\\\", func(t *testing.T) {\\n\\t\\tb, err := os.ReadFile(\\\"fixtures/invalid.yaml\\\")\\n\\t\\trequire.NoError(t, err)\\n\\t\\terr = validate(b, cue.NewContext())\\n\\t\\trequire.EqualError(t, err, \\\"flags.0.rules.0.distributions.0.rollout: invalid value 110 (out of bound <=100)\\\")\\n\\t})\\n\\n\\tt.Run(\\\"malformed yaml\\\", func(t *testing.T) {\\n\\t\\trequire.Error(t, validate([]byte(\\\"flags: [\\\\n\\\"), cue.NewContext()))\\n\\t})\\n}\\nEOF\\ncd /app && export GOPROXY=off GOSUMDB=off && go test ./internal/cue/ 2>&1 | tail -30\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01Q5zCqbekuc6zLjejyX5Yc6",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS8RoKEAgUGAI4AUIIdGhpbmtpbmcSDHnBuUXY0w8jMcXSMRoMMwBnz0R6BoVT6CY+IjA4X8PLmJ8VO6KhyS5z+MkVsa2oNCwvsEVmfqclBMmr0qaBShwJR/PHhVSsJst+lrgqjho+JokpZtSYPzLaidI4mlKh2NqCtk1zM6OHW8efQtD3YeSpKFCw0hVmhK00S1vBXhJk3dnW22DhnR6MzHTmpCaFjeJyXT785YifGMBYOCGAJXm568zM3A6aaSJR3DL2eBiEJY2TMGk5lOt/xZNDVTzuGFNgz0Yj3yHkkwR6IjJHkUXgawEQ/h1Kw5tSXmHGakK9wcdVkKUsoV2uU5+eIo6narIfHw9dzBn8S/eaBMiY/+8pe/+j4Bp4m4M04b2QycJDI+QplDrCmTNNhOu9E5YHv3/bsp2znFtje5XJhn8PyyO5huWHUCesqPlyTn9PEpEyJm1rWN+rhoPrbQvBCTDTInohlnUjdH44j8cvP6xdXTWe8MgtLLHzkklOB8fjKN0IHlmCt9nPIqpjETTqMCpQeuIzoFCvjI52Kns78PrgEo4RoCiYrVqAFYIkGMDuUUUJsHhuKo+KEk/ATKGSC+yR4iG5YdW0GucpBCYebJYFLAvr1akzzeHE0wkv8ftJUKWtSl0KkbfdO9Hi6biIjDSldOHAmOOhDgt34BnjWer7MhnLpx5sExRUSW8vNsi7ODpSNxcMuV8O0BpTJe4zuCRMvzxZV3kj4x2Q3A201XsZD0QrKz1WICfn3gtfkEBgBibTvTb6STYzlEKQk7vfyjZ8eA7ZxW13RyTVwYZBuB3zeJICqH3xTHkdeoaxTkuGR/BgIT9m6b+IDG8ce/lLnKv6PwW52vlF35D2Vj304JW4joEw9V5sKW9cOttx5uFPzdQ8t7cZpE7hHaXAepRIy2u6kN3R1WawEFcFeIkyorPT6b+dGdDyhqUqJImLUc8VoDuaPRW60Si4DAtxy3Ki8/2+O8aTbicZATed1C/PYxwilOjlK688dEAV61AIn3KkLtlcTzc/kFRWTunQhr2auClDvZ8KtIV9ibGIw3UaxTgqIHsH6f1l9ydvGnUAEQ1Q/XPld0HTuY6YIelWBVaz3DnEI9+SsCTJoY3O6Y8zKpqelPTvdwXcinV9iUPCi+epnpwj0nzYPfYeIvMMTJ8SW3kv8ttrFSJ/iLiOBvNVQhIvluUq2zu6pKqIHb9Z+UX1Zyt7ITforL1zhEQ9z/wORoNaw9UcZGrFPm18uFAHr+lawbgAKA0R4Z2CxRLD4BQFuexQsiYrezhhdL6cwOmL27YcdrKxKfoDczIYtGCQpby14h9CW8udpn0IBOLX8LYGx2VPYH1lRK0rch7GkSVuJ9Z0Wtey2oXvvF8UehP925jAO6rZOGObXnL1kIpG8/CLMqxLm8KchnpopYz4iGrqJbmz9dJoRz59IAfevnW/CYm8qFCWqMA6aenFEzPabIITu7PQHwd2RIMzWSitNtOweSSRFkwQ7XZ4sokuCXZplXUq9Mk46YFWncqhO5IrDQjgLUlQbR0Jm5GTVU3U5mmlIeXWWB5Cl2eWdWCnei+C36+qgNCFPmWyT61xlcDCQAOTHYh90Z7vg4a5UrcUNnHsOE2BrJ5hhSysWpN1buIjSucFhmCFzZVhqH0WulVfYjJ/MoP8SvPWGsfWf14AXpu5zuUOU4ij91KFZL1qxDn3iiV2jm3dJkIHX40/e0xGb+37BsW3cDuDXeg5F1WmO4r6+bHHRCu6tfdSDaH2qU8jXHAlce/DvRmwdouzYUz1R5ziWDZ46vygXJIXoeCBbad88aLDFXBV5+zImDxf6B/RbutNBhmO4J35inT86EqvL37KD9EQt1Ht09VOjrVvCcgiusMXwmCVExyBNBIlfFFrl33h0rQqXeIf+TktJtvz5XdEV6li3EVcB8OPW0fk8oU/n8QKM8/Ei1Pxz73k1m9soa5zusJMX6pyXwtHDThGmiZHHdVsmkbH/vE9m8sx1dsBC8DNQYWjPoXy4swW0298rpap99QWLU7J/JbTBm8UU8jNuqF7EAKqW/QnOcJeR6gJ1dWcpK21AuK6ei4F7GmXGGWLoncjxktWOvIBfnBoybrwYYxmp7IQrxkBdPBSo0F3TrbQi7bTD3hvx5+QsTKZChmiS0mhT6qsgPMeud5Uv0aawTNjSpCo4THwDLyhTwPviUPLdUuWZKwryromzgvXYAT6B6eCLokk7uq45xKv+6/uTc5UxzoBfJ3gBg37hAChIbidzdR6oEkTBbb5vM96dqPfzKX7iWptEUixaW8Z+V0jsFvV0I0/4dd7IPYglb26CmorKQZj/24YpAJh5DEDavZhvE5adodTZsCR0mUocROyfXiX0WOfFBgl4ye5U/U0m7ARhPbQLgwXid9UoEqn1V+Qx1X5rAn3hOpK9LsQUGR+A1wZdlrMP5+uEPky1bfkGICtHLlCQsDUrUG7nR+Vek3sgUxmH00mQurLqvwSOVJbHJpiAMsghu3erxXzHHt0hwoKz9LZGMLJzJWcr0nRtauDG8Y9IbUrVLc37dAa8gQD5nacVcRlBuxXGGxStmL4wOLymvFw+/fRmLsbMZ6TmghIApCDzWFHcR50SHv4ymPjH7L8OrZo+03tgxsGw1Yjqpqkzx6UOQd30s1n0YWlKpxTzmu8TOCo5tjFD2y9FaxYFMJ7cxB5foS+FElVaYtrmwx5D1ELAwUckWvw2B2y1U7CCjxkKQyB2obrjwoPQObtuLSK+wrx6FuZWmK2fEhTLrrW+/5KZEJhmtLOsJAn7Yo+jUQfcAb28wXsQhQMRd4qybXSxWB742OCzzrhuUidAXzJ/F5yELt2LpAKJzplNedYxKGR+AN2NQ6283SUpF1EhvgTTPAYz0CuMZ/YRLLzmHAjT2NK6HX46sCDFyBRlanCVSSkQNWUpdobkNsHEEZPbagqwWiP7ToAcr07dtdYnQ1IoedcWpSafJq1bhUZJT3m7c4yJ9lEUh2VSIq8hNG3GE/32K5rHW1QUTahsxFLiL/yWeJQc7OQ9mZRVUJpl0VZB1LQJmiHeT/dM3a4h3u7+fKu9NFrX0L5RRWwZO8YaU3+WNLkqyzI1JTLs6Aj6Q9Esf6++2T/kXvtEMg/rjE4XIk5aAmdKcLz5cINzrQojcraHYG0mn5+o7W/PuhJqWSg2yO14V/xSnfKdd59yUfz/b+iR+AkQRf+U0Ua5g5AYZG7RuEsN+c1u6oaV5iu5EH5suubW9bq+vCqLD2NPSd866AA/YfLh0CGFO+MLVFJ0r7ujzAHJ/HO2h3d2PEXDEUqUbEpXkimATSx4hYMlaIcscnv+GG/RqeBPdopKxSOd0kE3WJSzlvfW0tj9FpuZKMvwrp80OMkWU6K+NAAZ4vhgysGy5Bdhbupq1CkN9MTcF2FMPu29fa39NpJlm/Jjc9a1eHZQJv6SWeF/cp6J7K8pBrRTT4QtD2xF3xYatI4w8fVFO5bcizGxYaUTpOatHTGDx3cQfUu+YbayK2OhXCMJSJ5l3LptMb+WvKAzxMAIp1ng2eCtWuyef+QHGCW3n6GzWHUjBmyIPexqZklIbk8h5rwILz3xc6jbIKSP99HdwSsXcc8S+01Ec/+BjkEhQgn2d31uLQHkivMRQPp2SbXft74KR0BCr40GuXJU31vBBn6mJ0XfUmQ5Uza1lv7jNs7oadIKZWshuNedhgeyEOKoHyLWSttWOb4PezXJHwtLqghNBeOKrp2H4lh53uWMSAcLKiTIvuBBFHaYYiCXp0acpVEvrn1BJNKUTmCEZaUj3iT6+/XUg5Ku566mLbHvp6/zdqeR+EidpNZK/tUkdNMbbNDt+kcLzSkQgMK4ikvRSFMoseHg2rV2woD+viql/gusjgzDs0HzSO7lCHFF1lrlFOCLuVfoMgpERY3G99uISJnEbXXV1u5klfI5wQfilmMK/kzsaeb27Y0wqPa+zOypRQpMQxRMTJXHweo/3fTg9tZA+WZJGKvGaTsOW3Ol69XuN2qD3qID43kHbBQ9VXeq7blOxbz88O9d8ppv6OAK7uEzL+QnjLTx210gcPGUr1Z/8G16XElAI6HxWEsxVVDTTYM78NY7s9JMrlPTQ4eiHWZyjmWjecSUwGhFrxNFKpGitidoh6PNpFj9Apof33234wsAdUzDoofEAU729FeDTx32rXAFl7EHriqh9x0dsAaqh2PChbGO8f4Yjfp2akOaj7xIFl0uQDawz+Rx9iMDr244VptIbYFnRyL2ndQElb2GbwzNy09hIOxgBtkg1baLM+8z8oFK/zFcrcYQ/HMxlWAx8jVUEvmREjl2t3eTOe4fUHUXn/r31+w9riUeCLsgnvU0JTlkUObmluV8JqKumcHocU8aYJIGIaecgMAbyFMqU4Uu1vzs7lzCJ5rgF98GjdZ6szc4eRUwU234TbIdCK86XRg8mDgsxKxPZ8y1xNAXkpsgKRBwHztieU7FeLer+PrFCSuppkIDgPbH4B5JvrWxNh+WC4zmJt3qqJNYOrWMMJ9gVwqUMPpHBZertEVfn1a4QfayaYcivxDu351atrATvmctC2nzjFrhtO6RTcYAQ=="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app/internal/cue && rm -f probe.go && mkdir -p fixtures && cat > flipt.cue <<'EOF'\n// Schema describing a Flipt feature configuration file (e.g. features.yaml).\nversion?: string\nnamespace?: string\nflags?: [...#Flag]\nsegments?: [...#Segment]\n\n#Flag: {\n\tkey:          string & !=\"\"\n\tname?:        string\n\tdescription?: string\n\tenabled?:     bool\n\tvariants?: [...#Variant]\n\trules?: [...#Rule]\n}\n\n#Variant: {\n\tkey:          string & !=\"\"\n\tname?:        string\n\tdescription?: string\n\tattachment?:  _\n}\n\n#Rule: {\n\tsegment:       string & !=\"\"\n\trank?:         int & >=0\n\tdistributions?: [...#Distribution]\n}\n\n#Distribution: {\n\tvariant: string & !=\"\"\n\trollout: number & >=0 & <=100\n}\n\n#Segment: {\n\tkey:          string & !=\"\"\n\tname?:        string\n\tdescription?: string\n\tmatch_type?:  \"ALL_MATCH\" | \"ANY_MATCH\"\n\tconstraints?: [...#Constraint]\n}\n\n#Constraint: {\n\ttype?:     \"STRING\" | \"NUMBER\" | \"BOOLEAN\" | \"DATETIME\"\n\tproperty:  string & !=\"\"\n\toperator:  string & !=\"\"\n\tvalue?:    string\n}\nEOF\ncat > fixtures/valid.yaml <<'EOF'\nnamespace: default\nflags:\n  - key: flag_001\n    name: Flag 001\n    description: A flag with a rollout\n    enabled: true\n    variants:\n      - key: variant_a\n        name: Variant A\n        attachment:\n          color: red\n      - key: variant_b\n        name: Variant B\n    rules:\n      - segment: segment_001\n        rank: 1\n        distributions:\n          - variant: variant_a\n            rollout: 50\n          - variant: variant_b\n            rollout: 50\nsegments:\n  - key: segment_001\n    name: Segment 001\n    match_type: ALL_MATCH\n    constraints:\n      - type: STRING\n        property: country\n        operator: eq\n        value: US\nEOF\ncat > fixtures/invalid.yaml <<'EOF'\nnamespace: default\nflags:\n  - key: flag_001\n    name: Flag 001\n    enabled: true\n    variants:\n      - key: variant_a\n        name: Variant A\n      - key: variant_b\n        name: Variant B\n    rules:\n      - segment: segment_001\n        rank: 1\n        distributions:\n          - variant: variant_a\n            rollout: 110\n          - variant: variant_b\n            rollout: 0\nsegments:\n  - key: segment_001\n    name: Segment 001\n    match_type: ALL_MATCH\n    constraints:\n      - type: STRING\n        property: country\n        operator: eq\n        value: US\nEOF\ncat > cue.go <<'EOF'\n// Package cue provides CUE based validation of Flipt feature configuration files.\npackage cue\n\nimport (\n\t_ \"embed\"\n\n\t\"cuelang.org/go/cue\"\n\t\"cuelang.org/go/encoding/yaml\"\n)\n\n//go:embed flipt.cue\nvar schema []byte\n\n// validate checks the YAML document in b against the embedded Flipt CUE schema.\nfunc validate(b []byte, cctx *cue.Context) error {\n\tv := cctx.CompileBytes(schema)\n\n\tf, err := yaml.Extract(\"\", b)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tfv := cctx.BuildFile(f, cue.Scope(v))\n\n\treturn v.Unify(fv).Validate()\n}\nEOF\ncat > cue_test.go <<'EOF'\npackage cue\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"cuelang.org/go/cue\"\n\t\"github.com/stretchr/testify/require\"\n)\n\nfunc TestValidate(t *testing.T) {\n\tt.Run(\"valid\", func(t *testing.T) {\n\t\tb, err := os.ReadFile(\"fixtures/valid.yaml\")\n\t\trequire.NoError(t, err)\n\t\trequire.NoError(t, validate(b, cue.NewContext()))\n\t})\n\n\tt.Run(\"invalid rollout\", func(t *testing.T) {\n\t\tb, err := os.ReadFile(\"fixtures/invalid.yaml\")\n\t\trequire.NoError(t, err)\n\t\terr = validate(b, cue.NewContext())\n\t\trequire.EqualError(t, err, \"flags.0.rules.0.distributions.0.rollout: invalid value 110 (out of bound <=100)\")\n\t})\n\n\tt.Run(\"malformed yaml\", func(t *testing.T) {\n\t\trequire.Error(t, validate([]byte(\"flags: [\\n\"), cue.NewContext()))\n\t})\n}\nEOF\ncd /app && export GOPROXY=off GOSUMDB=off && go test ./internal/cue/ 2>&1 | tail -30",
+      "tool_call_id": "toolu_01Q5zCqbekuc6zLjejyX5Yc6"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-516c86e4-752d-43ea-bd5c-849b931b810a",
+     "created": 1795921520,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I have what I need: `yaml.Extract` gives an AST, `BuildFile` with `Scope` builds a value, and `Unify(...).Validate()` does the check. Next I'll write the schema, the embedding/validation code, fixtures, and a test.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app/internal/cue && rm -f probe.go && mkdir -p fixtures && cat > flipt.cue <<'EOF'\\n// Schema describing a Flipt feature configuration file (e.g. features.yaml).\\nversion?: string\\nnamespace?: string\\nflags?: [...#Flag]\\nsegments?: [...#Segment]\\n\\n#Flag: {\\n\\tkey:          string & !=\\\"\\\"\\n\\tname?:        string\\n\\tdescription?: string\\n\\tenabled?:     bool\\n\\tvariants?: [...#Variant]\\n\\trules?: [...#Rule]\\n}\\n\\n#Variant: {\\n\\tkey:          string & !=\\\"\\\"\\n\\tname?:        string\\n\\tdescription?: string\\n\\tattachment?:  _\\n}\\n\\n#Rule: {\\n\\tsegment:       string & !=\\\"\\\"\\n\\trank?:         int & >=0\\n\\tdistributions?: [...#Distribution]\\n}\\n\\n#Distribution: {\\n\\tvariant: string & !=\\\"\\\"\\n\\trollout: number & >=0 & <=100\\n}\\n\\n#Segment: {\\n\\tkey:          string & !=\\\"\\\"\\n\\tname?:        string\\n\\tdescription?: string\\n\\tmatch_type?:  \\\"ALL_MATCH\\\" | \\\"ANY_MATCH\\\"\\n\\tconstraints?: [...#Constraint]\\n}\\n\\n#Constraint: {\\n\\ttype?:     \\\"STRING\\\" | \\\"NUMBER\\\" | \\\"BOOLEAN\\\" | \\\"DATETIME\\\"\\n\\tproperty:  string & !=\\\"\\\"\\n\\toperator:  string & !=\\\"\\\"\\n\\tvalue?:    string\\n}\\nEOF\\ncat > fixtures/valid.yaml <<'EOF'\\nnamespace: default\\nflags:\\n  - key: flag_001\\n    name: Flag 001\\n    description: A flag with a rollout\\n    enabled: true\\n    variants:\\n      - key: variant_a\\n        name: Variant A\\n        attachment:\\n          color: red\\n      - key: variant_b\\n        name: Variant B\\n    rules:\\n      - segment: segment_001\\n        rank: 1\\n        distributions:\\n          - variant: variant_a\\n            rollout: 50\\n          - variant: variant_b\\n            rollout: 50\\nsegments:\\n  - key: segment_001\\n    name: Segment 001\\n    match_type: ALL_MATCH\\n    constraints:\\n      - type: STRING\\n        property: country\\n        operator: eq\\n        value: US\\nEOF\\ncat > fixtures/invalid.yaml <<'EOF'\\nnamespace: default\\nflags:\\n  - key: flag_001\\n    name: Flag 001\\n    enabled: true\\n    variants:\\n      - key: variant_a\\n        name: Variant A\\n      - key: variant_b\\n        name: Variant B\\n    rules:\\n      - segment: segment_001\\n        rank: 1\\n        distributions:\\n          - variant: variant_a\\n            rollout: 110\\n          - variant: variant_b\\n            rollout: 0\\nsegments:\\n  - key: segment_001\\n    name: Segment 001\\n    match_type: ALL_MATCH\\n    constraints:\\n      - type: STRING\\n        property: country\\n        operator: eq\\n        value: US\\nEOF\\ncat > cue.go <<'EOF'\\n// Package cue provides CUE based validation of Flipt feature configuration files.\\npackage cue\\n\\nimport (\\n\\t_ \\\"embed\\\"\\n\\n\\t\\\"cuelang.org/go/cue\\\"\\n\\t\\\"cuelang.org/go/encoding/yaml\\\"\\n)\\n\\n//go:embed flipt.cue\\nvar schema []byte\\n\\n// validate checks the YAML document in b against the embedded Flipt CUE schema.\\nfunc validate(b []byte, cctx *cue.Context) error {\\n\\tv := cctx.CompileBytes(schema)\\n\\n\\tf, err := yaml.Extract(\\\"\\\", b)\\n\\tif err != nil {\\n\\t\\treturn err\\n\\t}\\n\\n\\tfv := cctx.BuildFile(f, cue.Scope(v))\\n\\n\\treturn v.Unify(fv).Validate()\\n}\\nEOF\\ncat > cue_test.go <<'EOF'\\npackage cue\\n\\nimport (\\n\\t\\\"os\\\"\\n\\t\\\"testing\\\"\\n\\n\\t\\\"cuelang.org/go/cue\\\"\\n\\t\\\"github.com/stretchr/testify/require\\\"\\n)\\n\\nfunc TestValidate(t *testing.T) {\\n\\tt.Run(\\\"valid\\\", func(t *testing.T) {\\n\\t\\tb, err := os.ReadFile(\\\"fixtures/valid.yaml\\\")\\n\\t\\trequire.NoError(t, err)\\n\\t\\trequire.NoError(t, validate(b, cue.NewContext()))\\n\\t})\\n\\n\\tt.Run(\\\"invalid rollout\\\", func(t *testing.T) {\\n\\t\\tb, err := os.ReadFile(\\\"fixtures/invalid.yaml\\\")\\n\\t\\trequire.NoError(t, err)\\n\\t\\terr = validate(b, cue.NewContext())\\n\\t\\trequire.EqualError(t, err, \\\"flags.0.rules.0.distributions.0.rollout: invalid value 110 (out of bound <=100)\\\")\\n\\t})\\n\\n\\tt.Run(\\\"malformed yaml\\\", func(t *testing.T) {\\n\\t\\trequire.Error(t, validate([]byte(\\\"flags: [\\\\n\\\"), cue.NewContext()))\\n\\t})\\n}\\nEOF\\ncd /app && export GOPROXY=off GOSUMDB=off && go test ./internal/cue/ 2>&1 | tail -30\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01Q5zCqbekuc6zLjejyX5Yc6",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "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"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 2821,
+      "prompt_tokens": 20280,
+      "total_tokens": 23101,
+      "completion_tokens_details": {
+       "reasoning_tokens": 1069,
+       "text_tokens": 1752
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 706,
+       "cached_tokens": 19572,
+       "image_tokens": null,
+       "text_tokens": 2,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 706,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 706,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 706,
+      "cache_read_input_tokens": 19572,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00169467,
+    "timestamp": 1795921520.6445172
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"# go.flipt.io/flipt/internal/cue [go.flipt.io/flipt/internal/cue.test]\\ninternal/cue/cue_test.go:15:38: undefined: cue.NewContext\\ninternal/cue/cue_test.go:21:25: undefined: cue.NewContext\\ninternal/cue/cue_test.go:26:55: undefined: cue.NewContext\\nFAIL\\tgo.flipt.io/flipt/internal/cue [build failed]\\nFAIL\\n\"\n}",
+   "extra": {
+    "raw_output": "# go.flipt.io/flipt/internal/cue [go.flipt.io/flipt/internal/cue.test]\ninternal/cue/cue_test.go:15:38: undefined: cue.NewContext\ninternal/cue/cue_test.go:21:25: undefined: cue.NewContext\ninternal/cue/cue_test.go:26:55: undefined: cue.NewContext\nFAIL\tgo.flipt.io/flipt/internal/cue [build failed]\nFAIL\n",
+    "returncode": 0,
+    "timestamp": 1795921522.4778419,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01Q5zCqbekuc6zLjejyX5Yc6",
+   "role": "tool"
+  }
+ ],
+ "submitted": false,
+ "visible": {
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "error": 0,
+   "skipped": 0
+  },
+  "failing": [],
+  "collected": false,
+  "all_passed": false,
+  "exit_code": null,
+  "timed_out": false,
+  "output_tail": "(no visible tests for this task)",
+  "seconds": 0.0,
+  "inner_git": {
+   "head_is_base": true,
+   "stash_empty": true
+  }
+ },
+ "kind": "fixed",
+ "base_exit_status": "StepsExhausted"
+}

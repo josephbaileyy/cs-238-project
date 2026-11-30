@@ -50,7 +50,7 @@ from pathlib import Path
 from statistics import mean
 
 from .baselines import EXTRA_ACTIONS, Observation, Policy, baselines
-from .evaluate import METRICS, Episode, evaluate, frontier, has_action, rollout, supplements_for
+from .evaluate import METRICS, Episode, evaluate, frontier, has_action, has_visible_tests, rollout, supplements_for
 
 STATUSES = ("S", "C", "R", "X")
 DIFFICULTIES = ("easy", "hard")
@@ -58,7 +58,10 @@ HIDDEN = tuple((d, q) for d in DIFFICULTIES for q in STATUSES)
 # Observation features (ablations in the report). "visible3" separates visible tests that
 # fail from visible tests that never pass anything (not collected / broken command): on 3
 # of the 24 dev tasks the visible tests never ran, and those tasks mostly pass held-out.
-FEATURE_VALUES = {"submitted": (False, True), "visible": (False, True), "visible3": ("pass", "fail", "none")}
+# "visible" has a third value, "no_tests", for tasks with no visible tests at all (Nov 29). Before, those
+# read as a visible fail, and they are mostly solved, which pulled the visible signal the wrong way.
+FEATURE_VALUES = {"submitted": (False, True), "visible": (False, True, "no_tests"),
+                  "visible3": ("pass", "fail", "none")}
 MAIN_FEATURES = ("submitted", "visible")   # as in the status update; visible3 is an ablation
 # Which status each recovery action is the answer to (stop <-> S).
 STATUS_OF = {"continue": "C", "reset_context": "R", "rollback": "X", "restart": "X", "restart_full": "X"}
@@ -73,17 +76,17 @@ class Point:
     task_id: str
     first: bool
     last: bool
-    raw: tuple             # (submitted, visible pass, passing visible tests)
+    raw: tuple             # (submitted, visible pass, passing visible tests, task has visible tests)
     success: dict          # action -> mean held-out success over repeats
     cost: dict             # action -> mean branch cost (USD); stop costs 0
     segment_cost: float    # base trajectory cost to the next decision point (non-last only)
 
 
-def feature(name: str, submitted: bool, visible_pass: bool, passed: int):
+def feature(name: str, submitted: bool, visible_pass: bool, passed: int, visible_tests: bool = True):
     if name == "submitted":
         return bool(submitted)
     if name == "visible":
-        return bool(visible_pass)
+        return bool(visible_pass) if visible_tests else "no_tests"
     if name == "visible3":
         return "pass" if visible_pass else ("none" if passed == 0 else "fail")
     raise ValueError(name)
@@ -116,7 +119,8 @@ def points(ep: Episode) -> list[Point]:
         last = i + 1 == len(ep.checkpoints)
         seg = ep.outcomes[(cp["label"], "continue")][0].cost_usd if not last else 0.0
         vis = cp.get("visible") or {}
-        raw = (bool(cp.get("submitted")), bool(vis.get("all_passed")), (vis.get("counts") or {}).get("passed", -1))
+        raw = (bool(cp.get("submitted")), bool(vis.get("all_passed")), (vis.get("counts") or {}).get("passed", -1),
+               has_visible_tests(vis))
         out.append(Point(ep.task_id, i == 0, last, raw, succ, cost, seg))
     return out
 
@@ -149,8 +153,8 @@ class Model:
     labels: list = field(default_factory=list)   # (task, first, obs, h) of the training points
 
     # --- belief ---
-    def key(self, submitted: bool, visible_pass: bool, passed: int) -> tuple:
-        return tuple(feature(f, submitted, visible_pass, passed) for f in self.features)
+    def key(self, submitted: bool, visible_pass: bool, passed: int, visible_tests: bool = True) -> tuple:
+        return tuple(feature(f, submitted, visible_pass, passed, visible_tests) for f in self.features)
 
     def update(self, b: dict, o: tuple) -> dict:
         return _normalize({h: b[h] * self.O[h][o] for h in HIDDEN})
@@ -275,7 +279,7 @@ class BeliefPolicy(Policy):
             self._keys = []
         if len(self._keys) != len(obs.history):
             raise RuntimeError("BeliefPolicy must see every decision point of an episode in order")
-        self._keys.append(self.model.key(obs.submitted, obs.visible_pass, obs.visible_passed))
+        self._keys.append(self.model.key(obs.submitted, obs.visible_pass, obs.visible_passed, obs.visible_tests))
         b = self.model.belief(self._keys)
         q = self.model.q_values(b, first, last, self.lam, self.method)
         best = max(q.values())

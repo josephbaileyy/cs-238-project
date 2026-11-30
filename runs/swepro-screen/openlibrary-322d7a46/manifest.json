@@ -1,0 +1,139 @@
+{
+  "run_id": "screen-openlibrary-322d7a46",
+  "task_id": "openlibrary-322d7a46",
+  "instance_id": "instance_internetarchive__openlibrary-322d7a46cdc965bfabbf9500e98fde098c9d95b2-v13642507b4fc1f8d234172bf8129942da2c2ca26",
+  "repo": "internetarchive/openlibrary",
+  "lang": "python",
+  "split": "dev",
+  "task_kind": "swepro",
+  "image": "cs238n/openlibrary-322d7a46",
+  "image_id": "sha256:3caf5c5e800a376a0e20775f3c57dd9b8b99d25c2657ea5743530952434944ed",
+  "prompt": "A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n## Title: Search index updates cannot be handled per record type or inspected afterwards\n\n\n### Description\nCurrently works, authors and editions each travel their own route through one large batch routine, so none of them can be processed or extended apart from the others, and behavior meant for all of them only takes effect where it was written into a particular route. A batch also reports nothing back once it finishes, so what it added and removed cannot be inspected.\n\n## Requirements\n- `SolrUpdateState` should represent one pending update through its `keys`, `adds`, `deletes` and `commit` fields, should be constructible from part of that information as in `SolrUpdateState(commit=True)`, and any collection left out should start empty and unshared, with no commit requested.\n\n- `solr_update` should accept such a representation and send its deletions, additions and commit request as one Solr command body, keeping its existing treatment of successful, unavailable, non JSON, invalid request, partial document error and other non OK responses without letting a response parsing error escape.\n\n- The per record operation should be reachable as `update_key`, should return one of these representations, and should be awaitable for every record type, authors included.\n\n- `WorkSolrUpdater` should handle work and edition documents alike, should index an edition with no work as a synthetic work rather than removing it, and should carry a title supplied by an associated edition onto the resulting document.\n\n- `AuthorSolrUpdater` should index the author it receives rather than removing it, keeping that author key on the document it produces.\n\n- `update_keys` should handle `/works/`, `/authors/` and `/books/` keys through the behavior of each record type and return one representation carrying all their additions and deletions, requesting a commit unless the caller asks for none.\n\n- Documents the in memory data provider already holds, deletions and redirects among them, should be resolved from it without an external Solr search, and keys whose documents have type `/type/delete` should all end up among the deletions with nothing added.\n\n- A `/books/` redirect should contribute its own key to the deletions and be followed to the document at its `location` in its place, standing ahead of that target when the target is itself deleted.\n\n- `SolrUpdateState` must represent a complete Solr update using readable `keys`, `adds`, `deletes`, and `commit` fields. These collection fields must default to independent empty lists, and construction with keyword arguments such as `SolrUpdateState(commit=True)` must be supported.\n\n- A `SolrUpdateState` must be able to serialize its pending additions, deletions, and commit flag as Solr command JSON for use by `solr_update()`.\n\n- `solr_update()` must accept a `SolrUpdateState` as its update input and send the serialized additions, deletions, and commit request to the selected Solr endpoint. Existing handling of successful, unavailable, non-JSON, invalid-request, partial-document-error, and other non-OK responses must remain unchanged and must not expose an unhandled response-parsing error.\n\n- Record-specific updater operations must return a `SolrUpdateState`. `WorkSolrUpdater.update_key()` must accept both work documents and edition documents that have no `works` field. For such an orphan edition, it must index a synthetic work rather than deleting anything.\n\n- When an associated edition supplies a title, that title must be preserved in the resulting work document.\n\n- `AuthorSolrUpdater.update_key()` must index the author rather than deleting anything, and the resulting document must retain the input author key.\n\n- `update_keys()` must process `/works/`, `/authors/`, and `/books/` keys using their corresponding record-specific updater behavior and return one aggregated `SolrUpdateState`.\n\n- Documents available through the in-memory `data_provider` must be processed from that provider without requiring an external Solr search. This also applies to `/books/` documents representing deletions or redirects.\n\n- When the documents associated with the supplied keys have type `/type/delete`, the returned state must contain every supplied key in `deletes` and no additions.\n\n- When a `/books/` document is a redirect, its source key must be added to `deletes` before processing its `location` target.\n\n## New Interfaces\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `SolrUpdateState`\n\n- Type: class\n\n- Input: `keys: list[str] = []`, `adds: list[SolrDocument] = []`, `deletes: list[str] = []`, `commit: bool = False`\n\n- Output: `NA`\n\n- Description: Public dataclass representing an aggregated Solr update, including the original keys, documents to add, keys to delete, and whether a commit is required.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `SolrUpdateState.__add__`\n\n- Type: method\n\n- Input: `self`, `other: SolrUpdateState`\n\n- Output: `SolrUpdateState`\n\n- Description: Returns a new update state containing the combined keys, additions, and deletions of both states, with commit enabled when either state requests it.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `SolrUpdateState.has_changes`\n\n- Type: method\n\n- Input: `self`\n\n- Output: `bool`\n\n- Description: Reports whether the state contains any pending additions or deletions.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `SolrUpdateState.to_solr_requests_json`\n\n- Type: method\n\n- Input: `self`, `indent: str | None = None`, `sep: str = ','`\n\n- Output: `str`\n\n- Description: Serializes the pending deletions, additions, and commit flag as a Solr-compatible JSON command body.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `SolrUpdateState.clear_requests`\n\n- Type: method\n\n- Input: `self`\n\n- Output: `None`\n\n- Description: Removes all pending additions and deletions from the state while preserving its keys and commit flag.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `AbstractSolrUpdater`\n\n- Type: class\n\n- Input: `NA`\n\n- Output: `NA`\n\n- Description: Public base class defining the shared contract and document-preloading behavior for record-specific Solr updaters.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `AbstractSolrUpdater.key_test`\n\n- Type: method\n\n- Input: `self`, `key: str`\n\n- Output: `bool`\n\n- Description: Reports whether a key matches the prefix handled by the updater.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `AbstractSolrUpdater.preload_keys`\n\n- Type: async method\n\n- Input: `self`, `keys: Iterable[str]`\n\n- Output: `None`\n\n- Description: Preloads the documents associated with the supplied keys through the configured data provider.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `AbstractSolrUpdater.update_key`\n\n- Type: async method\n\n- Input: `self`, `thing: dict`\n\n- Output: `SolrUpdateState`\n\n- Description: Defines the record-processing operation that concrete updater classes must provide.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `EditionSolrUpdater`\n\n- Type: class\n\n- Input: `NA`\n\n- Output: `NA`\n\n- Description: Public updater for `/books/` records that identifies the work keys requiring further processing for an edition.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `EditionSolrUpdater.update_key`\n\n- Type: async method\n\n- Input: `self`, `thing: dict`\n\n- Output: `SolrUpdateState`\n\n- Description: Returns an update state containing the work keys associated with an edition, including the synthetic work key required for an orphan edition.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `WorkSolrUpdater`\n\n- Type: class\n\n- Input: `NA`\n\n- Output: `NA`\n\n- Description: Public updater that produces Solr additions and related deletions for work and orphan-edition documents.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `WorkSolrUpdater.preload_keys`\n\n- Type: async method\n\n- Input: `self`, `keys: Iterable[str]`\n\n- Output: `None`\n\n- Description: Preloads work documents and their associated editions before processing.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `WorkSolrUpdater.update_key`\n\n- Type: async method\n\n- Input: `self`, `work: dict`\n\n- Output: `SolrUpdateState`\n\n- Description: Produces the Solr update state for a work or creates a synthetic work addition when given an edition without an associated work.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `AuthorSolrUpdater`\n\n- Type: class\n\n- Input: `NA`\n\n- Output: `NA`\n\n- Description: Public updater that produces Solr additions for author records, including their derived search data.\n\n- Path: `openlibrary/solr/update_work.py`\n\n- Name: `AuthorSolrUpdater.update_key`\n\n- Type: method\n\n- Input: `self`, `thing: dict`\n\n- Output: `Awaitable[SolrUpdateState]`\n\n- Description: Starts asynchronous author processing and returns an awaitable that resolves to the resulting Solr update state.\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.",
+  "visible_tests": [
+    "openlibrary/tests/solr/test_update_work.py"
+  ],
+  "base_only": true,
+  "extra_arms": [
+    "restart_full"
+  ],
+  "checkpoints_from": null,
+  "schedule": {
+    "step_cap": 30,
+    "checkpoints": [
+      10,
+      20
+    ],
+    "branch_steps": 10,
+    "repeats": 3,
+    "extra_arms": [
+      "restart_full"
+    ],
+    "command_timeout_s": 120
+  },
+  "config": {
+    "worker": {
+      "model": "anthropic/claude-haiku-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "temperature": 1.0,
+      "max_output_tokens": 4096,
+      "prompt_caching": true
+    },
+    "schedule": {
+      "step_cap": 30,
+      "checkpoints": [
+        10,
+        20
+      ],
+      "branch_steps": 10,
+      "repeats": 3,
+      "extra_arms": [
+        "restart_full"
+      ],
+      "command_timeout_s": 120
+    },
+    "budget": {
+      "max_calls": 340,
+      "max_cost_usd": 1.5,
+      "cumulative_ledger": "spend/ledger.jsonl",
+      "max_total_calls": 20000,
+      "max_total_cost_usd": 30.0
+    },
+    "prices": {
+      "fake/scripted": {
+        "input": 0.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0,
+        "output": 0.0,
+        "source": "test model"
+      },
+      "anthropic/claude-haiku-5-5": {
+        "source": "pricing page 2026-11-03; whole request at the higher tier when the prompt exceeds 100k tokens",
+        "tiers": [
+          {
+            "up_to_prompt_tokens": 100000,
+            "input": 0.1,
+            "cache_write": 0.125,
+            "cache_write_1h": 0.2,
+            "cache_read": 0.01,
+            "output": 0.5
+          },
+          {
+            "input": 0.5,
+            "cache_write": 0.625,
+            "cache_write_1h": 1.0,
+            "cache_read": 0.05,
+            "output": 2.5
+          }
+        ]
+      },
+      "anthropic/claude-haiku-4-5-20251001": {
+        "source": "pricing page 2026-11-03",
+        "input": 1.0,
+        "cache_write": 1.25,
+        "cache_write_1h": 2.0,
+        "cache_read": 0.1,
+        "output": 5.0
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "source": "pricing page 2026-11-03",
+        "input": 2.0,
+        "cache_write": 2.5,
+        "cache_write_1h": 4.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      }
+    },
+    "prompts": {
+      "environment_note": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_issue": "## Environment\n\n- The repository is at /workspace. Its package is installed in development mode from /workspace, so your edits take effect immediately.\n- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).\n- There is no network access, and nothing can be installed.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_swepro": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "reset_note": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "reset_note_swepro": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "continue_after_submit": "You still have steps available. If anything in the task remains, keep working; otherwise submit again."
+    },
+    "grading": {
+      "visible_output_chars": 6000
+    },
+    "swepro": {
+      "cpus": 2.0,
+      "memory": "8g",
+      "max_file_bytes": 5000000,
+      "grade_timeout_s": 3000
+    }
+  },
+  "config_path": "/Users/andg/Desktop/cs-238-project/harness/config/pilot.toml",
+  "code": {
+    "commit": "013135f55272a2483bb0a7f664b4f92a99e83dcf",
+    "dirty": false
+  },
+  "restore_semantics": "Files: the overlay of /app relative to the image (files newer than the container start, tracked files git reports modified, tracked files deleted), except node_modules/, __pycache__/, *.pyc and untracked files over max_file_bytes (listed per state). History: the exact message list. Inner .git: the image's, never checkpointed. Outside /app and processes: not kept (a restore starts a fresh container). See harness/docker_env.py.",
+  "container_uname": {
+    "system": "Linux",
+    "release": "7.0.14-linuxkit",
+    "version": "#1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026",
+    "machine": "aarch64",
+    "node": "cs238-screen-openlibrary-322d7a46-uname-77d9ec"
+  },
+  "mini_swe_agent": "2.4.6",
+  "started": 1795772162.1617799
+}

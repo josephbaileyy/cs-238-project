@@ -1,0 +1,478 @@
+diff --git a/ast/astutil/walk.go b/ast/astutil/walk.go
+index 19068cb..bd5b4b3 100644
+--- a/ast/astutil/walk.go
++++ b/ast/astutil/walk.go
+@@ -196,6 +196,9 @@ func walkExpr(expr ast.Expr, f WalkFunc) error {
+ 	case *ast.ParenExpr:
+ 		return walkExpr(expr.SubExpr, f)
+ 	case *ast.FuncExpr:
++		if err := walkExprs(expr.Defaults, f); err != nil {
++			return err
++		}
+ 		return walkStmt(expr.Stmt, f)
+ 	case *ast.LetsExpr:
+ 		if err := walkExprs(expr.LHSS, f); err != nil {
+diff --git a/ast/expr.go b/ast/expr.go
+index 939ab8f..d2d9c61 100644
+--- a/ast/expr.go
++++ b/ast/expr.go
+@@ -132,10 +132,11 @@ type SliceExpr struct {
+ // FuncExpr provide function expression.
+ type FuncExpr struct {
+ 	ExprImpl
+-	Name   string
+-	Stmt   Stmt
+-	Params []string
+-	VarArg bool
++	Name     string
++	Stmt     Stmt
++	Params   []string
++	Defaults []Expr // default value expression for each of Params, nil when a parameter has no default
++	VarArg   bool
+ }
+ 
+ // LetsExpr provide multiple expression of let.
+diff --git a/parser/lexer.go b/parser/lexer.go
+index 4a9e6c1..5902224 100644
+--- a/parser/lexer.go
++++ b/parser/lexer.go
+@@ -404,6 +404,25 @@ func (s *Scanner) back() {
+ 	s.offset--
+ }
+ 
++// scanState is a saved position of a Scanner, used to look ahead and rewind.
++type scanState struct {
++	offset   int
++	lineHead int
++	line     int
++}
++
++// save returns the current state of the scanner.
++func (s *Scanner) save() scanState {
++	return scanState{offset: s.offset, lineHead: s.lineHead, line: s.line}
++}
++
++// restore rewinds the scanner to a state previously returned by save.
++func (s *Scanner) restore(st scanState) {
++	s.offset = st.offset
++	s.lineHead = st.lineHead
++	s.line = st.line
++}
++
+ // reachEOF returns true if offset is at end-of-file.
+ func (s *Scanner) reachEOF() bool {
+ 	return len(s.src) <= s.offset
+@@ -558,6 +577,16 @@ eos:
+ 	return string(ret), nil
+ }
+ 
++// funcHeaderState tracks where the lexer is within a function header.
++type funcHeaderState int
++
++const (
++	funcHeaderNone    funcHeaderState = iota // not within a function header
++	funcHeaderKeyword                        // just after the func keyword
++	funcHeaderName                           // after the func keyword and a function name
++	funcHeaderParams                         // within the parameter list
++)
++
+ // Lexer provides interface to parse codes.
+ type Lexer struct {
+ 	s    *Scanner
+@@ -565,6 +594,17 @@ type Lexer struct {
+ 	pos  ast.Position
+ 	e    error
+ 	stmt ast.Stmt
++
++	// fields below collect default argument values of function headers.
++	// the default values are not passed to the grammar as tokens; they are
++	// parsed here and handed over by the func keyword position.
++	header       funcHeaderState
++	headerPos    ast.Position
++	depth        int
++	defaults     []ast.Expr
++	declarations map[ast.Position][]ast.Expr
++	// fatal is set when an error must not be replaced by a later parse error
++	fatal bool
+ }
+ 
+ // Lex scans the token and literals.
+@@ -572,6 +612,8 @@ func (l *Lexer) Lex(lval *yySymType) int {
+ 	tok, lit, pos, err := l.s.Scan()
+ 	if err != nil {
+ 		l.e = &Error{Message: err.Error(), Pos: pos, Fatal: true}
++	} else {
++		l.trackFuncHeader(tok, pos)
+ 	}
+ 	lval.tok = ast.Token{Tok: tok, Lit: lit}
+ 	lval.tok.SetPosition(pos)
+@@ -582,9 +624,176 @@ func (l *Lexer) Lex(lval *yySymType) int {
+ 
+ // Error sets parse error.
+ func (l *Lexer) Error(msg string) {
++	if l.fatal {
++		return
++	}
+ 	l.e = &Error{Message: msg, Pos: l.pos, Fatal: false}
+ }
+ 
++// setFatalError sets a parse error which is kept even if the parser reports other errors.
++func (l *Lexer) setFatalError(e error) {
++	l.e = e
++	l.fatal = true
++}
++
++// trackFuncHeader follows the tokens of function headers and collects
++// the default argument values of their parameters.
++func (l *Lexer) trackFuncHeader(tok int, pos ast.Position) {
++	switch l.header {
++	case funcHeaderNone:
++		if tok == FUNC {
++			l.header = funcHeaderKeyword
++			l.headerPos = pos
++		}
++	case funcHeaderKeyword, funcHeaderName:
++		switch {
++		case tok == IDENT && l.header == funcHeaderKeyword:
++			l.header = funcHeaderName
++		case tok == '(':
++			l.header = funcHeaderParams
++			l.depth = 1
++			l.defaults = nil
++		default:
++			l.header = funcHeaderNone
++		}
++	case funcHeaderParams:
++		switch tok {
++		case '(', '[', '{':
++			l.depth++
++		case ')', ']', '}':
++			l.depth--
++			if l.depth == 0 {
++				l.header = funcHeaderNone
++				l.finishHeader()
++			}
++		case IDENT:
++			if l.depth == 1 {
++				l.defaults = append(l.defaults, l.scanParamDefault())
++			}
++		}
++	}
++}
++
++// finishHeader stores the default argument values of the parameter list just ended.
++func (l *Lexer) finishHeader() {
++	for _, expr := range l.defaults {
++		if expr != nil {
++			if l.declarations == nil {
++				l.declarations = map[ast.Position][]ast.Expr{}
++			}
++			l.declarations[l.headerPos] = l.defaults
++			return
++		}
++	}
++}
++
++// scanParamDefault is called after the identifier of a parameter.
++// If the identifier is followed by '=', it scans the default value expression and returns it.
++// Otherwise it returns nil and the scanner is left where it was.
++func (l *Lexer) scanParamDefault() ast.Expr {
++	saved := l.s.save()
++	tok, _, _, err := l.s.Scan()
++	if err != nil || tok != '=' {
++		l.s.restore(saved)
++		return nil
++	}
++	return l.scanDefaultExpr()
++}
++
++// scanDefaultExpr scans the default value expression that follows '='.
++// The expression ends before a ',' or ')' which is not nested in brackets.
++// The expression is parsed and returned; the scanner is left before the terminator.
++func (l *Lexer) scanDefaultExpr() ast.Expr {
++	begin := l.s.save()
++	depth := 0
++	var end scanState
++	for {
++		before := l.s.save()
++		tok, _, pos, err := l.s.Scan()
++		if err != nil {
++			l.setFatalError(&Error{Message: err.Error(), Pos: pos, Fatal: true})
++			return nil
++		}
++		if tok == EOF {
++			l.s.restore(before)
++			return nil
++		}
++		if depth == 0 && (tok == ',' || tok == ')') {
++			end = before
++			break
++		}
++		switch tok {
++		case '(', '[', '{':
++			depth++
++		case ')', ']', '}':
++			depth--
++		}
++	}
++	l.s.restore(end)
++
++	// a variadic parameter cannot have a default value, so the expression must not end with "..."
++	// this is checked on the source because a number scanned before "..." takes the dots as well
++	if strings.HasSuffix(strings.TrimSpace(string(l.s.src[begin.offset:end.offset])), "...") {
++		l.setFatalError(&Error{Message: invalidDefaultArgumentMessage, Pos: l.pos})
++		return nil
++	}
++
++	// parse the expression as a statement of the source up to the terminator
++	sub := &Lexer{s: &Scanner{src: l.s.src[:end.offset], offset: begin.offset, lineHead: begin.lineHead, line: begin.line}}
++	if yyParse(sub) != 0 || sub.e != nil {
++		if sub.e != nil {
++			l.setFatalError(sub.e)
++		} else {
++			l.setFatalError(&Error{Message: invalidDefaultArgumentMessage, Pos: l.pos})
++		}
++		return nil
++	}
++	if stmts, ok := sub.stmt.(*ast.StmtsStmt); ok && len(stmts.Stmts) == 1 {
++		if exprStmt, ok := stmts.Stmts[0].(*ast.ExprStmt); ok {
++			return exprStmt.Expr
++		}
++	}
++	if exprStmt, ok := sub.stmt.(*ast.ExprStmt); ok {
++		return exprStmt.Expr
++	}
++	l.setFatalError(&Error{Message: invalidDefaultArgumentMessage, Pos: l.pos})
++	return nil
++}
++
++// invalidDefaultArgumentMessage is the parse error for an invalid default argument declaration.
++const invalidDefaultArgumentMessage = "invalid default argument declaration"
++
++// funcDefaults returns the default argument values of the function whose func keyword is at pos.
++// The result is aligned with params and is nil when no parameter has a default value.
++// It reports a parse error if a fixed parameter without default follows a fixed parameter with a default.
++func funcDefaults(yylex yyLexer, pos ast.Position, params []string, varArg bool) []ast.Expr {
++	l, ok := yylex.(*Lexer)
++	if !ok {
++		return nil
++	}
++	defaults := l.declarations[pos]
++	delete(l.declarations, pos)
++	if defaults == nil {
++		return nil
++	}
++
++	// the variadic parameter, if any, is the last one and cannot be followed by fixed parameters
++	fixed := len(params)
++	if varArg {
++		fixed--
++	}
++	seenDefault := false
++	for i := 0; i < fixed && i < len(defaults); i++ {
++		if defaults[i] != nil {
++			seenDefault = true
++		} else if seenDefault {
++			l.setFatalError(&Error{Message: invalidDefaultArgumentMessage, Pos: pos})
++			return nil
++		}
++	}
++	return defaults
++}
++
+ // Parse provides way to parse the code using Scanner.
+ func Parse(s *Scanner) (ast.Stmt, error) {
+ 	l := Lexer{s: s}
+diff --git a/parser/parser.go b/parser/parser.go
+index 52cbb63..93d5c9d 100644
+--- a/parser/parser.go
++++ b/parser/parser.go
+@@ -1736,28 +1736,28 @@ yydefault:
+ 		yyDollar = yyS[yypt-7 : yypt+1]
+ //line parser.go.y:485
+ 		{
+-			yyVAL.expr = &ast.FuncExpr{Params: yyDollar[3].expr_idents, Stmt: yyDollar[6].compstmt}
++			yyVAL.expr = &ast.FuncExpr{Params: yyDollar[3].expr_idents, Stmt: yyDollar[6].compstmt, Defaults: funcDefaults(yylex, yyDollar[1].tok.Position(), yyDollar[3].expr_idents, false)}
+ 			yyVAL.expr.SetPosition(yyDollar[1].tok.Position())
+ 		}
+ 	case 66:
+ 		yyDollar = yyS[yypt-8 : yypt+1]
+ //line parser.go.y:490
+ 		{
+-			yyVAL.expr = &ast.FuncExpr{Params: yyDollar[3].expr_idents, Stmt: yyDollar[7].compstmt, VarArg: true}
++			yyVAL.expr = &ast.FuncExpr{Params: yyDollar[3].expr_idents, Stmt: yyDollar[7].compstmt, Defaults: funcDefaults(yylex, yyDollar[1].tok.Position(), yyDollar[3].expr_idents, true), VarArg: true}
+ 			yyVAL.expr.SetPosition(yyDollar[1].tok.Position())
+ 		}
+ 	case 67:
+ 		yyDollar = yyS[yypt-8 : yypt+1]
+ //line parser.go.y:495
+ 		{
+-			yyVAL.expr = &ast.FuncExpr{Name: yyDollar[2].tok.Lit, Params: yyDollar[4].expr_idents, Stmt: yyDollar[7].compstmt}
++			yyVAL.expr = &ast.FuncExpr{Name: yyDollar[2].tok.Lit, Params: yyDollar[4].expr_idents, Stmt: yyDollar[7].compstmt, Defaults: funcDefaults(yylex, yyDollar[1].tok.Position(), yyDollar[4].expr_idents, false)}
+ 			yyVAL.expr.SetPosition(yyDollar[1].tok.Position())
+ 		}
+ 	case 68:
+ 		yyDollar = yyS[yypt-9 : yypt+1]
+ //line parser.go.y:500
+ 		{
+-			yyVAL.expr = &ast.FuncExpr{Name: yyDollar[2].tok.Lit, Params: yyDollar[4].expr_idents, Stmt: yyDollar[8].compstmt, VarArg: true}
++			yyVAL.expr = &ast.FuncExpr{Name: yyDollar[2].tok.Lit, Params: yyDollar[4].expr_idents, Stmt: yyDollar[8].compstmt, Defaults: funcDefaults(yylex, yyDollar[1].tok.Position(), yyDollar[4].expr_idents, true), VarArg: true}
+ 			yyVAL.expr.SetPosition(yyDollar[1].tok.Position())
+ 		}
+ 	case 69:
+diff --git a/parser/parser.go.y b/parser/parser.go.y
+index 2998fed..dfd82a6 100644
+--- a/parser/parser.go.y
++++ b/parser/parser.go.y
+@@ -483,22 +483,22 @@ expr :
+ 	}
+ 	| FUNC '(' expr_idents ')' '{' compstmt '}'
+ 	{
+-		$$ = &ast.FuncExpr{Params: $3, Stmt: $6}
++		$$ = &ast.FuncExpr{Params: $3, Stmt: $6, Defaults: funcDefaults(yylex, $1.Position(), $3, false)}
+ 		$$.SetPosition($1.Position())
+ 	}
+ 	| FUNC '(' expr_idents VARARG ')' '{' compstmt '}'
+ 	{
+-		$$ = &ast.FuncExpr{Params: $3, Stmt: $7, VarArg: true}
++		$$ = &ast.FuncExpr{Params: $3, Stmt: $7, Defaults: funcDefaults(yylex, $1.Position(), $3, true), VarArg: true}
+ 		$$.SetPosition($1.Position())
+ 	}
+ 	| FUNC IDENT '(' expr_idents ')' '{' compstmt '}'
+ 	{
+-		$$ = &ast.FuncExpr{Name: $2.Lit, Params: $4, Stmt: $7}
++		$$ = &ast.FuncExpr{Name: $2.Lit, Params: $4, Stmt: $7, Defaults: funcDefaults(yylex, $1.Position(), $4, false)}
+ 		$$.SetPosition($1.Position())
+ 	}
+ 	| FUNC IDENT '(' expr_idents VARARG ')' '{' compstmt '}'
+ 	{
+-		$$ = &ast.FuncExpr{Name: $2.Lit, Params: $4, Stmt: $8, VarArg: true}
++		$$ = &ast.FuncExpr{Name: $2.Lit, Params: $4, Stmt: $8, Defaults: funcDefaults(yylex, $1.Position(), $4, true), VarArg: true}
+ 		$$.SetPosition($1.Position())
+ 	}
+ 	| '[' ']'
+diff --git a/vm/vmExprFunction.go b/vm/vmExprFunction.go
+index 37c15d9..b4b3d4c 100644
+--- a/vm/vmExprFunction.go
++++ b/vm/vmExprFunction.go
+@@ -36,24 +36,45 @@ func (runInfo *runInfoStruct) funcExpr() {
+ 	runVMFunction := func(in []reflect.Value) []reflect.Value {
+ 		runInfo := runInfoStruct{ctx: in[0].Interface().(context.Context), options: runInfo.options, env: envFunc.NewEnv(), stmt: funcExpr.Stmt, rv: nilValue}
+ 
+-		// add Params to newEnv, except last Params
++		// get the value of each Param, a missing trailing argument is passed as an invalid reflect.Value
++		args := make([]reflect.Value, len(funcExpr.Params))
+ 		for i := 0; i < len(funcExpr.Params)-1; i++ {
+-			runInfo.rv = in[i+1].Interface().(reflect.Value)
+-			runInfo.env.DefineValue(funcExpr.Params[i], runInfo.rv)
++			args[i] = in[i+1].Interface().(reflect.Value)
+ 		}
+-		// add last Params to newEnv
+ 		if len(funcExpr.Params) > 0 {
+ 			if funcExpr.VarArg {
+-				// function is variadic, add last Params to newEnv without convert to Interface and then reflect.Value
+-				runInfo.rv = in[len(funcExpr.Params)]
+-				runInfo.env.DefineValue(funcExpr.Params[len(funcExpr.Params)-1], runInfo.rv)
++				// function is variadic, the last Param is not converted to Interface and then reflect.Value
++				args[len(funcExpr.Params)-1] = in[len(funcExpr.Params)]
+ 			} else {
+-				// function is not variadic, add last Params to newEnv
+-				runInfo.rv = in[len(funcExpr.Params)].Interface().(reflect.Value)
+-				runInfo.env.DefineValue(funcExpr.Params[len(funcExpr.Params)-1], runInfo.rv)
++				// function is not variadic
++				args[len(funcExpr.Params)-1] = in[len(funcExpr.Params)].Interface().(reflect.Value)
+ 			}
+ 		}
+ 
++		// check that every missing Param has a default value, the variadic Param is never missing.
++		// missing arguments are always trailing, so the arguments given are those before the first missing one
++		numGiven := 0
++		for i, arg := range args {
++			if arg.IsValid() {
++				numGiven++
++			} else if funcExpr.Defaults == nil || funcExpr.Defaults[i] == nil {
++				return vmFuncError(funcExpr, fmt.Errorf("function wants %v arguments but received %v", len(funcExpr.Params), numGiven))
++			}
++		}
++
++		// add Params to newEnv in order, evaluating the default value of each missing Param from left to right
++		for i, name := range funcExpr.Params {
++			runInfo.rv = args[i]
++			if !runInfo.rv.IsValid() {
++				runInfo.expr = funcExpr.Defaults[i]
++				runInfo.invokeExpr()
++				if runInfo.err != nil {
++					return vmFuncError(funcExpr, runInfo.err)
++				}
++			}
++			runInfo.env.DefineValue(name, runInfo.rv)
++		}
++
+ 		// run function statements
+ 		runInfo.runSingleStmt()
+ 		if runInfo.err != nil && runInfo.err != ErrReturn {
+@@ -78,6 +99,14 @@ func (runInfo *runInfoStruct) funcExpr() {
+ 	}
+ }
+ 
++// vmFuncError returns the values of a runVMFunction call that failed with err
++func vmFuncError(funcExpr *ast.FuncExpr, err error) []reflect.Value {
++	// need to return nil value and error
++	// need to do single reflect.ValueOf because nilValue is already reflect.Value of nil
++	// need to do double reflect.ValueOf of newError in order to match
++	return []reflect.Value{reflectValueNilValue, reflect.ValueOf(reflect.ValueOf(newError(funcExpr, err)))}
++}
++
+ // anonCallExpr handles ast.AnonCallExpr which calls a function anonymously
+ func (runInfo *runInfoStruct) anonCallExpr() {
+ 	anonCallExpr := runInfo.expr.(*ast.AnonCallExpr)
+@@ -136,7 +165,12 @@ func (runInfo *runInfoStruct) callExpr() {
+ 	// check if this is a runVMFunction type
+ 	isRunVMFunction := checkIfRunVMFunction(fType)
+ 	// create/convert the args to the function
+-	args, useCallSlice = runInfo.makeCallArgs(fType, isRunVMFunction, callExpr)
++	if isRunVMFunction && !callExpr.VarArg && len(callExpr.SubExprs) < numFixedParams(fType) {
++		// fewer arguments than fixed parameters, the function will use the default values of the missing ones
++		args = runInfo.makeCallArgsMissing(fType, callExpr)
++	} else {
++		args, useCallSlice = runInfo.makeCallArgs(fType, isRunVMFunction, callExpr)
++	}
+ 	if runInfo.err != nil {
+ 		return
+ 	}
+@@ -207,6 +241,35 @@ func checkIfRunVMFunction(rt reflect.Type) bool {
+ 	return true
+ }
+ 
++// numFixedParams returns the number of parameters of a runVMFunction type that are not variadic, not counting the context.
++func numFixedParams(rt reflect.Type) int {
++	numFixed := rt.NumIn() - 1
++	if rt.IsVariadic() {
++		numFixed--
++	}
++	return numFixed
++}
++
++// makeCallArgsMissing creates the arguments for a runVMFunction called with fewer arguments than it has fixed parameters.
++// Each missing trailing argument is an invalid reflect.Value, which the function replaces with the default value of the parameter.
++func (runInfo *runInfoStruct) makeCallArgsMissing(rt reflect.Type, callExpr *ast.CallExpr) []reflect.Value {
++	args := make([]reflect.Value, 0, rt.NumIn())
++	// for runVMFunction first arg is always context
++	args = append(args, reflect.ValueOf(runInfo.ctx))
++	for _, expr := range callExpr.SubExprs {
++		runInfo.expr = expr
++		runInfo.invokeExpr()
++		if runInfo.err != nil {
++			return nil
++		}
++		args = append(args, reflect.ValueOf(runInfo.rv))
++	}
++	for len(args) < numFixedParams(rt)+1 {
++		args = append(args, reflect.ValueOf(reflect.Value{}))
++	}
++	return args
++}
++
+ // makeCallArgs creates the arguments reflect.Value slice for the four different kinds of functions.
+ // Also returns true if CallSlice should be used on the arguments, or false if Call should be used.
+ func (runInfo *runInfoStruct) makeCallArgs(rt reflect.Type, isRunVMFunction bool, callExpr *ast.CallExpr) ([]reflect.Value, bool) {

@@ -97,7 +97,9 @@ Results are in `results/heldout/REPORT.md` (`python -m policies.heldout_eval`). 
   - shrinkage strength (`alpha`, `beta` in `fit`);
   - the tie-break in the q labels;
   - labeling hopeless points separately from X.
-- **Write-up:** POMDP section, results (the three figures plus the λ = 10 table), limitations (24 tasks, labels by outcome, one model).
+- **Does rollback help at all?** (added Nov 27) Offline, no new calls. From the same decision point, compare rollback's outcomes with continue, reset_context and restart. Use the step-20 and early points after step 10 only: at the first point rollback is restart. Do this on the earlier stages and on the SWE-bench Pro batch. If rollback almost never wins, a finer rollback would likely not change the conclusions. If it does win, a cheap follow-up is one extra "rollback 5 steps" arm at step 20 on a subset of tasks (about 30 calls per task).
+- **Write-up:** POMDP section, results (the three figures plus the λ = 10 table), limitations (24 tasks, labels by outcome, one model, and the rollback limitation below).
+  - **Rollback limitation:** rollback goes back exactly one checkpoint, and checkpoints are every 10 steps. So it can't go back to an arbitrary turn. At the first decision point it is the same as restart, and from step 20 it also discards the good steps after step 10. The schedule was chosen for budget, not for where agents go wrong. Every rollback target would be its own action, and our samples (about 24 tasks × 3 repeats) can't support more actions. Report this as a coarse test of rollback, not of rollback in general. A natural extension is a single rollback action whose target is chosen from what's observed (for example, the last checkpoint where visible tests passed).
 
 ## Who does what (Jo's split, proposed)
 

@@ -1,0 +1,137 @@
+{
+  "run_id": "heldout-flipt-e2bd19da",
+  "task_id": "flipt-e2bd19da",
+  "instance_id": "instance_flipt-io__flipt-e2bd19dafa7166c96b082fb2a59eb54b4be0d778",
+  "repo": "flipt-io/flipt",
+  "lang": "go",
+  "split": "heldout",
+  "task_kind": "swepro",
+  "image": "cs238n/flipt-e2bd19da",
+  "image_id": "sha256:f78636bb8090481415755ede792035bf214878a101af680a618d55bafa0c770e",
+  "prompt": "A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n# Title\nFlag lookups are cached only in the gRPC interceptor and clients cannot opt out of cached values\n\n## Description\nFlipt caches flag and evaluation responses inside a single gRPC unary interceptor. Because a flag is cached only at the request layer, the flag reads the storage layer performs while evaluating a flag never find a cached value, so enabling the cache does not reduce database load on those paths. Clients also have no way to opt out of the cache: a request that carries a `Cache-Control: no-store` header is served like any other request and what it fetches is still written to the cache, so a caller that needs the current state of a flag right after a change keeps reading the stale entry until it expires.\n\n## Requirements\n- The shared cache package that defines the `Cacher` interface must provide `WithDoNotStore`, which returns a context carrying a do-not-store mark, and `IsDoNotStore`, which reports `true` for a context carrying the mark and `false` for any other context.\n\n- The gRPC middleware package must define the unexported package-level constants `cacheControlHeaderKey` and `cacheControlNoStore`. `cacheControlHeaderKey` must equal the incoming metadata key under which grpc-gateway forwards the HTTP `Cache-Control` header, that is the grpc-gateway metadata prefix (`runtime.MetadataPrefix`) followed by `cache-control`, and `cacheControlNoStore` must equal `\"no-store\"`.\n\n- `CacheControlUnaryInterceptor` must exist in the gRPC middleware package as a function callable directly as a `grpc.UnaryServerInterceptor` (context, request, server info, handler) that returns the handler's response and error unchanged.\n\n- When the incoming metadata carries `cacheControlHeaderKey` with the value `cacheControlNoStore`, `CacheControlUnaryInterceptor` must hand the handler a context carrying the do-not-store mark; when that header is absent, the handler's context must not carry the mark.\n\n- The evaluation response caching that the current cache interceptor provides must be available under the name `EvaluationCacheUnaryInterceptor`, built the same way (from a cacher and a logger) and returning the unary interceptor.\n\n- `EvaluationCacheUnaryInterceptor` must keep serving cached evaluation responses, and caching new ones, for both `flipt.EvaluationRequest` and `evaluation.EvaluationRequest` requests.\n\n- The cached storage `Store` must provide the unexported methods `setJSON` and `getJSON` (JSON encoding, used for evaluation rules) and `setProto` and `getProto` (protobuf encoding, used for flags), each taking a context, a cache key and the value.\n\n- `setJSON` and `setProto` must write the encoded value under the key and must write nothing when encoding the value fails.\n\n- `getJSON` and `getProto` must decode the cached value into the value and return `true` on a cache hit, and must return `false` on a cache miss, on a cache error, or when decoding fails.\n\n- `GetFlag` on the cached storage `Store` must serve a flag from the cache when a protobuf-encoded flag is stored under the key `s:f:<namespaceKey>:<key>`, without consulting the underlying store; on a cache miss it must fetch the flag from the underlying store, cache it under that key, and return it, and an error from the underlying store must be returned as is.\n\n- When the context carries the do-not-store mark, the cached storage `Store` must not write to the cache: a `setProto` call with such a context must leave the cache untouched.\n\n- Code outside the gRPC server wiring that still refers to the previous name of the evaluation cache interceptor, or to the previous `set` and `get` helpers of the cached storage `Store`, is expected to stop building while this change is in progress and must not be edited to compensate.\n\n- In `internal/cache/cache.go`, the do-not-store mark must be carried on the request context under a package-private context key of a package-owned type, so it cannot collide with context keys set by other packages. `WithDoNotStore` must return a context carrying the mark, and `IsDoNotStore` must return `true` for a context carrying the mark and `false` otherwise.\n\n- In `internal/server/middleware/grpc/middleware.go`, the cache control constants must be unexported package-level constants named exactly `cacheControlHeaderKey` and `cacheControlNoStore`. The header key value must incorporate the grpc-gateway metadata prefix (from `github.com/grpc-ecosystem/grpc-gateway/v2/runtime`), specifically `runtime.MetadataPrefix + \"cache-control\"`. The no-store value must be `\"no-store\"`.\n\n- The `EvaluationCacheUnaryInterceptor` must handle both `*flipt.EvaluationRequest` and `*evaluation.EvaluationRequest` request types for caching. It must not handle `*flipt.GetFlagRequest` (that case must be removed from the interceptor entirely).\n\n- A `CacheControlUnaryInterceptor` must exist that inspects incoming gRPC metadata for `cacheControlHeaderKey`; when that header's value is `cacheControlNoStore`, it must mark the context with the do-not-store signal (via `cache.WithDoNotStore`) before invoking the handler, then return the handler's response and error unchanged.\n\n- In `internal/storage/cache/cache.go`, the existing `set` and `get` methods must be refactored into two variants: `setJSON`/`getJSON` (using JSON marshalling, for evaluation rules) and `setProto`/`getProto` (using protobuf marshalling, for flags). The `set` method signature must accept a marshal function parameter; the `get` method must accept an unmarshal function parameter.\n\n- The `Store` in `internal/storage/cache` must implement a `GetFlag(ctx context.Context, namespaceKey, key string) (*flipt.Flag, error)` method that uses protobuf-based caching with the cache key format `\"s:f:%s:%s\"` (where the two format arguments are namespaceKey and key).\n\n- The `set` method in storage cache must check `cache.IsDoNotStore(ctx)` and skip caching when the no-store signal is present on the context.\n\n## New Interfaces\nNo new interfaces are introduced.\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.",
+  "visible_tests": [],
+  "base_only": false,
+  "extra_arms": [
+    "restart_full"
+  ],
+  "checkpoints_from": null,
+  "schedule": {
+    "step_cap": 30,
+    "checkpoints": [
+      10,
+      20
+    ],
+    "branch_steps": 10,
+    "repeats": 3,
+    "extra_arms": [
+      "restart_full"
+    ],
+    "command_timeout_s": 120
+  },
+  "config": {
+    "worker": {
+      "model": "anthropic/claude-haiku-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "temperature": 1.0,
+      "max_output_tokens": 32768,
+      "prompt_caching": true
+    },
+    "schedule": {
+      "step_cap": 30,
+      "checkpoints": [
+        10,
+        20
+      ],
+      "branch_steps": 10,
+      "repeats": 3,
+      "extra_arms": [
+        "restart_full"
+      ],
+      "command_timeout_s": 120
+    },
+    "budget": {
+      "max_calls": 340,
+      "max_cost_usd": 1.5,
+      "cumulative_ledger": "spend/ledger.jsonl",
+      "max_total_calls": 25000,
+      "max_total_cost_usd": 30.0
+    },
+    "prices": {
+      "fake/scripted": {
+        "input": 0.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0,
+        "output": 0.0,
+        "source": "test model"
+      },
+      "anthropic/claude-haiku-5-5": {
+        "source": "pricing page 2026-11-03; whole request at the higher tier when the prompt exceeds 100k tokens",
+        "tiers": [
+          {
+            "up_to_prompt_tokens": 100000,
+            "input": 0.1,
+            "cache_write": 0.125,
+            "cache_write_1h": 0.2,
+            "cache_read": 0.01,
+            "output": 0.5
+          },
+          {
+            "input": 0.5,
+            "cache_write": 0.625,
+            "cache_write_1h": 1.0,
+            "cache_read": 0.05,
+            "output": 2.5
+          }
+        ]
+      },
+      "anthropic/claude-haiku-4-5-20251001": {
+        "source": "pricing page 2026-11-03",
+        "input": 1.0,
+        "cache_write": 1.25,
+        "cache_write_1h": 2.0,
+        "cache_read": 0.1,
+        "output": 5.0
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "source": "pricing page 2026-11-03",
+        "input": 2.0,
+        "cache_write": 2.5,
+        "cache_write_1h": 4.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      }
+    },
+    "prompts": {
+      "environment_note": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_issue": "## Environment\n\n- The repository is at /workspace. Its package is installed in development mode from /workspace, so your edits take effect immediately.\n- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).\n- There is no network access, and nothing can be installed.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_swepro": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "reset_note": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "reset_note_swepro": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "continue_after_submit": "You still have steps available. If anything in the task remains, keep working; otherwise submit again."
+    },
+    "grading": {
+      "visible_output_chars": 6000
+    },
+    "swepro": {
+      "cpus": 6.0,
+      "memory": "8g",
+      "max_file_bytes": 5000000,
+      "grade_timeout_s": 3000
+    }
+  },
+  "config_path": "/Users/andg/Desktop/cs-238-project/harness/config/pilot.toml",
+  "code": {
+    "commit": "1fc48979e4b29013a58273b2f89f2bd975b7ac1d",
+    "dirty": false
+  },
+  "restore_semantics": "Files: the overlay of /app relative to the image (files newer than the container start, tracked files git reports modified, tracked files deleted), except node_modules/, __pycache__/, *.pyc and untracked files over max_file_bytes (listed per state). History: the exact message list. Inner .git: the image's, never checkpointed. Outside /app and processes: not kept (a restore starts a fresh container). See harness/docker_env.py.",
+  "container_uname": {
+    "system": "Linux",
+    "release": "7.0.14-linuxkit",
+    "version": "#1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026",
+    "machine": "aarch64",
+    "node": "cs238-heldout-flipt-e2bd19da-uname-7092e6"
+  },
+  "mini_swe_agent": "2.4.6",
+  "started": 1795986795.523445
+}

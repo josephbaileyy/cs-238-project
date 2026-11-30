@@ -23,8 +23,11 @@ from .report_nov25 import RUNS, SUPPLEMENTS, REPO
 HELDOUT = REPO / "runs" / "heldout-issues"
 
 
-def run(lambdas, heldout: Path = HELDOUT) -> dict:
-    dev, actions = load_episodes([Path(p) for p in sorted(glob.glob(str(RUNS / "stage2-issues-*")))], SUPPLEMENTS)
+def run(lambdas, heldout: Path = HELDOUT, dev_glob: str | None = None, supplements=SUPPLEMENTS) -> dict:
+    pattern = dev_glob or str(RUNS / "stage2-issues-*")
+    dev_dirs = [Path(p) for p in sorted(glob.glob(pattern))
+                if ".partial-" not in p and (Path(p) / "summary.json").exists()]
+    dev, actions = load_episodes(dev_dirs, supplements)
     test = [Episode.load(Path(p)) for p in sorted(glob.glob(str(heldout / "*")))
             if (Path(p) / "summary.json").exists()
             and json.loads((Path(p) / "summary.json").read_text())["status"] == "complete"]
@@ -82,8 +85,11 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=REPO / "results" / "heldout")
     ap.add_argument("--runs", type=Path, default=HELDOUT, help="directory of held-out runs")
     ap.add_argument("--lambdas", nargs="*", type=float, default=[0.0, 1.0, 3.0, 10.0, 30.0, 100.0])
+    ap.add_argument("--dev", help="glob of dev run directories to fit on (default: stage2-issues)")
+    ap.add_argument("--supplements", default=None, help="extra-arm runs for dev ('' for none)")
     args = ap.parse_args()
-    res = run(args.lambdas, args.runs)
+    sup = SUPPLEMENTS if args.supplements is None else (Path(args.supplements) if args.supplements else None)
+    res = run(args.lambdas, args.runs, args.dev, sup)
     write(res, args.out)
     print(f"wrote {args.out}/REPORT.md ({len(res['heldout_tasks'])} held-out tasks)")
 

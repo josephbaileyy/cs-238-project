@@ -28,6 +28,7 @@ class Observation:
     tokens_so_far: int           # raw tokens spent by the base trajectory so far
     history: tuple = field(default_factory=tuple)   # visible_pass at earlier checkpoints, oldest first
     visible_passed: int = -1     # passing visible tests (0 when they did not run; -1 unknown)
+    visible_tests: bool = True   # the task has visible tests at all (6 of the 24 SWE-bench Pro dev tasks do not)
 
 
 class Policy:
