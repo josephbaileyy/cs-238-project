@@ -43,6 +43,7 @@ pytestmark = pytest.mark.skipif(not (manifest.snapshot_dir("flask") / ".git").ex
 def cfg():
     c = hconfig.load()
     c["worker"]["model"] = "fake/scripted"
+    c["schedule"]["extra_arms"] = []   # tests of the restart_full arm opt in
     return c
 
 
@@ -387,8 +388,9 @@ def test_early_submit_is_its_own_decision_point(tmp_path, cfg):
     assert "reused_from" not in by["continue"]          # no next checkpoint: continue really runs
     assert by["rollback"]["reused_from"] == "restart repeat 0"
     traj = json.loads((out / "trajectories" / "early-submit@2-continue-r0.json").read_text())
-    nudges = [m for m in traj["messages"] if m["role"] == "user" and m["content"] == hconfig.templates(cfg).continue_after_submit]
-    assert len(nudges) == 1
+    # The submission was a tool call, so the nudge answers it as the tool result (Nov 12 fix).
+    nudges = [m for m in traj["messages"] if m.get("content") == hconfig.templates(cfg).continue_after_submit]
+    assert [m["role"] for m in nudges] == ["tool"]
     # base 2 steps + continue, reset, restart branches of up to 2 steps each
     assert summary["ledger"]["calls"] == 2 + 3 * 2
 
@@ -408,9 +410,10 @@ def test_tiered_prices_charge_the_whole_request_at_its_tier(cfg, tmp_path):
     assert not led.is_free
 
 
-def test_real_runs_stay_blocked_by_default_caps(cfg, tmp_path):
+def test_real_runs_stay_blocked_by_zero_caps(cfg, tmp_path):
+    # The caps in pilot.toml were 0 until the key arrived (Nov 9); zero caps must still block.
     led_cfg = hconfig.load()
-    assert led_cfg["budget"]["max_calls"] == 0 and led_cfg["budget"]["max_total_cost_usd"] == 0.0
+    led_cfg["budget"].update(max_calls=0, max_cost_usd=0.0)
     spend = roomy_spend(tmp_path)
     led = Ledger(tmp_path / "l", model="anthropic/claude-haiku-5-5", prices=led_cfg["prices"],
                  max_calls=led_cfg["budget"]["max_calls"], max_cost_usd=led_cfg["budget"]["max_cost_usd"],
@@ -430,3 +433,63 @@ def test_base_only_grades_checkpoints_without_branches(tmp_path, cfg):
     assert [(r["decision_point"], r["action"]) for r in rows] == [("cp2", "stop"), ("cp4", "stop")]
     assert all("all_passed_fixed" in r["heldout"] for r in rows)
     assert sorted(p.name for p in (out / "trajectories").iterdir()) == ["base.json"]
+
+
+def test_restart_full_runs_the_rest_of_the_step_cap(tmp_path, cfg):
+    # step cap 6, decision points 2 and 4, 2-step branches: restart_full gets 4 steps at
+    # cp2 and is exactly restart at cp4 (2 steps left), so it reuses restart there.
+    cfg["schedule"].update(checkpoints=[2, 4], branch_steps=2, repeats=1, step_cap=6, extra_arms=["restart_full"])
+    task = next(t for t in DATA["task_objs"] if t.id == "render-template-str")
+
+    def script_for(branch):
+        return [f"echo {branch} >> marker.txt"] * 6     # never submits inside its budget
+
+    out = tmp_path / "run"
+    summary = hrun.TaskRun(task, cfg, out, run_id="full", visible_args=["tests/test_templating.py"],
+                           script_for=script_for).run()
+    assert summary["status"] == "complete"
+    # 4 base + 6 two-step branches (as without the arm) + one 4-step restart_full
+    assert summary["ledger"]["calls"] == 4 + 6 * 2 + 4
+    # worst case: cp2 (4 steps) then a submission at step 3 (3 steps)
+    assert hrun.plan(cfg)["extra_arm_max_calls"] == 7
+    rows = [json.loads(l) for l in (out / "outcomes.jsonl").read_text().splitlines()]
+    by = {(r["decision_point"], r["action"]): r for r in rows}
+    full = by[("cp2", "restart_full")]
+    assert (full["step_budget"], full["steps_taken"], full["start_commit"]) == (4, 4, FLASK_BASE)
+    st = CheckpointStore(out / "store.git", manifest.snapshot_dir("flask"), FLASK_BASE)
+    marker = subprocess.run(["git", "show", f"{full['end_commit']}:marker.txt"], cwd=st.path,
+                            capture_output=True, text=True).stdout.split()
+    assert marker == ["cp2-restart_full-r0"] * 4          # original files, fresh history, 4 steps
+    assert by[("cp4", "restart_full")]["reused_from"] == "restart repeat 0"
+    assert by[("cp2", "restart")]["step_budget"] == 2     # the main comparison is unchanged
+
+
+def test_restart_full_added_to_an_old_run_and_merged(tmp_path, cfg):
+    from policies.baselines import baselines
+    from policies.evaluate import Episode, evaluate, has_action, supplements_for
+
+    cfg["schedule"].update(checkpoints=[2, 4], branch_steps=2, repeats=2, step_cap=6)
+    task = next(t for t in DATA["task_objs"] if t.id == "render-template-str")
+    kw = dict(visible_args=["tests/test_templating.py"], script_for=lambda b: [f"echo {b} >> marker.txt"] * 6)
+    old = tmp_path / "stage2" / "stage2-old"
+    hrun.TaskRun(task, cfg, old, run_id="stage2-old", **kw).run()       # made before the arm existed
+    assert not has_action(Episode.load(old), "restart_full")
+
+    cfg["schedule"]["extra_arms"] = ["restart_full"]
+    sup = tmp_path / "extra" / "extra-old"
+    summary = hrun.TaskRun(task, cfg, sup, run_id="extra-old", checkpoints_from=old, **kw).run()
+    assert summary["status"] == "complete" and summary["ledger"]["calls"] == 2 * 4   # cp2 only, 2 repeats
+    rows = [json.loads(l) for l in (sup / "outcomes.jsonl").read_text().splitlines()]
+    assert {r["action"] for r in rows} == {"restart_full"}               # no base, stop or rollout rows
+    assert {r["decision_point"] for r in rows} == {"cp2", "cp4"}
+    assert json.loads((sup / "manifest.json").read_text())["checkpoints_from"] == str(old)
+
+    assert supplements_for(old, tmp_path / "extra") == [sup]
+    ep = Episode.load(old, supplements_for(old, tmp_path / "extra"))
+    assert has_action(ep, "restart_full")
+    assert ep.outcomes[("cp4", "restart_full")] == ep.outcomes[("cp4", "restart")]   # reused
+    assert all(o.tokens > 0 for o in ep.outcomes[("cp2", "restart_full")])           # its own ledger
+    res = evaluate(baselines(extra_actions=["restart_full"]), [ep])
+    assert res["fixed-restart_full"]["choices"] == {"restart_full@cp2": 1}
+    with pytest.raises(ValueError, match="does not fit"):                # merging twice is refused
+        Episode.load(old, [sup, sup])

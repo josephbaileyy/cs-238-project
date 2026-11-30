@@ -14,6 +14,14 @@ Each action turns a decision point into a starting state for a 10-step branch:
 | rollback      | previous checkpoint's         | previous checkpoint's                     |
 | restart       | original                      | fresh: task only                          |
 | stop          | current (graded, no rollout)  | -                                         |
+| restart_full  | original                      | fresh: task only                          |
+
+restart_full (extra arm, team, Nov 18) is restart with the rest of the step cap
+(step_cap - decision step) instead of branch_steps. It is not one of the five actions:
+the main comparison keeps the cost-matched 10-step restart, and this arm lets the
+lambda sweep decide whether restart is worth its cost. It runs only when listed in
+[schedule] extra_arms. When the rest of the cap equals branch_steps it is exactly
+restart, so the runner reuses restart's samples.
 
 Edge cases (decided by the team, Nov 2):
 - Rollback at the first decision point goes back to checkpoint 0, which is exactly
@@ -34,6 +42,7 @@ from pathlib import Path
 
 ROLLOUT_ACTIONS = ("continue", "reset_context", "rollback", "restart")
 ALL_ACTIONS = ROLLOUT_ACTIONS + ("stop",)
+EXTRA_ARMS = ("restart_full",)   # optional arms, see the docstring
 
 
 @dataclass
@@ -77,7 +86,7 @@ def history_for_resume(messages: list[dict], continue_after_submit: str) -> list
         # With tool calling, the submission is a tool call whose result the exit marker
         # replaced. The API requires every tool call to be answered by a tool result, so
         # the nudge goes there (fixed, neutral text either way). Found in the first real
-        # stage 2 branch, Nov 12; the fake model sends no tool calls.
+        # stage 2 branch, Nov 12. The scripted test model also uses tool calls.
         last = msgs[-1] if msgs else {}
         pending = [c["id"] for c in (last.get("tool_calls") or [])] if last.get("role") == "assistant" else []
         if pending:
@@ -109,7 +118,7 @@ def build(action: str, checkpoints: list[Checkpoint], i: int, *, task_prompt: st
         return BranchStart(action, prev.commit, history_for_resume(prev.messages, nudge), prev.step,
                            prev.label, equivalent_to="restart" if i == 1 else None)
 
-    if action == "restart":
+    if action in ("restart", "restart_full"):   # same start; restart_full only gets more steps
         return BranchStart(action, start.commit, agent.initial_messages(task_prompt), cp.step, start.label)
 
     raise ValueError(f"unknown rollout action {action!r} (stop has no rollout)")

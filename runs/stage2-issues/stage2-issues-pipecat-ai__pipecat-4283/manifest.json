@@ -1,0 +1,136 @@
+{
+  "run_id": "stage2-issues-pipecat-ai__pipecat-4283",
+  "task_id": "pipecat-ai__pipecat-4283",
+  "repo": "pipecat-ai/pipecat",
+  "task_kind": "issue",
+  "prompt_variant": "base",
+  "prompt": "Soniox STT stuck on some utterance and takes 5 seconds to emit transcription even after manual Flushing\n### pipecat version\n\n0.0.108\n\n### Python version\n\n3.13\n\n### Operating System\n\n Ubuntu 20.04.6\n\n### Issue description\n\nWe are currently on the latest version and are facing this issue where it takes 5 seconds, can you please guide us on how to use this change?\n\nstt_provider being used is SONIOX\n\nThis is our current setup\n```\n\n        stop_strategies = [\n            TurnAnalyzerUserTurnStopStrategy(\n                turn_analyzer=LocalSmartTurnAnalyzerV3(\n                    params=SmartTurnParams(stop_secs=SMART_TURN_STOP_SECS)\n                ),\n            )\n        ]\n        # user_turn_stop_timeout should account for SMART_TURN_STOP_SECS + STT latency buffer\n        user_turn_stop_timeout = DEFAULT_USER_TURN_STOP_TIMEOUT_SECS # set to 5 seconds\n\n    params = LLMUserAggregatorParams(\n        user_turn_strategies=UserTurnStrategies(\n            start=[\n                MinWordsUserTurnStartStrategy(min_words=USER_TURN_START_MIN_WORDS),\n            ],\n            stop=stop_strategies,\n        ),\n        user_turn_stop_timeout=user_turn_stop_timeout,\n        vad_analyzer=SileroVADAnalyzer(params=VAD_USER_TURN_PARAMS),\n        user_mute_strategies=(\n            [\n                MuteUntilFirstBotCompleteUserMuteStrategy(),\n            ]\n            if is_callgenie\n            else []\n        ),\n    )\n\n```\n\nAny help would be highly appreciated.\n\nRelated to:\nhttps://github.com/pipecat-ai/pipecat/issues/3643\nhttps://github.com/pipecat-ai/pipecat/pull/3637\n\n\n### Reproduction steps\n\nGets stuck on any random user queries.\n\n### Expected behavior\n\nShould emit transcription as soon as the user's speech ends.\nShould respect: `stop_secs` or `user_turn_stop_timeout`\n\n### Actual behavior\n\nDoes not respect timeouts\n\n### Logs\n\n```shell\n\n```\n\n## Additional acceptance criteria\n- Speech-timeout based user-turn stopping must respect `user_turn_stop_timeout` after the user has stopped speaking, even when STT output is delayed.\n- If speech starts, interim transcription is received, speech stops, and the timeout expires before a transcript arrives, the next transcript frame for that utterance must stop the user turn immediately, including non-final transcript frames.\n- The strategy must not wait an additional timeout window after delayed STT output for the same completed utterance.\n\nInterface:\n## Additional acceptance criteria\n- Speech-timeout based user-turn stopping must respect `user_turn_stop_timeout` after the user has stopped speaking, even when STT output is delayed.\n- If speech starts, interim transcription is received, speech stops, and the timeout expires before a transcript arrives, the next transcript frame for that utterance must stop the user turn immediately, including non-final transcript frames.\n- The strategy must not wait an additional timeout window after delayed STT output for the same completed utterance.",
+  "visible_args": [
+    [
+      "tests/test_user_turn_stop_strategy.py"
+    ]
+  ],
+  "base_only": false,
+  "extra_arms": [
+    "restart_full"
+  ],
+  "checkpoints_from": null,
+  "schedule": {
+    "step_cap": 30,
+    "checkpoints": [
+      10,
+      20
+    ],
+    "branch_steps": 10,
+    "repeats": 3,
+    "extra_arms": [
+      "restart_full"
+    ],
+    "command_timeout_s": 120
+  },
+  "config": {
+    "worker": {
+      "model": "anthropic/claude-haiku-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "temperature": 1.0,
+      "max_output_tokens": 4096,
+      "prompt_caching": true
+    },
+    "schedule": {
+      "step_cap": 30,
+      "checkpoints": [
+        10,
+        20
+      ],
+      "branch_steps": 10,
+      "repeats": 3,
+      "extra_arms": [
+        "restart_full"
+      ],
+      "command_timeout_s": 120
+    },
+    "budget": {
+      "max_calls": 340,
+      "max_cost_usd": 1.5,
+      "cumulative_ledger": "/home/mu.guest/workers19/w2/ledger.jsonl",
+      "max_total_calls": 3636,
+      "max_total_cost_usd": 6.0496
+    },
+    "prices": {
+      "fake/scripted": {
+        "input": 0.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0,
+        "output": 0.0,
+        "source": "test model"
+      },
+      "anthropic/claude-haiku-5-5": {
+        "source": "pricing page 2026-11-03; whole request at the higher tier when the prompt exceeds 100k tokens",
+        "tiers": [
+          {
+            "up_to_prompt_tokens": 100000,
+            "input": 0.1,
+            "cache_write": 0.125,
+            "cache_write_1h": 0.2,
+            "cache_read": 0.01,
+            "output": 0.5
+          },
+          {
+            "input": 0.5,
+            "cache_write": 0.625,
+            "cache_write_1h": 1.0,
+            "cache_read": 0.05,
+            "output": 2.5
+          }
+        ]
+      },
+      "anthropic/claude-haiku-4-5-20251001": {
+        "source": "pricing page 2026-11-03",
+        "input": 1.0,
+        "cache_write": 1.25,
+        "cache_write_1h": 2.0,
+        "cache_read": 0.1,
+        "output": 5.0
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "source": "pricing page 2026-11-03",
+        "input": 2.0,
+        "cache_write": 2.5,
+        "cache_write_1h": 4.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      }
+    },
+    "prompts": {
+      "environment_note": "## Environment\n\n- The repository is at /workspace. Its package is installed in development mode from /workspace, so your edits take effect immediately.\n- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).\n- There is no network access, and nothing can be installed.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_issue": "## Environment\n\n- The repository is at /workspace. Its package is installed in development mode from /workspace, so your edits take effect immediately.\n- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).\n- There is no network access, and nothing can be installed.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "reset_note": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /workspace contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "continue_after_submit": "You still have steps available. If anything in the task remains, keep working; otherwise submit again."
+    },
+    "grading": {
+      "visible_output_chars": 6000
+    }
+  },
+  "config_path": "/home/mu.guest/workers19/w2/pilot.toml",
+  "code": {
+    "commit": "542d0d4275d74ee397766fd252bf3875df2ab1c0",
+    "dirty": false
+  },
+  "base_commit": "53a7444b1201704521b675bf93b8603902f425d0",
+  "reference_commit": "71d80ec37cc620e88fcc7bce99d4127c9034606c",
+  "test_spec": {
+    "kind": "issue",
+    "visible": "[['tests/test_user_turn_stop_strategy.py']]",
+    "deselect": "[]",
+    "reference_patch": "/home/mu.linux/cs-238-project/benchmark/issues/pipecat-ai__pipecat-4283.patch",
+    "tests_patch": "/home/mu.linux/cs-238-project/benchmark/issues/pipecat-ai__pipecat-4283.tests.patch",
+    "tests_touched": "['tests/test_user_turn_stop_strategy.py']",
+    "fail_to_pass": "['tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_sie_delay_t']",
+    "pass_to_pass": "['tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_it', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_reset_clears_stale_text_no_premature_stop', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_seit', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_set', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_set1t2', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_sie_delay_it', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_sieit', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_siet', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_siet1it2', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_site', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_st1et2', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_st1iest2e', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_ste', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutUserTurnStopStrategy::test_t', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutStopSecsWarnings::test_no_warning_on_default_stop_secs', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutStopSecsWarnings::test_warning_resets_on_new_stt_metadata', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutStopSecsWarnings::test_warns_on_non_default_stop_secs', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutStopSecsWarnings::test_warns_on_stop_secs_gte_stt_timeout', 'tests/test_user_turn_stop_strategy.py::TestSpeechTimeoutStopSecsWarnings::test_warns_only_once', 'tests/test_user_turn_stop_strategy.py::TestExternalUserTurnStopStrategy::test_external_strategy']"
+  },
+  "refactorbench_commit": "210b2d15a373ad265aa721f70199c9962d7de069",
+  "restore_semantics": "Files: everything in /workspace except .git (ignored files included), from the checkpoint commit. History: the exact message list at the checkpoint. Inner .git: recreated at the original commit. Shell state: none (each command is a fresh process).",
+  "python": "3.12.16",
+  "mini_swe_agent": "2.4.6",
+  "started": 1795201026.9250722
+}

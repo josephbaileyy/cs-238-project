@@ -21,12 +21,13 @@ needs_env = pytest.mark.skipif(not (manifest.snapshot_dir("flask") / ".git").exi
 
 def test_real_runs_refused_without_key_caps_and_approval(monkeypatch):
     cfg = hconfig.load()
+    cfg["budget"].update(max_calls=0, max_total_calls=0)    # the caps were 0 until the key arrived
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="approved-plan not given.*not set.*caps"):
         pilot.check_real_run_allowed(cfg, approved=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-used")
     with pytest.raises(SystemExit, match="caps in harness/config/pilot.toml are still 0"):
-        pilot.check_real_run_allowed(cfg, approved=True)     # caps stay 0 until the key arrives
+        pilot.check_real_run_allowed(cfg, approved=True)
 
 
 def test_gates(tmp_path):
@@ -47,6 +48,18 @@ def test_gates(tmp_path):
     (tmp_path / "probe-issues").mkdir()
     (tmp_path / "probe-issues" / "REPORT.md").write_text("x")
     pilot.check_gate("stage2-issues", tmp_path, None)
+    with pytest.raises(SystemExit, match="stage2-restart-full needs runs/stage2-issues/REPORT.md"):
+        pilot.check_gate("stage2-restart-full", tmp_path, None)
+
+
+def test_restart_full_jobs_are_the_finished_stage2_issues_runs_without_the_arm():
+    runs = REPO / "runs" / "stage2-issues"
+    done = {d.name.removeprefix("stage2-issues-") for d in runs.iterdir() if (d / "summary.json").exists()
+            and json.loads((d / "summary.json").read_text())["status"] == "complete"}
+    jobs = pilot.jobs("stage2-restart-full", variant=None, repeats=3, task_ids=None)
+    assert {j["task"].id for j in jobs} == done and len(done) == 10
+    assert all(j["checkpoints_from"] == runs / f"stage2-issues-{j['task'].id}" for j in jobs)
+    assert all(j["run_id"] == f"stage2-restart-full-{j['task'].id}" for j in jobs)
 
 
 def test_stage2_issues_jobs_skip_excluded_and_unvalidated_tasks():
@@ -96,7 +109,7 @@ def test_report_counts_calls_over_the_tier_limit(tmp_path):
 @needs_env
 def test_fake_pipeline_through_all_three_stages(tmp_path, monkeypatch):
     cfg = hconfig.load()
-    cfg["schedule"].update(checkpoints=[2, 4], branch_steps=2, repeats=1)
+    cfg["schedule"].update(checkpoints=[2, 4], branch_steps=2, repeats=1, extra_arms=[])
     runs_dir, cache = tmp_path / "runs", tmp_path / "cache"
     kw = dict(cfg=cfg, runs_dir=runs_dir, repeats=1, task_ids=["render-template-str"], fake=True,
               commit=False, push=False, cache_root=cache)
@@ -133,3 +146,16 @@ def test_fake_pipeline_through_all_three_stages(tmp_path, monkeypatch):
     from policies.baselines import baselines
     assert set(s2["baselines"]) == {p.name for p in baselines()}
     assert "Failed checkpoints to inspect by hand" in (runs_dir / "stage2" / "REPORT.md").read_text()
+
+
+def test_runs_whose_worst_case_exceeds_the_per_run_cap_are_refused():
+    cfg = hconfig.load()
+    cfg["schedule"].update(step_cap=30, checkpoints=[10, 20], branch_steps=10, repeats=3, extra_arms=["restart_full"])
+    full = dict(run_id="a", base_only=False)
+    extra = dict(run_id="b", base_only=False, checkpoints_from=Path("x"))
+    cfg["budget"]["max_calls"] = 336
+    with pytest.raises(SystemExit, match="a may need 337 calls"):
+        pilot.check_run_caps(cfg, [full])
+    pilot.check_run_caps(cfg, [extra])                  # restart_full only: at most 117
+    cfg["budget"]["max_calls"] = 337
+    pilot.check_run_caps(cfg, [full, extra])

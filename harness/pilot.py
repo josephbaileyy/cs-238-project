@@ -4,6 +4,7 @@
     python -m harness.pilot stage1 --approved-plan
     python -m harness.pilot stage2 --approved-plan --variant {base|lazy_names}
     python -m harness.pilot stage2-issues --approved-plan      # stage 2 on SWE-rebench issues (Nov 12)
+    python -m harness.pilot stage2-restart-full --approved-plan  # restart_full on stage2-issues runs made before it (Nov 18)
     python -m harness.pilot stageN --fake ...         # scripted model: no API, no spend (tests, dry runs)
     python -m harness.pilot probe-combined --approved-plan   # Nov 10 difficulty probes (base trajectories
     python -m harness.pilot probe-issues --approved-plan     # only, dev tasks, 3 each; no gate)
@@ -39,7 +40,7 @@ from . import config as hconfig
 from .models import FAKE_MODEL
 from .run import REPO_ROOT, TaskRun, bmanifest
 
-STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues", "stage2-issues")
+STAGES = ("stage0", "stage1", "stage2", "probe-combined", "probe-issues", "stage2-issues", "stage2-restart-full")
 # Difficulty probes (Nov 10): combined RefactorBench tasks get a longer horizon, since each
 # part took about 8 steps in stage 1. Issue tasks keep the original schedule.
 PROBE_SCHEDULES = {"probe-combined": {"checkpoints": [20, 40], "branch_steps": 20}, "probe-issues": {}}
@@ -55,7 +56,8 @@ def dev_tasks() -> list:
     return [tasks[t] for t in split["dev"]]
 
 
-def jobs(stage: str, *, variant: str | None, repeats: int, task_ids: list[str] | None) -> list[dict]:
+def jobs(stage: str, *, variant: str | None, repeats: int, task_ids: list[str] | None,
+         runs_dir: Path = REPO_ROOT / "runs") -> list[dict]:
     """The pre-declared job list for a stage (DRY_RUN_PLAN.md). Not chosen by outcomes."""
     tasks = [t for t in dev_tasks() if not task_ids or t.id in task_ids]
     if stage == "stage0":
@@ -85,6 +87,23 @@ def jobs(stage: str, *, variant: str | None, repeats: int, task_ids: list[str] |
         import issues  # noqa: PLC0415
         return [dict(run_id=f"{stage}-{t.id}", task=t, variant="base", base_only=False, checkpoints=None)
                 for t in issues.load_tasks() if t.split == "dev" and (not task_ids or t.id in task_ids)]
+    if stage == "stage2-restart-full":
+        # Team, Nov 18: add restart_full to the stage2-issues runs made before the arm existed,
+        # from their saved decision points (no new base trajectories). Later stage2-issues runs
+        # include it themselves ([schedule] extra_arms).
+        import issues  # noqa: PLC0415
+        out = []
+        for t in issues.load_tasks():
+            src = runs_dir / "stage2-issues" / f"stage2-issues-{t.id}"
+            if t.split != "dev" or (task_ids and t.id not in task_ids) or not (src / "summary.json").exists():
+                continue
+            if json.loads((src / "summary.json").read_text())["status"] != "complete":
+                continue
+            if "restart_full" in (json.loads((src / "manifest.json").read_text()).get("extra_arms") or []):
+                continue
+            out.append(dict(run_id=f"{stage}-{t.id}", task=t, variant="base", base_only=False,
+                            checkpoints=None, checkpoints_from=src))
+        return out
     raise ValueError(stage)
 
 
@@ -98,6 +117,8 @@ def check_gate(stage: str, runs_dir: Path, variant: str | None) -> None:
             sys.exit(f"gate: stage2 needs --variant {VARIANTS} as chosen by the team after stage 1")
     if stage == "stage2-issues" and not (runs_dir / "probe-issues" / "REPORT.md").exists():
         sys.exit("gate: stage2-issues needs runs/probe-issues/REPORT.md")
+    if stage == "stage2-restart-full" and not (runs_dir / "stage2-issues" / "REPORT.md").exists():
+        sys.exit("gate: stage2-restart-full needs runs/stage2-issues/REPORT.md")
 
 
 def check_real_run_allowed(cfg: dict, approved: bool) -> None:
@@ -113,6 +134,19 @@ def check_real_run_allowed(cfg: dict, approved: bool) -> None:
         problems.append(f"no price entry for {w['model']}")
     if problems:
         sys.exit("real run refused: " + "; ".join(problems))
+
+
+def check_run_caps(cfg: dict, job_list: list[dict]) -> None:
+    """Refuse to start when a job's worst case exceeds the per-run call cap: it would stop
+    partway (and halt the driver) instead of finishing. Raise [budget] max_calls first."""
+    from .run import extra_arm_max_calls, plan  # noqa: PLC0415
+    s, cap = cfg["schedule"], cfg["budget"]["max_calls"]
+    for job in job_list:
+        need = extra_arm_max_calls(s) if job.get("checkpoints_from") else \
+            plan(cfg, base_only=job["base_only"])["per_task_max_calls"]
+        if need > cap:
+            sys.exit(f"real run refused: {job['run_id']} may need {need} calls, above the per-run cap "
+                     f"max_calls = {cap} in harness/config/pilot.toml (raise it with the team's approval)")
 
 
 def persist(src: Path, dest: Path) -> None:
@@ -157,7 +191,10 @@ def run_stage(stage: str, *, cfg: dict, runs_dir: Path, variant: str | None, rep
     stage_dir.mkdir(parents=True, exist_ok=True)
     spend_file = REPO_ROOT / cfg["budget"]["cumulative_ledger"]
     done, stopped = [], None
-    for job in jobs(stage, variant=variant, repeats=repeats, task_ids=task_ids):
+    job_list = jobs(stage, variant=variant, repeats=repeats, task_ids=task_ids, runs_dir=runs_dir)
+    if not fake and stage not in PROBE_SCHEDULES and stage != "stage0":   # probes/stage 0 change the schedule
+        check_run_caps(cfg, job_list)
+    for job in job_list:
         dest = stage_dir / job["run_id"]
         if (dest / "summary.json").exists():
             prev = json.loads((dest / "summary.json").read_text())
@@ -182,7 +219,8 @@ def run_stage(stage: str, *, cfg: dict, runs_dir: Path, variant: str | None, rep
         print(f"[{stage}] {job['run_id']} ...", flush=True)
         t0 = time.monotonic()
         summary = TaskRun(job["task"], run_cfg, out, run_id=job["run_id"], variant=job["variant"],
-                          script_for=fake_script if fake else None, base_only=job["base_only"]).run()
+                          script_for=fake_script if fake else None, base_only=job["base_only"],
+                          checkpoints_from=job.get("checkpoints_from")).run()
         summary["wall_seconds"] = round(time.monotonic() - t0, 1)
         (out / "summary.json").write_text(json.dumps(summary, indent=2))
         persist(out, dest)
@@ -197,8 +235,14 @@ def run_stage(stage: str, *, cfg: dict, runs_dir: Path, variant: str | None, rep
         done.append(job["run_id"])
     from . import pilot_report
     report = pilot_report.write(stage_dir, cfg)
+    reports = [stage_dir / "REPORT.md", stage_dir / "report.json"]
+    if stage in ("stage2-issues", "stage2-restart-full"):   # the two share one merged stage 2 table
+        other = runs_dir / ("stage2-restart-full" if stage == "stage2-issues" else "stage2-issues")
+        if (other / "REPORT.md").exists():
+            pilot_report.write(other, cfg)
+            reports += [other / "REPORT.md", other / "report.json"]
     if commit:
-        git_commit_and_push([stage_dir / "REPORT.md", stage_dir / "report.json"], f"pilot: {stage} report (#8)", push)
+        git_commit_and_push(reports, f"pilot: {stage} report (#8)", push)
     return {"stage": stage, "completed_runs": done, "stopped_at": stopped, "report": str(stage_dir / "REPORT.md"),
             "summary": report["spend"]}
 

@@ -66,15 +66,38 @@ def plan(cfg: dict, n_tasks: int = 1, base_only: bool = False) -> dict:
     if base_only:
         n_branches = 0
     per_task = base + n_branches * s["branch_steps"]
-    return {"per_task_max_calls": per_task, "branches_per_task": n_branches,
-            "tasks": n_tasks, "max_calls": per_task * n_tasks}
+    extra = 0 if base_only else extra_arm_max_calls(s)
+    return {"per_task_max_calls": per_task + extra, "branches_per_task": n_branches,
+            "extra_arm_max_calls": extra, "tasks": n_tasks, "max_calls": (per_task + extra) * n_tasks}
+
+
+def extra_arm_max_calls(s: dict) -> int:
+    """Upper bound on restart_full calls per task: each decision point gets the rest of the
+    step cap unless that equals branch_steps (then restart is reused). Decision points are
+    a prefix of the scheduled ones, possibly followed by one early point (a submission one
+    step after the last scheduled point is the worst case), so take the worst such path."""
+    if "restart_full" not in s.get("extra_arms", []):
+        return 0
+    def runs(step):
+        left = s["step_cap"] - step
+        return left if left > s["branch_steps"] else 0
+    cps, worst = s["checkpoints"], 0
+    for k in range(len(cps) + 1):
+        prev = cps[k - 1] if k else 0
+        early = runs(prev + 1) if k < len(cps) and prev + 1 < cps[k] else 0
+        worst = max(worst, sum(runs(c) for c in cps[:k]) + early)
+    return s["repeats"] * worst
 
 
 class TaskRun:
     def __init__(self, task, cfg: dict, out_dir: Path, *, run_id: str, variant: str = "base",
                  visible_args: list[str] | None = None, script_for=None, repeats: int | None = None,
-                 base_only: bool = False):
+                 base_only: bool = False, checkpoints_from: Path | None = None):
         self.task, self.cfg, self.out, self.run_id = task, cfg, out_dir, run_id
+        # Extra-arm-only mode: take the decision points from a finished run's saved
+        # checkpoints and run only the [schedule] extra_arms there (no base trajectory,
+        # no stop or rollout rows). Used to add restart_full to runs made before it existed.
+        self.checkpoints_from = Path(checkpoints_from) if checkpoints_from else None
         self.kind = getattr(task, "kind", "refactorbench")   # refactorbench | combined | issue
         if self.kind == "issue":   # the repo layout differs from RefactorBench's src/ layout
             cfg = dict(cfg, prompts=dict(cfg["prompts"], environment_note=cfg["prompts"]["environment_note_issue"]))
@@ -83,6 +106,12 @@ class TaskRun:
         self.sched = dict(cfg["schedule"], **({"repeats": repeats} if repeats else {}))
         self.variant = variant
         self.base_only = base_only   # #8 stage 1: base trajectory + graded checkpoints, no branches
+        self.extra_arms = list(self.sched.get("extra_arms", []))
+        unknown = set(self.extra_arms) - set(actions.EXTRA_ARMS)
+        if unknown:
+            raise ValueError(f"unknown extra arms {sorted(unknown)}")
+        if self.checkpoints_from and not self.extra_arms:
+            raise ValueError("checkpoints_from needs [schedule] extra_arms")
         self.prompt = task.prompt(variant)
         self.spec = bmanifest.spec_for(task)   # tests.toml / combined.toml / issues.py
         self.visible_args = visible_args or self.spec["visible"]
@@ -160,7 +189,8 @@ class TaskRun:
         cfg = {k: v for k, v in self.cfg.items() if not k.startswith("_")}
         m = {"run_id": self.run_id, "task_id": self.task.id, "repo": self.task.repo, "task_kind": self.kind,
              "prompt_variant": self.variant, "prompt": self.prompt, "visible_args": self.visible_args,
-             "base_only": self.base_only,
+             "base_only": self.base_only, "extra_arms": self.extra_arms,
+             "checkpoints_from": str(self.checkpoints_from) if self.checkpoints_from else None,
              "schedule": self.sched, "config": cfg, "config_path": self.cfg["_path"],
              "code": code_revision(), "base_commit": self.base_commit,
              "reference_commit": self.reference_commit, "test_spec": {k: str(v) for k, v in self.spec.items()},
@@ -204,10 +234,39 @@ class TaskRun:
         shutil.rmtree(ws)
         return cps
 
+    def saved_checkpoints(self) -> list[actions.Checkpoint]:
+        """Decision points of a finished run (plain or gzipped checkpoint files), in step order.
+        Only label, step and kind are used: restart_full starts from this machine's original
+        files, which every run of the task shares, so the saved commits are not needed."""
+        import gzip  # noqa: PLC0415
+        cps = []
+        for f in (self.checkpoints_from / "checkpoints").glob("*.json*"):
+            text = gzip.decompress(f.read_bytes()).decode() if f.suffix == ".gz" else f.read_text()
+            cps.append(actions.Checkpoint(**json.loads(text)))
+        if not cps:
+            raise FileNotFoundError(f"no checkpoints in {self.checkpoints_from}")
+        start = actions.Checkpoint("start", 0, self.base_commit, [], kind="start")
+        return [start] + sorted(cps, key=lambda c: c.step)
+
+    def extra_arm_branches(self, cps: list[actions.Checkpoint], i: int, tag: dict, template_agent) -> None:
+        cp = cps[i]
+        for arm in self.extra_arms:
+            start = actions.build(arm, cps, i, task_prompt=self.prompt, agent=template_agent,
+                                  templates=self.templates, store=self.store, output_chars=self.out_chars)
+            steps = self.sched["step_cap"] - cp.step
+            for r in range(self.sched["repeats"]):
+                if steps <= self.sched["branch_steps"]:   # identical to restart: reuse its samples
+                    self._outcome({**tag, "action": arm, "repeat": r, "reused_from": f"restart repeat {r}"})
+                else:
+                    self._run_branch(cp, start, r, tag, steps=steps)
+
     def branches(self, cps: list[actions.Checkpoint]) -> None:
         template_agent = self._agent("templates", self.out)  # renders prompts; never queried
         for i, cp in enumerate(cps[1:], start=1):
             tag = {"decision_point": cp.label, "decision_kind": cp.kind, "decision_step": cp.step}
+            if self.checkpoints_from:
+                self.extra_arm_branches(cps, i, tag, template_agent)
+                continue
             self._outcome({**tag, "action": "stop", "repeat": 0,
                            "start_commit": cp.commit, "end_commit": cp.commit, "steps_taken": 0,
                            "exit_status": "Stopped", "submitted_at_checkpoint": cp.submitted,
@@ -225,6 +284,7 @@ class TaskRun:
                         self._reuse_base_segment(cps, i, tag)
                     else:
                         self._run_branch(cp, start, r, tag)
+            self.extra_arm_branches(cps, i, tag, template_agent)
 
     def _base_segment_is_continue(self, cps: list[actions.Checkpoint], i: int) -> bool:
         """Is the base trajectory from cps[i] to cps[i+1] an exact continue sample?
@@ -248,16 +308,17 @@ class TaskRun:
                        "inner_git": nxt.visible.get("inner_git"),
                        "visible": _summary(nxt.visible), "heldout": self._heldout(nxt.commit)})
 
-    def _run_branch(self, cp: actions.Checkpoint, start: actions.BranchStart, r: int, tag: dict) -> None:
+    def _run_branch(self, cp: actions.Checkpoint, start: actions.BranchStart, r: int, tag: dict,
+                    steps: int | None = None) -> None:
         name = f"{cp.label}-{start.action}-r{r}"
         ws = self.store.restore(start.commit, self.out / "ws" / name)
         agent = self._agent(name, ws)
-        res = agent.run_steps(start.messages, self.sched["branch_steps"], first_step=start.first_step)
+        res = agent.run_steps(start.messages, steps or self.sched["branch_steps"], first_step=start.first_step)
         end = self.store.snapshot(ws, start.commit, name, ref=f"refs/cs238/branch/{name}")
         agent.save(self.out / "trajectories" / f"{name}.json")
         self._outcome({**tag, "action": start.action, "repeat": r,
                        "source": start.source, "start_commit": start.commit, "end_commit": end,
-                       "steps_taken": res["steps_taken"], "exit_status": res["exit_status"],
+                       "step_budget": steps or self.sched["branch_steps"], "steps_taken": res["steps_taken"], "exit_status": res["exit_status"],
                        "inner_git": self.store.inner_git_state(ws),
                        "visible": _summary(self._visible(end)), "heldout": self._heldout(end)})
         shutil.rmtree(ws)
@@ -265,7 +326,7 @@ class TaskRun:
     def run(self) -> dict:
         self._write_manifest()
         try:
-            cps = self.base_trajectory()
+            cps = self.saved_checkpoints() if self.checkpoints_from else self.base_trajectory()
             self.branches(cps)
             status = "complete"
         except BudgetExceeded as e:
