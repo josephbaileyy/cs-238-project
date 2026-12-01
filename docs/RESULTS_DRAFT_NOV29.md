@@ -15,7 +15,7 @@ A Haiku 5.5 agent (mini-swe-agent) works on a task for up to 30 steps. At steps 
 | SWE-bench Pro Hard, first batch | 24 | 4k output, 2 CPUs | 5,180 | $4.48 | `runs/swepro-hard/`, `results/swepro/` |
 | SWE-bench Pro Hard, recollected | 24 | 32k output, 6 CPUs | 5,590 | $6.30 | `runs/swepro-hard2/`, `results/swepro2/` |
 | SWE-bench Pro Hard, held-out | 5 | 32k output, 6 CPUs | 1,003 | $0.83 | `runs/swepro-heldout/`, `results/swepro2/heldout/` |
-| DeepSWE (Nov 30) | 16 | 32k output, 4 CPUs, 60-step cap, decision points at 20 and 40 | 7,076 | $24.17 | `runs/deepswe-full/`, `results/deepswe/full/` |
+| DeepSWE (Nov 30) | 20 | 32k output, 4 CPUs, 60-step cap, decision points at 20 and 40 | 9,066 | $32.53 | `runs/deepswe-full/`, `results/deepswe/full/` |
 
 The SWE-bench Pro tasks are 29 of the 51 tasks in Scale's official Hard split of SWE-bench Pro V2 (`v2/hard51_ids.txt` in scaleapi/SWE-bench_Pro-os), rebuilt as native arm64 images. On all 29, the reference fix passes our grading and the untouched repo fails it (`results/swepro/gold_check.json`, `results/swepro2/gold_check_heldout.json`).
 
@@ -30,13 +30,13 @@ Held-out success at λ = 0. POMDP rows are leave-one-task-out on dev sets, and f
 | SWE-bench Pro, first batch | 0.597 | 0.597 | 0.597 | 0.681 |
 | SWE-bench Pro, recollected | 0.917 | 0.917 | 0.917 | 0.931 |
 | SWE-bench Pro held-out | 0.800 | 0.800 | 0.800 | 0.800 |
-| DeepSWE | 0.375 | 0.375 | 0.375 | 0.521 |
+| DeepSWE | 0.433 | 0.433 | 0.433 | 0.567 |
 
 Sources: `results/progress/*/REPORT.md`, `results/swepro*/REPORT.md`, `results/heldout/REPORT.md`.
 
 - The oracle picks the best action per episode in hindsight, among 6 actions with 3 repeats each. Part of its edge is selection on noise, so the real headroom is smaller than the gap shown.
 - On SWE-rebench held-out, the only policy that reaches the oracle is always restarting with the full remaining budget (0.259, interval [0.04, 0.56]). That gain comes from 2 tasks.
-- With cost weighted (λ = 10), the progress-state POMDP stops or resets early in some episodes but does not beat the best baseline anywhere. Reward against the best baseline: 0.403 vs 0.411 (Pro, first batch), 0.650 vs 0.647 (Pro, recollected), 0.661 vs 0.710 (Pro held-out), 0.645 vs 0.683 (SWE-rebench dev), −0.025 vs 0.097 (SWE-rebench held-out).
+- With cost weighted (λ = 10), the progress-state POMDP stops or resets early in some episodes but does not beat the best baseline anywhere. Reward against the best baseline: 0.403 vs 0.411 (Pro, first batch), 0.650 vs 0.647 (Pro, recollected), 0.661 vs 0.710 (Pro held-out), 0.645 vs 0.683 (SWE-rebench dev), −0.025 vs 0.097 (SWE-rebench held-out), −0.419 vs −0.375 (DeepSWE).
 
 ## 4. Why: two formulations, same answer
 
@@ -66,24 +66,26 @@ Held-out success by true state and action (`results/progress/*/REPORT.md`):
 
 ## 4b. DeepSWE (Nov 30): harder tasks, same answer, one new signal
 
-16 of the 20 screened DeepSWE tasks, collected with the same runner and actions on a longer schedule (60-step cap, decision points at 20 and 40 or an earlier submit, 20-step branches, 3 repeats). The other 4 tasks did not run: the API credit ran out twice. Sources: `results/deepswe/full/REPORT.md`, `results/progress/deepswe-full/REPORT.md`, `results/deepswe/full/rollback_check.json`.
+All 20 screened DeepSWE tasks, collected with the same runner and actions on a longer schedule (60-step cap, decision points at 20 and 40 or an earlier submit, 20-step branches, 3 repeats). Sources: `results/deepswe/full/REPORT.md`, `results/progress/deepswe-full/REPORT.md`, `results/deepswe/full/rollback_check.json`.
 
-- **This is the first dataset with real room above always-continue.** Always-continue 0.375 [0.12, 0.62], oracle 0.521; the paired interval for the oracle's lead is [+0.02, +0.29].
-- **Neither POMDP finds it.** Both score 0.375 at lambda = 0. With cost weighted they move to reset-context, which is cheap, and tie the best fixed rule (lambda = 3: 0.087 for both POMDPs and for always-reset).
-- **The tasks split three ways.** 6 are solved by continuing (abs, go-critic, mobly, pebble, query-persist, textual). 6 are never solved by any action in 26 to 29 graded states each (bandit-structured, happy-dom, optique, participle, prometheus, python-statemachine). 4 are solved only rarely, and only by actions that discard the current work:
+- **This is the first dataset with real room above always-continue.** Always-continue 0.433 [0.23, 0.65], oracle 0.567; the paired interval for the oracle's lead is [+0.03, +0.27].
+- **Neither POMDP finds it.** Both score 0.433 at lambda = 0. With cost weighted they move to reset-context, which is cheap, and tie the best fixed rule (lambda = 3: 0.086 for both POMDPs and for always-reset).
+- **The tasks split three ways.** 9 are solved by continuing (abs, boa, dynamodb-toolbox, go-critic, mobly, pebble, query-persist, textual, yjs). 6 are never solved by any action in 13 to 29 graded states each (bandit-structured, happy-dom, optique, participle, prometheus, python-statemachine). 5 are solved only rarely, and only by actions that discard the current work:
 
   | Task | Solved by | continue and reset, both points |
   |---|---|---|
   | bandit-incremental-cache-control | restart at step 40: 3 of 3 | 0 of 12 |
+  | drizzle-orm-window-function-builders | restart at step 20: 1 of 3; full restart: 1 of 3 at step 20, 1 of 3 at the early submit | 0 of 12 |
   | langchain-request-coalescing | restart at step 20: 2 of 3 | 0 of 12 |
   | goreleaser-retry-publish-auditing | restart at step 20: 1 of 3 | 0 of 12 |
   | kea-atomic-signal-selectors | full restart at the early submit: 1 of 3 | 0 of 12 |
 
-  On these four, a fresh attempt solves the task in 7 of 39 runs (restart and restart_full, both points), while continuing or resetting the context from the base trajectory never does (0 of 48). So the base trajectory can be a bad draw that more steps do not repair. The same restart succeeds at one decision point and fails at the other on the same task, so this is the success rate of a new attempt, not a property of the decision point.
-- **By measured state** (progress model): in "partial" (some hidden tests pass, 15 points), continue solves 0.07 and either restart 0.16. In "done", continue keeps it (1.00) and restart loses it (0.44).
-- **The observations do not separate the cases.** DeepSWE has no visible tests. The trajectory signals look the same when the work is wrong: the agent was still editing at 14 of 15 "partial" points and at 6 of 6 "done" points, and its last self-check passed at 9 of 15 "partial" points and 3 of 6 "done" points. A policy would need a signal for "this attempt is wrong", which neither observation model has.
-- **Rollback:** 15 points where it differs from restart; 0 wins, 14 ties, 1 loss.
-- **Caveats.** 16 tasks, one base trajectory each. The laptop slept twice during the first 5 tasks; 7 branches were in flight (abs: early-submit continue-r0, restart_full r0 and r1; pebble: cp20 reset_context-r0 and restart-r2; participle: cp20 restart_full-r2 and early-submit restart-r2). Only the two pebble branches could change a number. Partial and unfinished runs are in `runs/deepswe-full-incomplete/` (not committed).
+  On these five, a fresh attempt solves the task in 10 of 51 runs (restart and restart_full, both points), while continuing or resetting the context from the base trajectory never does (0 of 60). So the base trajectory can be a bad draw that more steps do not repair. The same restart succeeds at one decision point and fails at the other on the same task, so this is the success rate of a new attempt, not a property of the decision point.
+- **Two tasks need the whole budget.** On boa and dynamodb-toolbox nothing that keeps the work passes at step 20 (0 of 6 each), but continuing from step 40 passes 2 of 3 and 3 of 3. A restart at step 40 loses both (0 of 3 each). On boa a full restart at step 20 also passes 2 of 3.
+- **By measured state** (progress model): in "partial" (some hidden tests pass, 20 points), no action does well: continue 0.13, restart 0.13, full restart 0.15. In "done", continue keeps it (1.00) and restart loses it (0.38). With 16 tasks, restarts looked better than continue in "partial" (0.16 vs 0.07); the last four tasks removed that gap.
+- **The observations do not separate the cases.** DeepSWE has no visible tests. The trajectory signals look the same when the work is wrong: the agent was still editing at 19 of 20 "partial" points and at 7 of 7 "done" points, and its last self-check passed at 13 of 20 "partial" points and 4 of 7 "done" points. A policy would need a signal for "this attempt is wrong", which neither observation model has.
+- **Rollback:** 19 points where it differs from restart; 0 wins, 16 ties, 3 losses.
+- **Caveats.** 20 tasks, one base trajectory each. The collection ran in three parts because the API credit ran out twice; cut-off tasks were rerun from the start. The laptop slept twice during the first 5 tasks; 7 branches were in flight (abs: early-submit continue-r0, restart_full r0 and r1; pebble: cp20 reset_context-r0 and restart-r2; participle: cp20 restart_full-r2 and early-submit restart-r2). Only the two pebble branches could change a number. Partial and unfinished runs are in `runs/deepswe-full-incomplete/` (not committed).
 
 ## 5. Environment settings created fake "stuck" runs
 
@@ -109,7 +111,7 @@ So most of the first batch's 8-point oracle gap came from the environment, not f
 - DeepSWE base-only screen, Haiku 5.5, 20 median-sized tasks (`results/deepswe/screen-haiku/`, task list in `benchmark/deepswe/screen_tasks.txt`): **9 of 20 solved**. 712 calls, $2.58, 190 agent minutes (median 6 per task), amd64 under emulation. One run per task, no step cap that binds (18 to 64 calls), $0.50 cost stop hit once.
   - By language: Go 3 of 6, Python 2 of 6, TypeScript 3 of 6, JavaScript 0 of 1, Rust 1 of 1.
   - 19 of 20 runs ended with the agent submitting. So the agent believes it is done when it is not: of the 11 failures, 5 miss exactly one hidden test and 9 miss five or fewer; only 2 miss most of them (goreleaser 7 of 29, kea 2 of 12).
-- DeepSWE: 4 tasks not collected (drizzle-orm, dynamodb-toolbox, yjs, boa), about $7 of API credit. A second base trajectory per task would test the "bad draw" reading in section 4b.
+- DeepSWE: a second base trajectory per task would test the "bad draw" reading in section 4b (not run).
 - Commit the Nov 25 fairness audit.
 - `results/heldout/REPORT.md` (Nov 25) no longer reproduces byte for byte after the observation fix; check how much the numbers moved.
 - Fill in calls and cost for the SWE-rebench dev row.
