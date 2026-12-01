@@ -24,9 +24,9 @@ A measurement study. Because we branch every action from the same checkpoint, we
 
 ## What's left
 
-- [ ] Andres (or whoever has the SWE-bench Pro images): run `docs/STOPGRID_PLAN.md`. It measures stopping step by step, for about $1.
+- [ ] Andres (or whoever has the SWE-bench Pro images): run `docs/STOPGRID_PLAN.md`. It measures stopping step by step, for about $1. The config and analysis are ready; it's the run plus one command. Results by Wed Dec 2, 9 a.m., or we drop it.
 - [ ] Everyone: agree on the framing above.
 - [ ] Everyone: rewrite the report in your own words. Course policy allows AI-written code but not AI-written report text. `docs/final_report/final_report.pdf` is a complete AI draft to work from; it's watermarked so it can't be submitted by accident.
 - [ ] Everyone: confirm the contributions section, and update the AI disclosure to match how you wrote it.
-- [ ] Run `python3 docs/final_report/check_facts.py`, then submit on Gradescope by Fri Dec 4.
+- [ ] Run `python3 docs/final_report/presubmit.py` until it passes, then submit on Gradescope by Fri Dec 4.
 - [ ] Peer review by Fri Dec 11.

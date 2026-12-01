@@ -11,7 +11,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
 ## Current state (Nov 30)
 
 - **Headline:** knowing the agent's hidden state is worth ≈0 for choosing a recovery action, but real value for deciding when to stop, and the signals a controller can see barely detect "already done". See `docs/CONCLUSIONS.md`.
-- **Data collection:** finished for the recovery study. Spend is **$19.97** of the $30 cap (`spend/ledger.jsonl`; caps in `harness/config/pilot.toml`). One optional run is planned: `docs/STOPGRID_PLAN.md` (step-by-step stopping, about $1). It needs the machine with the SWE-bench Pro images.
+- **Data collection:** finished for the recovery study. Spend is **$19.97** of the $30 cap (`spend/ledger.jsonl`; caps in `harness/config/pilot.toml`). One optional run is planned: `docs/STOPGRID_PLAN.md` (step-by-step stopping, about $1). It needs the machine with the SWE-bench Pro images. Its config (`harness/config/stopgrid.toml`) and analysis (`policies/stopgrid.py`) are written and tested; only the run is left.
 - **Analyses** (all offline, each `python -m policies.<name>` → `results/<name>/`):
 
   | Module | Question |
@@ -22,8 +22,9 @@ This README is the single handoff doc. Update it at each milestone. Older handof
   | `structure` | actions at equal step budget (work preservation), harm from a solved state, 4k vs 32k, rescue rate |
   | `false_acceptance` | pre-registered (`docs/FALSE_ACCEPTANCE_PLAN.md`) penalty for accepting a wrong fix plus a flag action; negative |
   | `progress`, `report_nov25`, `heldout_eval` | the two fitted POMDPs vs baselines |
+  | `stopgrid` | step-by-step stopping (pre-registered in `docs/STOPGRID_PLAN.md`); waiting for the run |
 
-- **Final report:** a full AI-drafted reference is in `docs/final_report/` (IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first; `check_facts.py` enforces that.
+- **Final report:** a full AI-drafted reference is in `docs/final_report/` (IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first; `check_facts.py` enforces that. Before submitting, `python3 docs/final_report/presubmit.py` must pass: it fails while the watermark, draft markers, draft contributions or draft AI disclosure remain, if the body isn't 4–6 pages, or if `check_facts` fails.
 - **Frozen held-out report:** `results/heldout` predates the Nov 29 visible-tests fix (adf1873) and is kept as committed on purpose: it is the frozen-policy evaluation run once on Nov 24. Every other report runs on current code.
 - **Next deadlines:** final report **Fri Dec 4**, peer review **Fri Dec 11** (5 p.m. Pacific; confirm on Gradescope).
 
@@ -70,7 +71,7 @@ uv venv -p 3.12 ~/.cache/cs238/venvs/harness
 VIRTUAL_ENV=~/.cache/cs238/venvs/harness uv pip install mini-swe-agent==2.4.6 pytest==8.3.5
 PY=~/.cache/cs238/venvs/harness/bin/python
 
-$PY -m pytest -q harness/tests policies/tests --ignore=harness/tests/test_docker.py   # Nov 30 on macOS: 59 passed, 26 skipped (skips need Linux bubblewrap)
+$PY -m pytest -q harness/tests policies/tests docs/final_report --ignore=harness/tests/test_docker.py   # Nov 30 on macOS: 170 passed, 26 skipped (skips need Linux bubblewrap)
 $PY -m policies.report_nov25                    # status-update POMDP vs baselines -> results/nov25/ (see the report header for the swepro variants)
 $PY -m policies.heldout_eval                    # frozen-policy held-out evaluation
 $PY -m policies.headroom                        # cross-fit oracle, decomposition, failure causes -> results/headroom/
