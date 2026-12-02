@@ -147,7 +147,10 @@ def hindsight(t: Task, lam: float) -> int:
 
 def choose_rule(train: list[Task]) -> str | None:
     """On the training tasks: the rule with the largest mean saving whose success is at most
-    |MAX_LOSS| below the plain agent's; None (= plain agent) when no rule saves money."""
+    |MAX_LOSS| below the plain agent's; None (= plain agent) when no rule saves money or there are
+    no training tasks (a one-task dry run)."""
+    if not train:
+        return None
     best, best_saving = None, 1e-12
     for name, (sig, k) in RULES.items():
         d_s = mean(t.steps[rule_stop(t, sig, k)].solved - t.steps[plain(t)].solved for t in train)
@@ -254,6 +257,9 @@ def pomdp_stop(t: Task, m: StopModel, lam: float, V) -> int:
 def loto_pomdp(tasks: list[Task], lam: float) -> list[int]:
     out = []
     for i, t in enumerate(tasks):
+        if len(tasks) < 2:                                     # one-task dry run: nothing to fit on
+            out.append(plain(t))
+            continue
         m = fit(tasks[:i] + tasks[i + 1:])
         m.cap = max(m.cap, t.steps[-1].step)
         out.append(pomdp_stop(t, m, lam, values(m, lam)))

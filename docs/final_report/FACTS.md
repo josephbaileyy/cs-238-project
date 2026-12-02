@@ -13,6 +13,8 @@ Format: one fact per row. The **Value** column holds the exact string used in th
 | Team spend cap | $30 | `harness/config/pilot.toml` `max_total_cost_usd` |
 | Total logged spend, all stages (Dec 1, after DeepSWE) | $59.98 | `spend/ledger.jsonl` (sum of `cost_usd`) |
 | Logged calls (ledger rows, Dec 1) | 32,871 | `spend/ledger.jsonl` |
+| Total logged spend, all stages (Dec 2, after STOPGRID) | $60.52 | `spend/ledger.jsonl` (sum of `cost_usd`) |
+| Logged calls (ledger rows, Dec 2) | 33,337 | `spend/ledger.jsonl` |
 | DeepSWE collection spend (ledger rows with run_id deepswe*, incl. cut-off work) | $41.46 | `spend/ledger.jsonl` |
 | Spend cap (approved by Andres for DeepSWE, Nov 29; set for STOPGRID on Dec 1, team to confirm) | $100 | `harness/config/pilot.toml` `[deepswe.budget]`; `harness/config/stopgrid.toml` |
 | SWE-bench Pro dev tasks | 24 | `results/progress/swepro-hard2/REPORT.md` |
@@ -216,6 +218,25 @@ Andres's collection: 20 tasks, 60-step cap, decision points at steps 20 and 40, 
 | continue_to_end − restart_full where restart_full had more steps | -0.067 [-0.156, +0.000] (15 points) | "Continue vs full restart" |
 | Continue from a solved state | 1.000 (7 points) | "Continue vs full restart" |
 | Tasks only a fresh attempt solves; fresh-attempt passes there | 5; 10 of 51 distinct runs (continue/reset: 0 passes) | "Continue vs full restart" |
+
+## STOPGRID (added Dec 2; `results/stopgrid/REPORT.md`, `python -m policies.stopgrid`)
+
+Pre-registered in `docs/STOPGRID_PLAN.md` (analysis code committed Nov 30, before the data). The 24 SWE-bench Pro dev tasks, base run only, 30-step cap, held-out grade after every step, one run per task.
+
+| Fact | Value | Source |
+|---|---|---|
+| STOPGRID run | 466 calls, $0.54; 24 of 24 tasks complete | `spend/ledger.jsonl` (run_id stopgrid-*); PR #50 |
+| Pre-registered outcome | B: "done" isn't visible in the agent's signals; its own submit is the best stop available | "Decision (pre-registered)" |
+| Pass bar for the leave-one-task-out rule | success lower bound ≥ -0.042 and capture ≥ 0.25 | `docs/STOPGRID_PLAN.md`; `policies/stopgrid.py` |
+| Tasks solved at some step / solved when the plain agent ends / solved then broken | 17 / 17 / 0 (of 24) | "When tasks are solved" |
+| Share of spend after the first solved step (solved tasks) | 0.380 (38%) | "When tasks are solved" |
+| Plain agent: success, cost per task | 0.708, $0.0223 | "Stopping rules vs plain agent" |
+| Oracle stop (first solved step): success, cost per task | 0.708, $0.0161 | "Stopping rules vs plain agent" |
+| Perfect verifier: success, cost per task; saving | 0.708, $0.0104; 54% of spend | "Stopping rules vs plain agent"; "Decision" |
+| Rule chosen leave-one-task-out vs plain agent | success -0.042 [-0.125, +0.000]; saving $0.0005 per task; capture 0.084 | "Decision (pre-registered)" |
+| Stopping POMDP (leave-one-task-out), λ = 10, vs plain agent | success -0.125 [-0.250, +0.000]; capture 0.835 | "Stopping rules vs plain agent" |
+| Reward at λ = 10: plain agent / stopping POMDP / perfect verifier | 0.485 / 0.412 / 0.605 | "Reward by λ" |
+| Any of the 9 fixed rules passes the bar | no | "Decision (pre-registered)" |
 
 ## Citations (abstracts opened Nov 30)
 

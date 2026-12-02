@@ -11,7 +11,7 @@ python -m policies.structure           # actions at equal step budget, harm from
 python -m policies.false_acceptance    # reward - c*false acceptance + a flag action (pre-registered: docs/FALSE_ACCEPTANCE_PLAN.md) -> results/false_acceptance/
 python -m policies.voi                 # bound on any policy, value of perfect state info vs. observable signals, detectability -> results/voi/
 python -m policies.deepswe             # the analyses above on DeepSWE (60/20 schedule) -> results/deepswe/analysis/
-python -m policies.stopgrid            # step-by-step stopping, once runs/swepro-stopgrid exists (pre-registered: docs/STOPGRID_PLAN.md) -> results/stopgrid/
+python -m policies.stopgrid            # step-by-step stopping on runs/swepro-stopgrid (pre-registered: docs/STOPGRID_PLAN.md) -> results/stopgrid/
 ~/.cache/cs238/venvs/harness/bin/python -m pytest policies/tests -q     # ~40 s, no model calls
 ```
 
