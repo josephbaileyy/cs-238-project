@@ -4,7 +4,7 @@
 
 **Where to run:** on the machine that has the SWE-bench Pro `cs238n` Docker images (about 104 GB; probably Andres's Mac or the team VM). Jo's laptop doesn't have them.
 
-**Cost:** at most 720 Haiku calls, about $1 (the 32k runs' base trajectories extrapolate to about $0.70). Spend is $19.97 of the $30 cap, so no cap change is needed.
+**Cost:** at most 720 Haiku calls, about $1 (the 32k runs' base trajectories extrapolate to about $0.70). Logged spend is $59.98 after DeepSWE (Dec 1), so `stopgrid.toml` uses the $100 cumulative cap Andres approved for DeepSWE; with the old $30 cap the harness would refuse every call. The API key ran out of credit twice during DeepSWE: check the balance in the Anthropic Console before starting.
 
 **Time:** about 3–8 hours with 2 jobs. Grading every step is about 1.5 hours of that (from the 32k runs' grading times); the rest is model calls, visible tests and container starts. Start it by Tuesday morning to meet the kill rule.
 

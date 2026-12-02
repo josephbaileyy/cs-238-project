@@ -550,7 +550,9 @@ def fit_type(train: list, obsf, lam: float):
                     b2 = _norm({z: b[z] * nb.lik(z, "later", o) for z in TYPES})
                     cont += po * max(sum(b2[z] * val(z, s2, a) for z in TYPES) for a in acts(s2))
             q["continue"] = cont
-        return _argpref(q)
+        # A slot no training task reached (DeepSWE: one task submits before its first decision point,
+        # so first = last there): no estimates, so don't intervene.
+        return _argpref(q) if q else "continue"
     return decide
 
 

@@ -142,7 +142,8 @@ Reward = success - lambda * cost (USD per episode). Intervals: 95% bootstrap ove
 | stop-on-submit-and-visible-pass | 0.433 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reference:stop-on-visible-pass-naive | 0.433 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reset-at-last | 0.433 | 0.433 [0.23, 0.65] | 0.1447 | 2,804,001 | 0.000 |  |
-| **pomdp-exact** | 0.433 | 0.433 [0.23, 0.65] | 0.1657 | 2,995,959 | 0.000 | [+0.000, +0.000] |
+| accept-submit | 0.433 | 0.433 [0.23, 0.65] | 0.2171 | 3,464,674 | 0.000 |  |
+| **pomdp-exact** | 0.433 | 0.433 [0.23, 0.65] | 0.2281 | 3,565,855 | 0.000 | [+0.000, +0.000] |
 | **pomdp-qmdp** | 0.433 | 0.433 [0.23, 0.65] | 0.2281 | 3,565,855 | 0.000 | [+0.000, +0.000] |
 | fixed-restart_full | 0.350 | 0.350 [0.18, 0.53] | 0.1592 | 3,087,874 | 0.000 |  |
 | fixed-reset_context | 0.283 | 0.283 [0.12, 0.47] | 0.0658 | 1,395,921 | 0.000 |  |
@@ -152,7 +153,7 @@ Reward = success - lambda * cost (USD per episode). Intervals: 95% bootstrap ove
 | restart-after-2-failures | 0.183 | 0.183 [0.05, 0.33] | 0.1807 | 3,421,424 | 0.000 |  |
 | fixed-stop | 0.000 | 0.000 [0.00, 0.00] | 0.0473 | 896,924 | 0.000 |  |
 
-pomdp-exact choices: continue@early 11, reset_context@early 8, restart_full@early 1
+pomdp-exact choices: continue@early 19, restart_full@early 1
 
 ### lambda = 1
 
@@ -163,6 +164,7 @@ pomdp-exact choices: continue@early 11, reset_context@early 8, restart_full@earl
 | **pomdp-exact** | 0.289 | 0.433 [0.23, 0.65] | 0.1447 | 2,804,001 | 0.000 | [+0.000, +0.000] |
 | **pomdp-qmdp** | 0.289 | 0.433 [0.23, 0.65] | 0.1447 | 2,804,001 | 0.000 | [+0.000, +0.000] |
 | fixed-reset_context | 0.218 | 0.283 [0.12, 0.47] | 0.0658 | 1,395,921 | 0.000 |  |
+| accept-submit | 0.216 | 0.433 [0.23, 0.65] | 0.2171 | 3,464,674 | 0.000 |  |
 | always-continue | 0.207 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | stop-on-submit-and-visible-pass | 0.207 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reference:stop-on-visible-pass-naive | 0.207 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
@@ -189,6 +191,7 @@ pomdp-exact choices: reset_context@early 20
 | fixed-restart | -0.067 | 0.200 [0.08, 0.33] | 0.0891 | 1,772,925 | 0.000 |  |
 | fixed-restart_full | -0.128 | 0.350 [0.18, 0.53] | 0.1592 | 3,087,874 | 0.000 |  |
 | fixed-stop | -0.142 | 0.000 [0.00, 0.00] | 0.0473 | 896,924 | 0.000 |  |
+| accept-submit | -0.218 | 0.433 [0.23, 0.65] | 0.2171 | 3,464,674 | 0.000 |  |
 | always-continue | -0.247 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | stop-on-submit-and-visible-pass | -0.247 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reference:stop-on-visible-pass-naive | -0.247 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
@@ -211,6 +214,7 @@ pomdp-exact choices: reset_context@cp20 19, reset_context@early 1
 | reset-at-last | -1.014 | 0.433 [0.23, 0.65] | 0.1447 | 2,804,001 | 0.000 |  |
 | fixed-restart_full | -1.242 | 0.350 [0.18, 0.53] | 0.1592 | 3,087,874 | 0.000 |  |
 | restart-after-2-failures | -1.624 | 0.183 [0.05, 0.33] | 0.1807 | 3,421,424 | 0.000 |  |
+| accept-submit | -1.737 | 0.433 [0.23, 0.65] | 0.2171 | 3,464,674 | 0.000 |  |
 | always-continue | -1.833 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | stop-on-submit-and-visible-pass | -1.833 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reference:stop-on-visible-pass-naive | -1.833 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
@@ -232,6 +236,7 @@ pomdp-exact choices: reset_context@cp20 19, stop@early 1
 | reset-at-last | -3.908 | 0.433 [0.23, 0.65] | 0.1447 | 2,804,001 | 0.000 |  |
 | fixed-restart_full | -4.427 | 0.350 [0.18, 0.53] | 0.1592 | 3,087,874 | 0.000 |  |
 | restart-after-2-failures | -5.238 | 0.183 [0.05, 0.33] | 0.1807 | 3,421,424 | 0.000 |  |
+| accept-submit | -6.078 | 0.433 [0.23, 0.65] | 0.2171 | 3,464,674 | 0.000 |  |
 | always-continue | -6.366 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | stop-on-submit-and-visible-pass | -6.366 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reference:stop-on-visible-pass-naive | -6.366 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
@@ -253,6 +258,7 @@ pomdp-exact choices: stop@cp20 19, stop@early 1
 | reset-at-last | -14.038 | 0.433 [0.23, 0.65] | 0.1447 | 2,804,001 | 0.000 |  |
 | fixed-restart_full | -15.574 | 0.350 [0.18, 0.53] | 0.1592 | 3,087,874 | 0.000 |  |
 | restart-after-2-failures | -17.887 | 0.183 [0.05, 0.33] | 0.1807 | 3,421,424 | 0.000 |  |
+| accept-submit | -21.272 | 0.433 [0.23, 0.65] | 0.2171 | 3,464,674 | 0.000 |  |
 | always-continue | -22.230 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | stop-on-submit-and-visible-pass | -22.230 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |
 | reference:stop-on-visible-pass-naive | -22.230 | 0.433 [0.23, 0.65] | 0.2266 | 3,533,709 | 0.000 |  |

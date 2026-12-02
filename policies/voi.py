@@ -522,34 +522,38 @@ def reproduce(name: str, pols: dict, orc: dict, bound: dict) -> dict:
             ci = paired_ci(rewards(pols[k]["by_lambda"][L]["per_task"], lam), rewards(pols[B]["by_lambda"][L]["per_task"], lam))
             for a, b in zip(ci, row[k]["vs_best_baseline"]):
                 cmp(f"progress lambda={L} {k} interval vs best baseline", a, b)
-    cf = json.loads((REPO / "results" / "cost_frontier" / "results.json").read_text())[name]
-    for b, s in cf["baselines"].items():
-        cmp(f"cost_frontier {b} success", summ(b, "0.0")[0], s["success_fixed"])
-        cmp(f"cost_frontier {b} cost", summ(b, "0.0")[1], s["cost_usd"])
-    for k in ("pomdp-exact", "pomdp-qmdp", "progress-exact", "progress-qmdp"):
-        for lam in LAMBDAS:
-            L = str(lam)
-            cmp(f"cost_frontier {k} lambda={L} success", summ(k, L)[0], cf["fitted"][k][L]["success_fixed"])
-            cmp(f"cost_frontier {k} lambda={L} cost", summ(k, L)[1], cf["fitted"][k][L]["cost_usd"])
-    for L, row in cf["lambda_table"].items():
-        if float(L) not in LAMBDAS:
-            continue
-        lam = float(L)
-        if row["best_baseline"] != bound["all"][L]["best_baseline"]:
-            errs.append(f"{name} lambda={L}: best baseline {bound['all'][L]['best_baseline']} != cost_frontier {row['best_baseline']}")
-        n += 1
-        cmp(f"cost_frontier lambda={L} best baseline reward", bound["all"][L]["B"], row["best_baseline_reward"])
-        cmp(f"cost_frontier lambda={L} always-continue reward", bound["all"][L]["AC"], row["baselines"]["always-continue"])
-        cmp(f"cost_frontier lambda={L} oracle reward", bound["all"][L]["in_sample"], row["oracle"])
-        for k in ("pomdp-exact", "pomdp-qmdp"):
-            ci = paired_ci(rewards(pols[k]["by_lambda"][L]["per_task"], lam),
-                           rewards(pols[row["best_baseline"]]["by_lambda"][L]["per_task"], lam))
-            for a, b in zip(ci, row[k]["vs_best_baseline"]):
-                cmp(f"cost_frontier lambda={L} {k} interval vs best baseline", a, b)
-    h = json.loads((REPO / "results" / "headroom" / "results.json").read_text())["headroom"][name]["means"]
-    cmp("headroom always-continue (lambda 0)", bound["all"]["0.0"]["AC"], h["always_continue"])
-    cmp("headroom in-sample oracle (lambda 0)", bound["all"]["0.0"]["in_sample"], h["oracle_in_sample"])
-    cmp("headroom cross-fit oracle (lambda 0)", bound["all"]["0.0"]["cross_fit"], h["oracle_cross_fit"])
+    # Datasets outside the committed cost_frontier / headroom results (DeepSWE, Dec 1) skip those checks.
+    cf = json.loads((REPO / "results" / "cost_frontier" / "results.json").read_text()).get(name)
+    if cf is not None:
+        for b, s in cf["baselines"].items():
+            cmp(f"cost_frontier {b} success", summ(b, "0.0")[0], s["success_fixed"])
+            cmp(f"cost_frontier {b} cost", summ(b, "0.0")[1], s["cost_usd"])
+        for k in ("pomdp-exact", "pomdp-qmdp", "progress-exact", "progress-qmdp"):
+            for lam in LAMBDAS:
+                L = str(lam)
+                cmp(f"cost_frontier {k} lambda={L} success", summ(k, L)[0], cf["fitted"][k][L]["success_fixed"])
+                cmp(f"cost_frontier {k} lambda={L} cost", summ(k, L)[1], cf["fitted"][k][L]["cost_usd"])
+        for L, row in cf["lambda_table"].items():
+            if float(L) not in LAMBDAS:
+                continue
+            lam = float(L)
+            if row["best_baseline"] != bound["all"][L]["best_baseline"]:
+                errs.append(f"{name} lambda={L}: best baseline {bound['all'][L]['best_baseline']} != cost_frontier {row['best_baseline']}")
+            n += 1
+            cmp(f"cost_frontier lambda={L} best baseline reward", bound["all"][L]["B"], row["best_baseline_reward"])
+            cmp(f"cost_frontier lambda={L} always-continue reward", bound["all"][L]["AC"], row["baselines"]["always-continue"])
+            cmp(f"cost_frontier lambda={L} oracle reward", bound["all"][L]["in_sample"], row["oracle"])
+            for k in ("pomdp-exact", "pomdp-qmdp"):
+                ci = paired_ci(rewards(pols[k]["by_lambda"][L]["per_task"], lam),
+                               rewards(pols[row["best_baseline"]]["by_lambda"][L]["per_task"], lam))
+                for a, b in zip(ci, row[k]["vs_best_baseline"]):
+                    cmp(f"cost_frontier lambda={L} {k} interval vs best baseline", a, b)
+    h = json.loads((REPO / "results" / "headroom" / "results.json").read_text())["headroom"].get(name)
+    if h is not None:
+        h = h["means"]
+        cmp("headroom always-continue (lambda 0)", bound["all"]["0.0"]["AC"], h["always_continue"])
+        cmp("headroom in-sample oracle (lambda 0)", bound["all"]["0.0"]["in_sample"], h["oracle_in_sample"])
+        cmp("headroom cross-fit oracle (lambda 0)", bound["all"]["0.0"]["cross_fit"], h["oracle_cross_fit"])
     # the in-sample oracle here equals policies.pomdp.oracle task by task
     d = data(name)
     for lam in LAMBDAS:

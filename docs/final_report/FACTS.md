@@ -11,6 +11,10 @@ Format: one fact per row. The **Value** column holds the exact string used in th
 | Total logged spend, all stages (Nov 30) | $19.97 | `spend/ledger.jsonl` (sum of `cost_usd`) |
 | Logged calls (ledger rows, Nov 30) | 21,597 | `spend/ledger.jsonl` |
 | Team spend cap | $30 | `harness/config/pilot.toml` `max_total_cost_usd` |
+| Total logged spend, all stages (Dec 1, after DeepSWE) | $59.98 | `spend/ledger.jsonl` (sum of `cost_usd`) |
+| Logged calls (ledger rows, Dec 1) | 32,871 | `spend/ledger.jsonl` |
+| DeepSWE collection spend (ledger rows with run_id deepswe*, incl. cut-off work) | $41.46 | `spend/ledger.jsonl` |
+| Spend cap (approved by Andres for DeepSWE, Nov 29; set for STOPGRID on Dec 1, team to confirm) | $100 | `harness/config/pilot.toml` `[deepswe.budget]`; `harness/config/stopgrid.toml` |
 | SWE-bench Pro dev tasks | 24 | `results/progress/swepro-hard2/REPORT.md` |
 | SWE-bench Pro held-out tasks | 5 | `results/progress/swepro-heldout/REPORT.md` |
 | SWE-rebench dev tasks | 24 | `results/progress/nov25-dev/REPORT.md` |
@@ -190,6 +194,28 @@ Reward R = S − c·FA − λ·cost; flag: S = FA = 0. Dev order nov25-dev / swe
 | POMDP's leave-one-out P̂ at the last point: AUC; share of last points with P̂ < 1/2 | 0.516, 0.436, 0.773; 0.04, 0.29, 0.00 | false_acceptance "Bottom line" and "Can run-time signals estimate P" |
 | Secondary tally | S1 POMDP+flag vs best baseline (dev): 1 of 79 above 0, 14 below; S2 rules vs best baseline (dev): 6 of 360 above 0, 173 below | false_acceptance "Multiple-comparisons tally" |
 | Origin of the hypothesis | a post-hoc look at SWE-bench Pro 4k (disclosed in the plan) | false_acceptance header; plan "Where the hypothesis came from" |
+
+## DeepSWE (added Dec 1; `results/deepswe/analysis/REPORT.md`, `python -m policies.deepswe`)
+
+Andres's collection: 20 tasks, 60-step cap, decision points at steps 20 and 40, 20-step branches, no visible tests. Kept apart from the five datasets above.
+
+| Fact | Value | Source |
+|---|---|---|
+| DeepSWE tasks / decision points | 20 / 39 | header |
+| Always-continue success (λ = 0) | 0.433 | "Bound on any policy" |
+| In-sample oracle / cross-fit oracle / cross-fit with ties to continue | 0.567 / 0.433 / 0.500 | "Bound on any policy" |
+| In-sample oracle − always-continue | +0.133 [+0.033, +0.267] | "Bound on any policy" |
+| Cross-fit oracle − always-continue | +0.000 [-0.117, +0.150] | "Bound on any policy" |
+| Tasks where every action fails everywhere | 6 of 20 | "Bound on any policy" |
+| Perfect state info, recovery, λ = 0 | -0.083 [-0.217, +0.000] | "Value of perfect state information" |
+| Perfect state info, stopping, λ = 1 / λ = 3 | -0.010 [-0.096, +0.045] / +0.192 [-0.001, +0.374] | "Value of perfect state information" |
+| Always-continue mean cost per task | $0.227 | "Value of perfect state information" |
+| States at decision points | done 7, partial 20, none 6, broken 6 | "Value of perfect state information" |
+| "done" detection, naive Bayes out-of-sample AUC | 0.73 [0.63, 0.86] (5 done of 31 points) | "Detecting already done" |
+| continue_to_end − restart_full, equal horizon | +0.264 [+0.056, +0.486] (24 points, 12 tasks) | "Continue vs full restart" |
+| continue_to_end − restart_full where restart_full had more steps | -0.067 [-0.156, +0.000] (15 points) | "Continue vs full restart" |
+| Continue from a solved state | 1.000 (7 points) | "Continue vs full restart" |
+| Tasks only a fresh attempt solves; fresh-attempt passes there | 5; 10 of 51 distinct runs (continue/reset: 0 passes) | "Continue vs full restart" |
 
 ## Citations (abstracts opened Nov 30)
 

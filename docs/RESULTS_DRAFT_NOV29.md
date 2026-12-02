@@ -66,10 +66,10 @@ Held-out success by true state and action (`results/progress/*/REPORT.md`):
 
 ## 4b. DeepSWE (Nov 30): harder tasks, same answer, one new signal
 
-All 20 screened DeepSWE tasks, collected with the same runner and actions on a longer schedule (60-step cap, decision points at 20 and 40 or an earlier submit, 20-step branches, 3 repeats). Sources: `results/deepswe/full/REPORT.md`, `results/progress/deepswe-full/REPORT.md`, `results/deepswe/full/rollback_check.json`.
+All 20 screened DeepSWE tasks, collected with the same runner and actions on a longer schedule (60-step cap, decision points at 20 and 40 or an earlier submit, 20-step branches, 3 repeats). Sources: `results/deepswe/full/REPORT.md`, `results/progress/deepswe-full/REPORT.md`, `results/deepswe/full/rollback_check.json`, `results/deepswe/analysis/REPORT.md` (Dec 1). Dec 1: both POMDP reports were regenerated after a fix (the POMDPs assumed 10-step branches, so they treated step 40 as having another decision point after it); success is unchanged, and at λ = 0 they now continue at step 40 instead of resetting.
 
-- **This is the first dataset with real room above always-continue.** Always-continue 0.433 [0.23, 0.65], oracle 0.567; the paired interval for the oracle's lead is [+0.03, +0.27].
-- **Neither POMDP finds it.** Both score 0.433 at lambda = 0. With cost weighted they move to reset-context, which is cheap, and tie the best fixed rule (lambda = 3: 0.086 for both POMDPs and for always-reset).
+- **The room above always-continue is in-sample only** (corrected Dec 1, `results/deepswe/analysis/REPORT.md`). Always-continue 0.433 [0.23, 0.65]; the in-sample oracle (choose and score on the same repeats) 0.567, lead +0.133 [+0.033, +0.267]. Choosing on two repeats and scoring on the third (cross-fit, as in `results/headroom`) gives 0.433, a lead of +0.000 [-0.117, +0.150]. So, as on the other datasets, no policy can be shown to beat always-continue here.
+- **Neither POMDP beats always-continue.** Both score 0.433 at lambda = 0. With cost weighted they move to reset-context, which is cheap, and tie the best fixed rule (lambda = 3: 0.086 for both POMDPs and for always-reset).
 - **The tasks split three ways.** 9 are solved by continuing (abs, boa, dynamodb-toolbox, go-critic, mobly, pebble, query-persist, textual, yjs). 6 are never solved by any action in 13 to 29 graded states each (bandit-structured, happy-dom, optique, participle, prometheus, python-statemachine). 5 are solved only rarely, and only by actions that discard the current work:
 
   | Task | Solved by | continue and reset, both points |

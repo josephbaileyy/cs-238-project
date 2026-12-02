@@ -113,6 +113,7 @@ class Episode:
     checkpoints: list[dict]                       # decision points, base-trajectory order
     outcomes: dict[tuple[str, str], list[Outcome]]  # (decision point, action) -> repeats
     base_entries: list[dict]                      # ledger entries of the base trajectory
+    branch_steps: int = 10                        # [schedule] branch_steps (20 on DeepSWE)
 
     @classmethod
     def load(cls, run_dir: Path, supplements=()) -> "Episode":
@@ -159,7 +160,8 @@ class Episode:
         outcomes = defaultdict(list)
         for r in sorted(rows, key=lambda r: r["repeat"]):
             outcomes[(r["decision_point"], r["action"])].append(resolve(r))
-        return cls(run_dir, manifest["task_id"], manifest["schedule"]["step_cap"], cps, dict(outcomes), base)
+        return cls(run_dir, manifest["task_id"], manifest["schedule"]["step_cap"], cps, dict(outcomes), base,
+                   manifest["schedule"].get("branch_steps", 10))
 
     def observation(self, i: int, history: tuple) -> Observation:
         cp = self.checkpoints[i]
@@ -171,7 +173,7 @@ class Episode:
                            visible_failed=counts.get("failed", 0) + counts.get("error", 0),
                            tokens_so_far=_tokens([e for e in self.base_entries if e["step"] <= cp["step"]]),
                            history=history, visible_passed=counts.get("passed", -1),
-                           visible_tests=has_visible_tests(vis))
+                           visible_tests=has_visible_tests(vis), branch_steps=self.branch_steps)
 
 
 def rollout(policy: Policy, ep: Episode) -> dict:
