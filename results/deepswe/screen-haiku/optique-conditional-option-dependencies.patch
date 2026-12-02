@@ -1,0 +1,1007 @@
+diff --git a/CHANGES.md b/CHANGES.md
+index 57292aa..1f14047 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -10,6 +10,34 @@ To be released.
+ 
+ ### @optique/core
+ 
++ -  Added conditional option dependencies, so an option can depend on the
++    presence or value of other options.  Dependencies are declared with the
++    `dependsOn` option of `option()`, or with the new `requiredWhen()`,
++    `optionalWhen()`, and `conditionalOption()` helpers exported from
++    `@optique/core/primitives`:
++
++    ~~~~ typescript
++    import { object } from "@optique/core/constructs";
++    import { option, requiredWhen } from "@optique/core/primitives";
++    import { choice, string } from "@optique/core/valueparser";
++
++    const parser = object({
++      format: option("--format", choice(["json", "text"])),
++      output: requiredWhen(
++        { option: "--format", value: "json" },
++        "--output",
++        string(),
++      ),
++    });
++    ~~~~
++
++    A dependency refers to another option by its object key or CLI flag name.
++    It is satisfied when the referenced option is truthy, or equals `value` when
++    `value` is given.  Compound `anyOf` and `allOf` conditions are also
++    supported.  While a dependency is unsatisfied, the dependent option is
++    hidden from help and completion, unless it is required, in which case
++    supplying it is an error.
++
+  -  Added annotations system for passing runtime context to parsers. This allows
+     parsers to access external runtime data during both `parse()` and
+     `complete()` phases, enabling use cases like config file fallbacks,
+diff --git a/packages/core/src/constructs.ts b/packages/core/src/constructs.ts
+index 0f6d5f5..f792c50 100644
+--- a/packages/core/src/constructs.ts
++++ b/packages/core/src/constructs.ts
+@@ -1,7 +1,11 @@
+ import {
++  collectOptionNames,
++  type DependencyEvaluation,
+   type DeferredParseState,
+   dependencyId,
+   DependencyRegistry,
++  evaluateDependsOn,
++  findDependsOn,
+   isDeferredParseState,
+   isDependencySourceState,
+   isPendingDependencySourceState,
+@@ -15,6 +19,8 @@ import {
+   type Message,
+   message,
+   optionName as eOptionName,
++  optionNames as eOptionNames,
++  value as eValue,
+   values,
+ } from "./message.ts";
+ import type {
+@@ -63,6 +69,8 @@ import {
+   extractArgumentMetavars,
+   extractCommandNames,
+   extractOptionNames,
++  type DependsOnConfig,
++  type OptionName,
+   type Usage,
+   type UsageTerm,
+ } from "./usage.ts";
+@@ -2079,12 +2087,45 @@ export interface ObjectErrorOptions {
+  * Internal sync helper for object suggest functionality.
+  * @internal
+  */
++/**
++ * Builds the error reported when an option is supplied while the option(s) it
++ * depends on are not satisfied.
++ * @internal
++ */
++function createRequiresOptionError(
++  dependentNames: readonly string[],
++  dependentLabel: string,
++  evaluation: DependencyEvaluation,
++): Message {
++  const clauses: Message[] = evaluation.unsatisfied.map((clause) =>
++    clause.hasValue
++      ? message`${eOptionName(clause.name)} with value ${
++        eValue(String(clause.value))
++      }`
++      : message`${eOptionName(clause.name)}`
++  );
++  let joined: Message = clauses[0];
++  for (let i = 1; i < clauses.length; i++) {
++    joined = evaluation.disjunctive
++      ? message`${joined} or ${clauses[i]}`
++      : message`${joined} and ${clauses[i]}`;
++  }
++  const subject = dependentNames.length > 0
++    ? message`${eOptionNames(dependentNames)}`
++    : message`${dependentLabel}`;
++  return message`${subject} requires option ${joined}.`;
++}
++
+ function* suggestObjectSync<
+   T extends { readonly [key: string | symbol]: Parser<Mode, unknown, unknown> },
+ >(
+   context: ParserContext<{ readonly [K in keyof T]: unknown }>,
+   prefix: string,
+   parserPairs: [string | symbol, Parser<"sync", unknown, unknown>][],
++  isHiddenField: (
++    field: string | symbol,
++    state: unknown,
++  ) => boolean = () => false,
+ ): Generator<Suggestion> {
+   // Build dependency registry from all parsed fields
+   const registry = context.dependencyRegistry instanceof DependencyRegistry
+@@ -2128,6 +2169,7 @@ function* suggestObjectSync<
+   // Default behavior: try getting suggestions from each parser
+   const suggestions: Suggestion[] = [];
+   for (const [field, parser] of parserPairs) {
++    if (isHiddenField(field, context.state)) continue;
+     const fieldState = (context.state && typeof context.state === "object" &&
+         field in context.state)
+       ? (context.state as Record<string | symbol, unknown>)[field]
+@@ -2154,6 +2196,10 @@ async function* suggestObjectAsync<
+   context: ParserContext<{ readonly [K in keyof T]: unknown }>,
+   prefix: string,
+   parserPairs: readonly [string | symbol, Parser<Mode, unknown, unknown>][],
++  isHiddenField: (
++    field: string | symbol,
++    state: unknown,
++  ) => boolean = () => false,
+ ): AsyncGenerator<Suggestion> {
+   // Build dependency registry from all parsed fields
+   const registry = context.dependencyRegistry instanceof DependencyRegistry
+@@ -2197,6 +2243,7 @@ async function* suggestObjectAsync<
+   // Default behavior: try getting suggestions from each parser
+   const suggestions: Suggestion[] = [];
+   for (const [field, parser] of parserPairs) {
++    if (isHiddenField(field, context.state)) continue;
+     const fieldState = (context.state && typeof context.state === "object" &&
+         field in context.state)
+       ? (context.state as Record<string | symbol, unknown>)[field]
+@@ -2660,6 +2707,166 @@ export function object<
+     ? "async"
+     : "sync";
+ 
++  // Conditional option dependencies.  Dependency metadata is read from the
++  // usage terms of each field so that it survives wrappers such as
++  // withDefault().  Flag names referenced by `dependsOn.option` are mapped to
++  // the parser object keys that own them.
++  const fieldSet = new Set<string | symbol>(parserKeys as (string | symbol)[]);
++  const fieldDependsOn = new Map<string | symbol, DependsOnConfig>();
++  const fieldOptionNames = new Map<string | symbol, OptionName[]>();
++  const flagToField = new Map<string, string | symbol>();
++  for (const [rawField, parser] of parserPairs) {
++    const field = rawField as string | symbol;
++    const names = collectOptionNames(parser.usage);
++    fieldOptionNames.set(field, names);
++    for (const name of names) {
++      if (!flagToField.has(name)) flagToField.set(name, field);
++    }
++    const dependsOn = findDependsOn(parser.usage);
++    if (dependsOn !== undefined) fieldDependsOn.set(field, dependsOn);
++  }
++  const hasDependencies = fieldDependsOn.size > 0;
++
++  const resolveDependencyField = (
++    reference: string,
++  ): string | symbol | undefined =>
++    fieldSet.has(reference) ? reference : flagToField.get(reference);
++
++  const fieldDisplayName = (field: string | symbol): string =>
++    fieldOptionNames.get(field)?.[0] ?? String(field);
++
++  // Completes a field's state synchronously for dependency checks.  Undefined
++  // states are never completed, and async parsers are treated as unknown.
++  const completeValueSync = (
++    field: string | symbol,
++    fieldState: unknown,
++  ): unknown => {
++    if (fieldState === undefined) return undefined;
++    const parser = parsers[field as keyof T] as Parser<Mode, unknown, unknown>;
++    if (parser.$mode === "async") return undefined;
++    const result = (parser as Parser<"sync", unknown, unknown>).complete(
++      fieldState,
++    );
++    return result.success ? result.value : undefined;
++  };
++
++  const isExplicitlyProvided = (
++    field: string | symbol,
++    fieldState: unknown,
++  ): boolean =>
++    fieldState !== undefined &&
++    fieldState !== parsers[field as keyof T].initialState;
++
++  // Evaluates the dependency of a field, if it has one.
++  const evaluateFieldDependency = (
++    field: string | symbol,
++    stateOf: (target: string | symbol) => unknown,
++    valueOf: (target: string | symbol) => unknown = (target) =>
++      completeValueSync(target, stateOf(target)),
++  ): DependencyEvaluation | undefined => {
++    const dependsOn = fieldDependsOn.get(field);
++    if (dependsOn === undefined) return undefined;
++    return evaluateDependsOn(dependsOn, (reference) => {
++      const target = resolveDependencyField(reference);
++      if (target === undefined) return undefined;
++      return {
++        name: fieldDisplayName(target),
++        value: valueOf(target),
++        explicit: isExplicitlyProvided(target, stateOf(target)),
++      };
++    });
++  };
++
++  // Whether a field should be hidden from help and completion because its
++  // dependency is unsatisfied and it is not required.
++  const isHiddenByDependency = (
++    field: string | symbol,
++    stateOf: (target: string | symbol) => unknown,
++    valueOf?: (target: string | symbol) => unknown,
++  ): boolean => {
++    const evaluation = evaluateFieldDependency(field, stateOf, valueOf);
++    if (evaluation === undefined || evaluation.satisfied) return false;
++    return !fieldDependsOn.get(field)?.required;
++  };
++
++  // Field states from a raw object state, falling back to initial states.
++  const rawStateOf = (rawState: unknown) =>
++    (field: string | symbol): unknown =>
++      (rawState && typeof rawState === "object" && field in rawState)
++        ? (rawState as Record<string | symbol, unknown>)[field]
++        : parsers[field as keyof T].initialState;
++
++  const isHiddenDependentField = (
++    field: string | symbol,
++    rawState: unknown,
++  ): boolean => {
++    if (!hasDependencies) return false;
++    return isHiddenByDependency(field, rawStateOf(rawState));
++  };
++
++  // Whether a field may be absent without error: it was not explicitly
++  // provided, and either its dependency is unsatisfied or it is not required.
++  // Such fields are skipped when checking completion.
++  const isOptionalAbsentField = (
++    field: string | symbol,
++    rawState: unknown,
++  ): boolean => {
++    if (!hasDependencies) return false;
++    const dependsOn = fieldDependsOn.get(field);
++    if (dependsOn === undefined) return false;
++    const stateOf = rawStateOf(rawState);
++    if (isExplicitlyProvided(field, stateOf(field))) return false;
++    const evaluation = evaluateFieldDependency(field, stateOf);
++    return evaluation !== undefined &&
++      (!evaluation.satisfied || !dependsOn.required);
++  };
++
++  // Applies dependency rules to the completed fields.  Returns an error when:
++  // - a required dependent option is absent while its dependency is satisfied,
++  // - a supplied dependent option is used while its dependency is unsatisfied
++  //   and the option is required or the dependee was explicitly falsy.
++  // Failures of absent dependent fields that may be omitted are ignored.
++  const finalizeDependencies = (
++    state: unknown,
++    result: Record<string | symbol, unknown>,
++    deferredErrors: Map<string | symbol, Message>,
++  ): Message | undefined => {
++    if (!hasDependencies) return undefined;
++    const stateOf = rawStateOf(state);
++    for (const field of parserKeys) {
++      const fieldKey = field as string | symbol;
++      const dependsOn = fieldDependsOn.get(fieldKey);
++      if (dependsOn === undefined) continue;
++      const evaluation = evaluateFieldDependency(
++        fieldKey,
++        stateOf,
++        (target) => result[target],
++      )!;
++      const provided = isExplicitlyProvided(fieldKey, stateOf(fieldKey));
++      const error = deferredErrors.get(fieldKey);
++      if (!provided) {
++        if (evaluation.satisfied && dependsOn.required) {
++          if (error !== undefined) return error;
++        } else if (error !== undefined) {
++          // The option may be omitted here, so its failure does not matter.
++          result[fieldKey] = undefined;
++        }
++        continue;
++      }
++      if (!evaluation.satisfied) {
++        if (dependsOn.required || evaluation.explicitFalsy) {
++          return createRequiresOptionError(
++            (fieldOptionNames.get(fieldKey) ?? []).map(String),
++            String(fieldKey),
++            evaluation,
++          );
++        }
++      }
++      if (error !== undefined) return error;
++    }
++    return undefined;
++  };
++
+   // Helper function for sync parsing of a single field
+   type ParseResult = ParserResult<{ readonly [K in keyof T]: unknown }>;
+   const getInitialError = (
+@@ -2766,6 +2973,9 @@ export function object<
+               field as string | symbol
+             ]
+             : parser.initialState;
++        if (isOptionalAbsentField(field as string | symbol, context.state)) {
++          continue;
++        }
+         const completeResult = (parser as Parser<"sync", unknown, unknown>)
+           .complete(fieldState);
+         if (!completeResult.success) {
+@@ -2855,6 +3065,9 @@ export function object<
+               field as string | symbol
+             ]
+             : parser.initialState;
++        if (isOptionalAbsentField(field as string | symbol, context.state)) {
++          continue;
++        }
+         const completeResult = await parser.complete(fieldState);
+         if (!completeResult.success) {
+           allCanComplete = false;
+@@ -2973,6 +3186,7 @@ export function object<
+           const result: { [K in keyof T]: T[K]["$valueType"][number] } =
+             // deno-lint-ignore no-explicit-any
+             {} as any;
++          const deferredErrors = new Map<string | symbol, Message>();
+           for (const field of parserKeys) {
+             const fieldKey = field as string | symbol;
+             const fieldResolvedState =
+@@ -2993,6 +3207,8 @@ export function object<
+               if (depResult.success) {
+                 (result as Record<string | symbol, unknown>)[fieldKey] =
+                   depResult.value;
++              } else if (fieldDependsOn.has(fieldKey)) {
++                deferredErrors.set(fieldKey, depResult.error);
+               } else {
+                 return { success: false as const, error: depResult.error };
+               }
+@@ -3003,8 +3219,18 @@ export function object<
+             if (valueResult.success) {
+               (result as Record<string | symbol, unknown>)[fieldKey] =
+                 valueResult.value;
++            } else if (fieldDependsOn.has(fieldKey)) {
++              deferredErrors.set(fieldKey, valueResult.error);
+             } else return { success: false as const, error: valueResult.error };
+           }
++          const dependencyError = finalizeDependencies(
++            state,
++            result as Record<string | symbol, unknown>,
++            deferredErrors,
++          );
++          if (dependencyError !== undefined) {
++            return { success: false as const, error: dependencyError };
++          }
+           return { success: true as const, value: result };
+         },
+         async () => {
+@@ -3077,6 +3303,7 @@ export function object<
+           const result: { [K in keyof T]: T[K]["$valueType"][number] } =
+             // deno-lint-ignore no-explicit-any
+             {} as any;
++          const deferredErrors = new Map<string | symbol, Message>();
+           for (const field of parserKeys) {
+             const fieldKey = field as string | symbol;
+             const fieldResolvedState =
+@@ -3093,6 +3320,8 @@ export function object<
+               if (depResult.success) {
+                 (result as Record<string | symbol, unknown>)[fieldKey] =
+                   depResult.value;
++              } else if (fieldDependsOn.has(fieldKey)) {
++                deferredErrors.set(fieldKey, depResult.error);
+               } else {
+                 return { success: false as const, error: depResult.error };
+               }
+@@ -3103,8 +3332,18 @@ export function object<
+             if (valueResult.success) {
+               (result as Record<string | symbol, unknown>)[fieldKey] =
+                 valueResult.value;
++            } else if (fieldDependsOn.has(fieldKey)) {
++              deferredErrors.set(fieldKey, valueResult.error);
+             } else return { success: false as const, error: valueResult.error };
+           }
++          const dependencyError = finalizeDependencies(
++            state,
++            result as Record<string | symbol, unknown>,
++            deferredErrors,
++          );
++          if (dependencyError !== undefined) {
++            return { success: false as const, error: dependencyError };
++          }
+           return { success: true as const, value: result };
+         },
+       );
+@@ -3120,13 +3359,19 @@ export function object<
+             string | symbol,
+             Parser<"sync", unknown, unknown>,
+           ][];
+-          return suggestObjectSync(context, prefix, syncParserPairs);
++          return suggestObjectSync(
++            context,
++            prefix,
++            syncParserPairs,
++            isHiddenDependentField,
++          );
+         },
+         () =>
+           suggestObjectAsync(
+             context,
+             prefix,
+             parserPairs as [string | symbol, Parser<Mode, unknown, unknown>][],
++            isHiddenDependentField,
+           ),
+       );
+     },
+@@ -3135,6 +3380,16 @@ export function object<
+       defaultValue?: { readonly [K in keyof T]: unknown },
+     ) {
+       const fragments = parserPairs.flatMap(([field, p]) => {
++        if (
++          hasDependencies &&
++          isHiddenByDependency(
++            field as string | symbol,
++            (target) =>
++              state.kind === "available" ? state.state[target] : undefined,
++          )
++        ) {
++          return [];
++        }
+         const fieldState: DocState<unknown> = state.kind === "unavailable"
+           ? { kind: "unavailable" }
+           : { kind: "available", state: state.state[field] };
+diff --git a/packages/core/src/dependency.ts b/packages/core/src/dependency.ts
+index 0787472..99a16f6 100644
+--- a/packages/core/src/dependency.ts
++++ b/packages/core/src/dependency.ts
+@@ -2,6 +2,12 @@ import { type Message, message } from "./message.ts";
+ import type { NonEmptyString } from "./nonempty.ts";
+ import type { Mode, Suggestion } from "./parser.ts";
+ import type { DependencyRegistryLike } from "./registry-types.ts";
++import type {
++  DependencyCondition,
++  DependsOnConfig,
++  OptionName,
++  UsageTerm,
++} from "./usage.ts";
+ import type { ValueParser, ValueParserResult } from "./valueparser.ts";
+ 
+ /**
+@@ -1744,3 +1750,190 @@ export function formatDependencyError(error: DependencyError): Message {
+       return [{ type: "text" as const, text: `Circular dependency detected.` }];
+   }
+ }
++
++/**
++ * The value of a referenced option, as seen by a dependency check.
++ * @internal
++ */
++export interface DependencyTarget {
++  /**
++   * The user-facing name of the referenced option (its first CLI flag name
++   * when available, otherwise the reference itself).
++   */
++  readonly name: string;
++  /**
++   * The completed value of the referenced option.
++   */
++  readonly value: unknown;
++  /**
++   * Whether the referenced option was explicitly provided by the user (as
++   * opposed to being absent and falling back to its default).
++   */
++  readonly explicit: boolean;
++}
++
++/**
++ * A single clause of a dependency check that was not satisfied.
++ * @internal
++ */
++export interface UnsatisfiedDependencyClause {
++  readonly name: string;
++  readonly hasValue: boolean;
++  readonly value?: unknown;
++}
++
++/**
++ * The outcome of evaluating a {@link DependsOnConfig}.
++ * @internal
++ */
++export interface DependencyEvaluation {
++  /** Whether the dependency is satisfied. */
++  readonly satisfied: boolean;
++  /**
++   * Whether the dependency is unsatisfied because a referenced option was
++   * explicitly provided with a falsy value.
++   */
++  readonly explicitFalsy: boolean;
++  /** The clauses that were not satisfied. */
++  readonly unsatisfied: readonly UnsatisfiedDependencyClause[];
++  /**
++   * Whether the unsatisfied clauses are joined by "or" (`anyOf`) rather than
++   * "and".
++   */
++  readonly disjunctive: boolean;
++}
++
++/**
++ * Evaluates a {@link DependsOnConfig} against the referenced options.
++ *
++ * - A condition with a `value` is satisfied when the referenced option equals
++ *   that value.  Without a `value` it is satisfied when the referenced option
++ *   is truthy.
++ * - A missing reference (`resolve` returns `undefined`) is unsatisfied.
++ * - An empty `allOf` is satisfied; an empty `anyOf` is unsatisfied.
++ *
++ * @param config The dependency configuration to evaluate.
++ * @param resolve Looks up a referenced option by its key or flag name.
++ * @internal
++ */
++export function evaluateDependsOn(
++  config: DependsOnConfig,
++  resolve: (reference: string) => DependencyTarget | undefined,
++): DependencyEvaluation {
++  const unsatisfied: UnsatisfiedDependencyClause[] = [];
++  let explicitFalsy = false;
++  let disjunctive = false;
++  let satisfied = true;
++
++  const evaluateCondition = (
++    condition: DependencyCondition,
++  ): boolean => {
++    const target = resolve(condition.option);
++    const hasValue = condition.value !== undefined;
++    let ok: boolean;
++    if (target == null) {
++      ok = false;
++    } else if (hasValue) {
++      ok = target.value === condition.value;
++    } else {
++      ok = Boolean(target.value);
++    }
++    if (!ok) {
++      unsatisfied.push({
++        name: target?.name ?? condition.option,
++        hasValue,
++        value: condition.value,
++      });
++      if (target != null && target.explicit && !target.value) {
++        explicitFalsy = true;
++      }
++    }
++    return ok;
++  };
++
++  const normalize = (
++    c: string | DependencyCondition,
++  ): DependencyCondition => typeof c === "string" ? { option: c } : c;
++
++  if (config.option !== undefined) {
++    if (!evaluateCondition({ option: config.option, value: config.value })) {
++      satisfied = false;
++    }
++  }
++  if (config.anyOf !== undefined) {
++    if (config.anyOf.length === 0) {
++      satisfied = false;
++      disjunctive = true;
++    } else {
++      // Evaluate every condition so that all unsatisfied clauses are reported.
++      const results = config.anyOf.map((c) => evaluateCondition(normalize(c)));
++      if (!results.some((r) => r)) {
++        satisfied = false;
++      }
++      disjunctive = true;
++    }
++  }
++  if (config.allOf !== undefined) {
++    for (const c of config.allOf) {
++      if (!evaluateCondition(normalize(c))) satisfied = false;
++    }
++  }
++
++  // Only report clauses when the overall check failed.  For `anyOf`, the
++  // individual clauses only matter when none of them held.
++  if (satisfied) {
++    return {
++      satisfied,
++      explicitFalsy: false,
++      unsatisfied: [],
++      disjunctive,
++    };
++  }
++  return { satisfied, explicitFalsy, unsatisfied, disjunctive };
++}
++
++/**
++ * Finds the {@link DependsOnConfig} attached to the option terms reachable
++ * from the given usage, looking through wrapper terms such as `optional`,
++ * `multiple`, and `exclusive`.  Returns `undefined` when none is found.
++ * @internal
++ */
++export function findDependsOn(
++  usage: readonly UsageTerm[],
++): DependsOnConfig | undefined {
++  for (const term of usage) {
++    if (term.type === "option" && term.dependsOn !== undefined) {
++      return term.dependsOn;
++    } else if (term.type === "optional" || term.type === "multiple") {
++      const found = findDependsOn(term.terms);
++      if (found !== undefined) return found;
++    } else if (term.type === "exclusive") {
++      for (const sub of term.terms) {
++        const found = findDependsOn(sub);
++        if (found !== undefined) return found;
++      }
++    }
++  }
++  return undefined;
++}
++
++/**
++ * Collects every option name reachable from the given usage, including
++ * hidden options.
++ * @internal
++ */
++export function collectOptionNames(
++  usage: readonly UsageTerm[],
++): OptionName[] {
++  const names: OptionName[] = [];
++  for (const term of usage) {
++    if (term.type === "option") {
++      names.push(...term.names);
++    } else if (term.type === "optional" || term.type === "multiple") {
++      names.push(...collectOptionNames(term.terms));
++    } else if (term.type === "exclusive") {
++      for (const sub of term.terms) names.push(...collectOptionNames(sub));
++    }
++  }
++  return names;
++}
+diff --git a/packages/core/src/primitives.ts b/packages/core/src/primitives.ts
+index da2a086..5a1e8c8 100644
+--- a/packages/core/src/primitives.ts
++++ b/packages/core/src/primitives.ts
+@@ -76,7 +76,12 @@ import {
+   DEFAULT_FIND_SIMILAR_OPTIONS,
+   findSimilar,
+ } from "./suggestion.ts";
+-import type { OptionName, UsageTerm } from "./usage.ts";
++import type {
++  DependencyCondition,
++  DependsOnConfig,
++  OptionName,
++  UsageTerm,
++} from "./usage.ts";
+ import { extractCommandNames, extractOptionNames } from "./usage.ts";
+ import {
+   isValueParser,
+@@ -129,6 +134,18 @@ export interface OptionOptions {
+    */
+   readonly hidden?: boolean;
+ 
++  /**
++   * Makes this option conditionally depend on other options.  The option is
++   * hidden from help and completion while the dependency is unsatisfied,
++   * unless {@link DependsOnConfig.required} is `true`, in which case
++   * supplying the option while the dependency is unsatisfied is an error.
++   *
++   * Prefer the {@link requiredWhen}, {@link optionalWhen}, and
++   * {@link conditionalOption} helpers, which build this configuration.
++   * @since 0.10.0
++   */
++  readonly dependsOn?: DependsOnConfig;
++
+   /**
+    * Error message customization options.
+    * @since 0.5.0
+@@ -650,6 +667,7 @@ export function option<M extends Mode, T>(
+             type: "option",
+             names: optionNames,
+             ...(options.hidden && { hidden: true }),
++            ...(options.dependsOn && { dependsOn: options.dependsOn }),
+           }],
+         }
+         : {
+@@ -657,6 +675,7 @@ export function option<M extends Mode, T>(
+           names: optionNames,
+           metavar: valueParser.metavar,
+           ...(options.hidden && { hidden: true }),
++          ...(options.dependsOn && { dependsOn: options.dependsOn }),
+         },
+     ],
+     initialState: valueParser == null
+@@ -1060,6 +1079,220 @@ export function option<M extends Mode, T>(
+   >;
+ }
+ 
++/**
++ * A condition on another option that a conditional option depends on.  It can
++ * be a bare option key or flag name (meaning "truthy"), a single
++ * {@link DependencyCondition}, a compound `anyOf` or `allOf` condition, or a
++ * full {@link DependsOnConfig}, which may also carry `required`.
++ * @since 0.10.0
++ */
++export type DependencyConditionSpec =
++  | string
++  | DependencyCondition
++  | {
++    readonly anyOf: readonly (string | DependencyCondition)[];
++    readonly required?: boolean;
++  }
++  | {
++    readonly allOf: readonly (string | DependencyCondition)[];
++    readonly required?: boolean;
++  }
++  | DependsOnConfig;
++
++/**
++ * Normalizes a {@link DependencyConditionSpec} into a {@link DependsOnConfig}
++ * containing only the dependency information.
++ * @internal
++ */
++function toDependsOnConfig(
++  condition: DependencyConditionSpec,
++): DependsOnConfig {
++  if (typeof condition === "string") return { option: condition };
++  const config: {
++    option?: string;
++    value?: unknown;
++    anyOf?: readonly (string | DependencyCondition)[];
++    allOf?: readonly (string | DependencyCondition)[];
++    required?: boolean;
++  } = {};
++  if ("option" in condition && condition.option !== undefined) {
++    config.option = condition.option;
++    if (condition.value !== undefined) config.value = condition.value;
++  }
++  if ("anyOf" in condition && condition.anyOf !== undefined) {
++    config.anyOf = condition.anyOf;
++  }
++  if ("allOf" in condition && condition.allOf !== undefined) {
++    config.allOf = condition.allOf;
++  }
++  if ("required" in condition && condition.required !== undefined) {
++    config.required = condition.required;
++  }
++  return config;
++}
++
++/**
++ * Builds an option parser whose visibility depends on other options.
++ * @internal
++ */
++function conditionalOptionImpl<M extends Mode, T>(
++  dependsOn: DependsOnConfig,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser?: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined> {
++  const names = (Array.isArray(flagSpec)
++    ? flagSpec
++    : [flagSpec]) as OptionName[];
++  if (valueParser == null) {
++    return option(...names, { dependsOn }) as unknown as Parser<
++      M,
++      T | boolean,
++      ValueParserResult<T | boolean> | undefined
++    >;
++  }
++  return option(...names, valueParser, { dependsOn }) as Parser<
++    M,
++    T | boolean,
++    ValueParserResult<T | boolean> | undefined
++  >;
++}
++
++/**
++ * Creates an option that is required when the given condition is satisfied.
++ * While the condition is unsatisfied, the option is hidden from help and
++ * completion, and supplying it is an error.
++ *
++ * @example
++ * ```typescript
++ * const parser = object({
++ *   format: option("--format", choice(["json", "text"])),
++ *   output: requiredWhen(
++ *     { option: "--format", value: "json" },
++ *     option("--output", string()),
++ *   ),
++ * });
++ * ```
++ * @template M The execution mode of the parser.
++ * @template T The type of value this parser produces.
++ * @param condition The condition on other options.
++ * @param flagSpec The {@link OptionName}s of the option.
++ * @param valueParser The value parser for the option.  When omitted, the
++ *                    option is a Boolean flag.
++ * @returns A {@link Parser} for the conditional option.
++ * @since 0.10.0
++ */
++export function requiredWhen<M extends Mode, T>(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined>;
++export function requiredWhen(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++): Parser<"sync", boolean, ValueParserResult<boolean> | undefined>;
++export function requiredWhen<M extends Mode, T>(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser?: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined> {
++  return conditionalOptionImpl(
++    { ...toDependsOnConfig(condition), required: true },
++    flagSpec,
++    valueParser,
++  );
++}
++
++/**
++ * Creates an option that is optional when the given condition is satisfied.
++ * While the condition is unsatisfied, the option is hidden from help and
++ * completion, but it may still be supplied.
++ *
++ * @example
++ * ```typescript
++ * const parser = object({
++ *   format: option("--format", choice(["json", "text"])),
++ *   pretty: optionalWhen(
++ *     { option: "--format", value: "json" },
++ *     flag("--pretty"),
++ *   ),
++ * });
++ * ```
++ * @template M The execution mode of the parser.
++ * @template T The type of value this parser produces.
++ * @param condition The condition on other options.
++ * @param flagSpec The {@link OptionName}s of the option.
++ * @param valueParser The value parser for the option.  When omitted, the
++ *                    option is a Boolean flag.
++ * @returns A {@link Parser} for the conditional option.
++ * @since 0.10.0
++ */
++export function optionalWhen<M extends Mode, T>(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined>;
++export function optionalWhen(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++): Parser<"sync", boolean, ValueParserResult<boolean> | undefined>;
++export function optionalWhen<M extends Mode, T>(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser?: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined> {
++  return conditionalOptionImpl(
++    { ...toDependsOnConfig(condition), required: false },
++    flagSpec,
++    valueParser,
++  );
++}
++
++/**
++ * Creates an option that depends on other options.  This is the general form
++ * of {@link requiredWhen} and {@link optionalWhen}: the `required` flag is
++ * taken from the condition (defaulting to `false`).
++ *
++ * @example
++ * ```typescript
++ * const parser = object({
++ *   mode: option("--mode", string()),
++ *   token: conditionalOption(
++ *     { option: "--mode", value: "remote" },
++ *     option("--token", string()),
++ *   ),
++ * });
++ * ```
++ * @template M The execution mode of the parser.
++ * @template T The type of value this parser produces.
++ * @param condition The condition on other options.
++ * @param flagSpec The {@link OptionName}s of the option.
++ * @param valueParser The value parser for the option.  When omitted, the
++ *                    option is a Boolean flag.
++ * @returns A {@link Parser} for the conditional option.
++ * @since 0.10.0
++ */
++export function conditionalOption<M extends Mode, T>(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined>;
++export function conditionalOption(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++): Parser<"sync", boolean, ValueParserResult<boolean> | undefined>;
++export function conditionalOption<M extends Mode, T>(
++  condition: DependencyConditionSpec,
++  flagSpec: OptionName | readonly OptionName[],
++  valueParser?: ValueParser<M, T>,
++): Parser<M, T | boolean, ValueParserResult<T | boolean> | undefined> {
++  const config = toDependsOnConfig(condition);
++  return conditionalOptionImpl(
++    { ...config, required: config.required ?? false },
++    flagSpec,
++    valueParser,
++  );
++}
++
+ /**
+  * Options for the {@link flag} parser.
+  */
+diff --git a/packages/core/src/usage.ts b/packages/core/src/usage.ts
+index f13da8c..b6ace7f 100644
+--- a/packages/core/src/usage.ts
++++ b/packages/core/src/usage.ts
+@@ -15,6 +15,63 @@ export type OptionName =
+   | `/${string}`
+   | `+${string}`;
+ 
++/**
++ * A single condition on another option, used by {@link DependsOnConfig}.
++ * It refers to the other option either by its parser object key (when used
++ * with `object()`) or by one of its CLI flag names (e.g., `"--format"`).
++ *
++ * When {@link DependencyCondition.value} is omitted, the condition is
++ * satisfied when the referenced option is truthy.  When it is present, the
++ * condition is satisfied only when the referenced option equals that value.
++ * @since 0.10.0
++ */
++export interface DependencyCondition {
++  /**
++   * The parser object key or CLI flag name of the referenced option.
++   */
++  readonly option: string;
++  /**
++   * The value the referenced option must equal.  When omitted, the referenced
++   * option must be truthy.
++   */
++  readonly value?: unknown;
++}
++
++/**
++ * Describes when an option depends on other options.  Either a single
++ * condition ({@link DependsOnConfig.option} and {@link DependsOnConfig.value})
++ * or a compound condition ({@link DependsOnConfig.anyOf} and/or
++ * {@link DependsOnConfig.allOf}) may be specified.
++ * @since 0.10.0
++ */
++export interface DependsOnConfig {
++  /**
++   * The parser object key or CLI flag name of the referenced option.
++   */
++  readonly option?: string;
++  /**
++   * The value the referenced option must equal.  When omitted, the referenced
++   * option must be truthy.
++   */
++  readonly value?: unknown;
++  /**
++   * At least one of these conditions must be satisfied.  An empty array is
++   * treated as unsatisfied.
++   */
++  readonly anyOf?: readonly (string | DependencyCondition)[];
++  /**
++   * All of these conditions must be satisfied.  An empty array is treated as
++   * satisfied.
++   */
++  readonly allOf?: readonly (string | DependencyCondition)[];
++  /**
++   * When `true`, the dependent option is required when its dependency is
++   * satisfied, and it may not be supplied while the dependency is unsatisfied.
++   * @default `false`
++   */
++  readonly required?: boolean;
++}
++
+ /**
+  * Represents a single term in a command-line usage description.
+  */
+@@ -65,6 +122,13 @@ export type UsageTerm =
+      * @since 0.9.0
+      */
+     readonly hidden?: boolean;
++    /**
++     * Conditional dependency on other options.  When present, the option's
++     * visibility (and, if {@link DependsOnConfig.required} is `true`, its
++     * validity) depends on the state of the referenced option(s).
++     * @since 0.10.0
++     */
++    readonly dependsOn?: DependsOnConfig;
+   }
+   /**
+    * A command term, which represents a subcommand in the command-line

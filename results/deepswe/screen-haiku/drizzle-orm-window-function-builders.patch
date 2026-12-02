@@ -1,0 +1,883 @@
+diff --git a/drizzle-orm/src/gel-core/dialect.ts b/drizzle-orm/src/gel-core/dialect.ts
+index 6c154128..15ad8db5 100644
+--- a/drizzle-orm/src/gel-core/dialect.ts
++++ b/drizzle-orm/src/gel-core/dialect.ts
+@@ -43,6 +43,7 @@ import { ViewBaseConfig } from '~/view-common.ts';
+ import { GelTimestamp } from './columns/timestamp.ts';
+ import { GelViewBase } from './view-base.ts';
+ import type { GelMaterializedView } from './view.ts';
++import { buildWindowSpecSql } from '~/sql/functions/window.ts';
+ 
+ export interface GelDialectConfig {
+ 	casing?: Casing;
+@@ -349,6 +350,7 @@ export class GelDialect {
+ 			lockingClause,
+ 			distinct,
+ 			setOperators,
++			windows,
+ 		}: GelSelectConfig,
+ 	): SQL {
+ 		const fieldsList = fieldsFlat ?? orderSelectedFields<GelColumn>(fields);
+@@ -396,6 +398,16 @@ export class GelDialect {
+ 
+ 		const havingSql = having ? sql` having ${having}` : undefined;
+ 
++		let windowSql: SQL | undefined;
++		if (windows && windows.length > 0) {
++			windowSql = sql` window ${
++				sql.join(
++					windows.map(({ name, spec }) => sql`${sql.identifier(name)} as ${buildWindowSpecSql(spec)}`),
++					sql`, `,
++				)
++			}`;
++		}
++
+ 		let orderBySql;
+ 		if (orderBy && orderBy.length > 0) {
+ 			orderBySql = sql` order by ${sql.join(orderBy, sql`, `)}`;
+@@ -433,7 +445,7 @@ export class GelDialect {
+ 			lockingClauseSql.append(clauseSql);
+ 		}
+ 		const finalQuery =
+-			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${orderBySql}${limitSql}${offsetSql}${lockingClauseSql}`;
++			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${windowSql}${orderBySql}${limitSql}${offsetSql}${lockingClauseSql}`;
+ 
+ 		if (setOperators.length > 0) {
+ 			return this.buildSetOperations(finalQuery, setOperators);
+diff --git a/drizzle-orm/src/gel-core/query-builders/select.ts b/drizzle-orm/src/gel-core/query-builders/select.ts
+index 2e1f0675..3ca54adc 100644
+--- a/drizzle-orm/src/gel-core/query-builders/select.ts
++++ b/drizzle-orm/src/gel-core/query-builders/select.ts
+@@ -56,6 +56,7 @@ import type {
+ 	SelectedFields,
+ 	SetOperatorRightSelect,
+ } from './select.types.ts';
++import { assertWindowName, type WindowSpec } from '~/sql/functions/window.ts';
+ 
+ export class GelSelectBuilder<
+ 	TSelection extends SelectedFields | undefined,
+@@ -807,6 +808,25 @@ export abstract class GelSelectQueryBuilderBase<
+ 		return this as any;
+ 	}
+ 
++	/**
++	 * Adds a named window definition to the query. Window functions can reference it with `.over('name')`.
++	 *
++	 * ## Examples
++	 *
++	 * ```ts
++	 * db.select({
++	 * 	position: rowNumber().over('w'),
++	 * })
++	 *   .from(cars)
++	 *   .window('w', { partitionBy: cars.brand, orderBy: cars.year });
++	 * ```
++	 */
++	window(name: string, spec: WindowSpec): this {
++		assertWindowName(name);
++		this.config.windows = [...(this.config.windows ?? []), { name, spec }];
++		return this;
++	}
++
+ 	/**
+ 	 * Adds a `group by` clause to the query.
+ 	 *
+diff --git a/drizzle-orm/src/gel-core/query-builders/select.types.ts b/drizzle-orm/src/gel-core/query-builders/select.types.ts
+index d8b85b36..6286247e 100644
+--- a/drizzle-orm/src/gel-core/query-builders/select.types.ts
++++ b/drizzle-orm/src/gel-core/query-builders/select.types.ts
+@@ -26,6 +26,7 @@ import type { Table, UpdateTableConfig } from '~/table.ts';
+ import type { Assume, ValidateShape, ValueOrArray } from '~/utils.ts';
+ import type { GelPreparedQuery, PreparedQueryConfig } from '../session.ts';
+ import type { GelSelectBase, GelSelectQueryBuilderBase } from './select.ts';
++import type { NamedWindowDefinition } from '~/sql/functions/window.ts';
+ 
+ export interface GelSelectJoinConfig {
+ 	on: SQL | undefined;
+@@ -56,6 +57,7 @@ export interface GelSelectConfig {
+ 	fieldsFlat?: SelectedFieldsOrdered;
+ 	where?: SQL;
+ 	having?: SQL;
++	windows?: NamedWindowDefinition[];
+ 	table: GelTable | Subquery | GelViewBase | SQL;
+ 	limit?: number | Placeholder;
+ 	offset?: number | Placeholder;
+diff --git a/drizzle-orm/src/mysql-core/dialect.ts b/drizzle-orm/src/mysql-core/dialect.ts
+index 053ddc0c..61f85708 100644
+--- a/drizzle-orm/src/mysql-core/dialect.ts
++++ b/drizzle-orm/src/mysql-core/dialect.ts
+@@ -36,6 +36,7 @@ import type { MySqlUpdateConfig } from './query-builders/update.ts';
+ import type { MySqlSession } from './session.ts';
+ import { MySqlTable } from './table.ts';
+ import { MySqlViewBase } from './view-base.ts';
++import { buildWindowSpecSql } from '~/sql/functions/window.ts';
+ 
+ export interface MySqlDialectConfig {
+ 	casing?: Casing;
+@@ -293,6 +294,7 @@ export class MySqlDialect {
+ 			useIndex,
+ 			forceIndex,
+ 			ignoreIndex,
++			windows,
+ 		}: MySqlSelectConfig,
+ 	): SQL {
+ 		const fieldsList = fieldsFlat ?? orderSelectedFields<MySqlColumn>(fields);
+@@ -392,6 +394,16 @@ export class MySqlDialect {
+ 
+ 		const havingSql = having ? sql` having ${having}` : undefined;
+ 
++		let windowSql: SQL | undefined;
++		if (windows && windows.length > 0) {
++			windowSql = sql` window ${
++				sql.join(
++					windows.map(({ name, spec }) => sql`${sql.identifier(name)} as ${buildWindowSpecSql(spec)}`),
++					sql`, `,
++				)
++			}`;
++		}
++
+ 		const orderBySql = this.buildOrderBy(orderBy);
+ 
+ 		const groupBySql = groupBy && groupBy.length > 0 ? sql` group by ${sql.join(groupBy, sql`, `)}` : undefined;
+@@ -418,7 +430,7 @@ export class MySqlDialect {
+ 		}
+ 
+ 		const finalQuery =
+-			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${useIndexSql}${forceIndexSql}${ignoreIndexSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${orderBySql}${limitSql}${offsetSql}${lockingClausesSql}`;
++			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${useIndexSql}${forceIndexSql}${ignoreIndexSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${windowSql}${orderBySql}${limitSql}${offsetSql}${lockingClausesSql}`;
+ 
+ 		if (setOperators.length > 0) {
+ 			return this.buildSetOperations(finalQuery, setOperators);
+diff --git a/drizzle-orm/src/mysql-core/query-builders/select.ts b/drizzle-orm/src/mysql-core/query-builders/select.ts
+index 374f36b8..898c5764 100644
+--- a/drizzle-orm/src/mysql-core/query-builders/select.ts
++++ b/drizzle-orm/src/mysql-core/query-builders/select.ts
+@@ -48,6 +48,7 @@ import type {
+ 	SelectedFields,
+ 	SetOperatorRightSelect,
+ } from './select.types.ts';
++import { assertWindowName, type WindowSpec } from '~/sql/functions/window.ts';
+ 
+ export type IndexForHint = IndexBuilder | string;
+ 
+@@ -861,6 +862,25 @@ export abstract class MySqlSelectQueryBuilderBase<
+ 		return this as any;
+ 	}
+ 
++	/**
++	 * Adds a named window definition to the query. Window functions can reference it with `.over('name')`.
++	 *
++	 * ## Examples
++	 *
++	 * ```ts
++	 * db.select({
++	 * 	position: rowNumber().over('w'),
++	 * })
++	 *   .from(cars)
++	 *   .window('w', { partitionBy: cars.brand, orderBy: cars.year });
++	 * ```
++	 */
++	window(name: string, spec: WindowSpec): this {
++		assertWindowName(name);
++		this.config.windows = [...(this.config.windows ?? []), { name, spec }];
++		return this;
++	}
++
+ 	/**
+ 	 * Adds a `group by` clause to the query.
+ 	 *
+diff --git a/drizzle-orm/src/mysql-core/query-builders/select.types.ts b/drizzle-orm/src/mysql-core/query-builders/select.types.ts
+index b86d1d92..8ecd0fcc 100644
+--- a/drizzle-orm/src/mysql-core/query-builders/select.types.ts
++++ b/drizzle-orm/src/mysql-core/query-builders/select.types.ts
+@@ -26,6 +26,7 @@ import type { MySqlPreparedQueryConfig, PreparedQueryHKTBase, PreparedQueryKind
+ import type { MySqlViewBase } from '../view-base.ts';
+ import type { MySqlViewWithSelection } from '../view.ts';
+ import type { IndexConfig, MySqlSelectBase, MySqlSelectQueryBuilderBase } from './select.ts';
++import type { NamedWindowDefinition } from '~/sql/functions/window.ts';
+ 
+ export type MySqlJoinType = Exclude<JoinType, 'full'>;
+ 
+@@ -60,6 +61,7 @@ export interface MySqlSelectConfig {
+ 	fieldsFlat?: SelectedFieldsOrdered;
+ 	where?: SQL;
+ 	having?: SQL;
++	windows?: NamedWindowDefinition[];
+ 	table: MySqlTable | Subquery | MySqlViewBase | SQL;
+ 	limit?: number | Placeholder;
+ 	offset?: number | Placeholder;
+diff --git a/drizzle-orm/src/pg-core/dialect.ts b/drizzle-orm/src/pg-core/dialect.ts
+index be5ecdb2..985907a8 100644
+--- a/drizzle-orm/src/pg-core/dialect.ts
++++ b/drizzle-orm/src/pg-core/dialect.ts
+@@ -55,6 +55,7 @@ import { ViewBaseConfig } from '~/view-common.ts';
+ import type { PgSession } from './session.ts';
+ import { PgViewBase } from './view-base.ts';
+ import type { PgMaterializedView } from './view.ts';
++import { buildWindowSpecSql } from '~/sql/functions/window.ts';
+ 
+ export interface PgDialectConfig {
+ 	casing?: Casing;
+@@ -354,6 +355,7 @@ export class PgDialect {
+ 			lockingClause,
+ 			distinct,
+ 			setOperators,
++			windows,
+ 		}: PgSelectConfig,
+ 	): SQL {
+ 		const fieldsList = fieldsFlat ?? orderSelectedFields<PgColumn>(fields);
+@@ -401,6 +403,16 @@ export class PgDialect {
+ 
+ 		const havingSql = having ? sql` having ${having}` : undefined;
+ 
++		let windowSql: SQL | undefined;
++		if (windows && windows.length > 0) {
++			windowSql = sql` window ${
++				sql.join(
++					windows.map(({ name, spec }) => sql`${sql.identifier(name)} as ${buildWindowSpecSql(spec)}`),
++					sql`, `,
++				)
++			}`;
++		}
++
+ 		let orderBySql;
+ 		if (orderBy && orderBy.length > 0) {
+ 			orderBySql = sql` order by ${sql.join(orderBy, sql`, `)}`;
+@@ -438,7 +450,7 @@ export class PgDialect {
+ 			lockingClauseSql.append(clauseSql);
+ 		}
+ 		const finalQuery =
+-			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${orderBySql}${limitSql}${offsetSql}${lockingClauseSql}`;
++			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${windowSql}${orderBySql}${limitSql}${offsetSql}${lockingClauseSql}`;
+ 
+ 		if (setOperators.length > 0) {
+ 			return this.buildSetOperations(finalQuery, setOperators);
+diff --git a/drizzle-orm/src/pg-core/query-builders/select.ts b/drizzle-orm/src/pg-core/query-builders/select.ts
+index dafdb963..49ffbc5f 100644
+--- a/drizzle-orm/src/pg-core/query-builders/select.ts
++++ b/drizzle-orm/src/pg-core/query-builders/select.ts
+@@ -58,6 +58,7 @@ import type {
+ 	SetOperatorRightSelect,
+ 	TableLikeHasEmptySelection,
+ } from './select.types.ts';
++import { assertWindowName, type WindowSpec } from '~/sql/functions/window.ts';
+ 
+ export class PgSelectBuilder<
+ 	TSelection extends SelectedFields | undefined,
+@@ -814,6 +815,25 @@ export abstract class PgSelectQueryBuilderBase<
+ 		return this as any;
+ 	}
+ 
++	/**
++	 * Adds a named window definition to the query. Window functions can reference it with `.over('name')`.
++	 *
++	 * ## Examples
++	 *
++	 * ```ts
++	 * db.select({
++	 * 	position: rowNumber().over('w'),
++	 * })
++	 *   .from(cars)
++	 *   .window('w', { partitionBy: cars.brand, orderBy: cars.year });
++	 * ```
++	 */
++	window(name: string, spec: WindowSpec): this {
++		assertWindowName(name);
++		this.config.windows = [...(this.config.windows ?? []), { name, spec }];
++		return this;
++	}
++
+ 	/**
+ 	 * Adds a `group by` clause to the query.
+ 	 *
+diff --git a/drizzle-orm/src/pg-core/query-builders/select.types.ts b/drizzle-orm/src/pg-core/query-builders/select.types.ts
+index 6a120306..355837cc 100644
+--- a/drizzle-orm/src/pg-core/query-builders/select.types.ts
++++ b/drizzle-orm/src/pg-core/query-builders/select.types.ts
+@@ -26,6 +26,7 @@ import type { Table, UpdateTableConfig } from '~/table.ts';
+ import type { Assume, DrizzleTypeError, Equal, ValidateShape, ValueOrArray } from '~/utils.ts';
+ import type { PgPreparedQuery, PreparedQueryConfig } from '../session.ts';
+ import type { PgSelectBase, PgSelectQueryBuilderBase } from './select.ts';
++import type { NamedWindowDefinition } from '~/sql/functions/window.ts';
+ 
+ export interface PgSelectJoinConfig {
+ 	on: SQL | undefined;
+@@ -56,6 +57,7 @@ export interface PgSelectConfig {
+ 	fieldsFlat?: SelectedFieldsOrdered;
+ 	where?: SQL;
+ 	having?: SQL;
++	windows?: NamedWindowDefinition[];
+ 	table: PgTable | Subquery | PgViewBase | SQL;
+ 	limit?: number | Placeholder;
+ 	offset?: number | Placeholder;
+diff --git a/drizzle-orm/src/singlestore-core/dialect.ts b/drizzle-orm/src/singlestore-core/dialect.ts
+index b0791c35..eb7f4f83 100644
+--- a/drizzle-orm/src/singlestore-core/dialect.ts
++++ b/drizzle-orm/src/singlestore-core/dialect.ts
+@@ -34,6 +34,7 @@ import type {
+ import type { SingleStoreUpdateConfig } from './query-builders/update.ts';
+ import type { SingleStoreSession } from './session.ts';
+ import { SingleStoreTable } from './table.ts';
++import { buildWindowSpecSql } from '~/sql/functions/window.ts';
+ /* import { SingleStoreViewBase } from './view-base.ts'; */
+ 
+ export interface SingleStoreDialectConfig {
+@@ -277,6 +278,7 @@ export class SingleStoreDialect {
+ 			lockingClause,
+ 			distinct,
+ 			setOperators,
++			windows,
+ 		}: SingleStoreSelectConfig,
+ 	): SQL {
+ 		const fieldsList = fieldsFlat ?? orderSelectedFields<SingleStoreColumn>(fields);
+@@ -371,6 +373,16 @@ export class SingleStoreDialect {
+ 
+ 		const havingSql = having ? sql` having ${having}` : undefined;
+ 
++		let windowSql: SQL | undefined;
++		if (windows && windows.length > 0) {
++			windowSql = sql` window ${
++				sql.join(
++					windows.map(({ name, spec }) => sql`${sql.identifier(name)} as ${buildWindowSpecSql(spec)}`),
++					sql`, `,
++				)
++			}`;
++		}
++
+ 		const orderBySql = this.buildOrderBy(orderBy);
+ 
+ 		const groupBySql = groupBy && groupBy.length > 0 ? sql` group by ${sql.join(groupBy, sql`, `)}` : undefined;
+@@ -391,7 +403,7 @@ export class SingleStoreDialect {
+ 		}
+ 
+ 		const finalQuery =
+-			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${orderBySql}${limitSql}${offsetSql}${lockingClausesSql}`;
++			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${windowSql}${orderBySql}${limitSql}${offsetSql}${lockingClausesSql}`;
+ 
+ 		if (setOperators.length > 0) {
+ 			return this.buildSetOperations(finalQuery, setOperators);
+diff --git a/drizzle-orm/src/singlestore-core/query-builders/select.ts b/drizzle-orm/src/singlestore-core/query-builders/select.ts
+index 5b0fb39f..ed4cf42b 100644
+--- a/drizzle-orm/src/singlestore-core/query-builders/select.ts
++++ b/drizzle-orm/src/singlestore-core/query-builders/select.ts
+@@ -55,6 +55,7 @@ import type {
+ 	SingleStoreSetOperatorExcludedMethods,
+ 	SingleStoreSetOperatorWithResult,
+ } from './select.types.ts';
++import { assertWindowName, type WindowSpec } from '~/sql/functions/window.ts';
+ 
+ export class SingleStoreSelectBuilder<
+ 	TSelection extends SelectedFields | undefined,
+@@ -734,6 +735,25 @@ export abstract class SingleStoreSelectQueryBuilderBase<
+ 		return this as any;
+ 	}
+ 
++	/**
++	 * Adds a named window definition to the query. Window functions can reference it with `.over('name')`.
++	 *
++	 * ## Examples
++	 *
++	 * ```ts
++	 * db.select({
++	 * 	position: rowNumber().over('w'),
++	 * })
++	 *   .from(cars)
++	 *   .window('w', { partitionBy: cars.brand, orderBy: cars.year });
++	 * ```
++	 */
++	window(name: string, spec: WindowSpec): this {
++		assertWindowName(name);
++		this.config.windows = [...(this.config.windows ?? []), { name, spec }];
++		return this;
++	}
++
+ 	/**
+ 	 * Adds a `group by` clause to the query.
+ 	 *
+diff --git a/drizzle-orm/src/singlestore-core/query-builders/select.types.ts b/drizzle-orm/src/singlestore-core/query-builders/select.types.ts
+index 0108edad..9759f0c9 100644
+--- a/drizzle-orm/src/singlestore-core/query-builders/select.types.ts
++++ b/drizzle-orm/src/singlestore-core/query-builders/select.types.ts
+@@ -23,6 +23,7 @@ import type { Subquery } from '~/subquery.ts';
+ import type { Table, UpdateTableConfig } from '~/table.ts';
+ import type { Assume, ValidateShape } from '~/utils.ts';
+ import type { PreparedQueryHKTBase, PreparedQueryKind, SingleStorePreparedQueryConfig } from '../session.ts';
++import type { NamedWindowDefinition } from '~/sql/functions/window.ts';
+ /* import type { SingleStoreViewBase } from '../view-base.ts'; */
+ /* import type { SingleStoreViewWithSelection } from '../view.ts'; */
+ import type { SingleStoreSelectBase, SingleStoreSelectQueryBuilderBase } from './select.ts';
+@@ -55,6 +56,7 @@ export interface SingleStoreSelectConfig {
+ 	fieldsFlat?: SelectedFieldsOrdered;
+ 	where?: SQL;
+ 	having?: SQL;
++	windows?: NamedWindowDefinition[];
+ 	table: SingleStoreTable | Subquery | SQL; // | SingleStoreViewBase
+ 	limit?: number | Placeholder;
+ 	offset?: number | Placeholder;
+diff --git a/drizzle-orm/src/sql/functions/index.ts b/drizzle-orm/src/sql/functions/index.ts
+index 5db174a2..88152b75 100644
+--- a/drizzle-orm/src/sql/functions/index.ts
++++ b/drizzle-orm/src/sql/functions/index.ts
+@@ -1,2 +1,3 @@
+ export * from './aggregate.ts';
+ export * from './vector.ts';
++export * from './window.ts';
+diff --git a/drizzle-orm/src/sql/functions/window.ts b/drizzle-orm/src/sql/functions/window.ts
+new file mode 100644
+index 00000000..33bfd62b
+--- /dev/null
++++ b/drizzle-orm/src/sql/functions/window.ts
+@@ -0,0 +1,349 @@
++import type { AnyColumn } from '~/column.ts';
++import { Column } from '~/column.ts';
++import { is } from '~/entity.ts';
++import { type DriverValueDecoder, type SQL, type SQLChunk, sql, type SQLWrapper } from '../sql.ts';
++
++type Decoder = DriverValueDecoder<any, any> | DriverValueDecoder<any, any>['mapFromDriverValue'];
++
++type ColumnData<T> = T extends AnyColumn ? T['_']['data'] : unknown;
++
++/* ------------------------------------------------------------------------------------------------
++ * Frame boundaries and frames
++ * ---------------------------------------------------------------------------------------------- */
++
++export type FrameBoundaryKind =
++	| 'unboundedPreceding'
++	| 'preceding'
++	| 'currentRow'
++	| 'following'
++	| 'unboundedFollowing';
++
++/** A boundary of a window frame, e.g. `unbounded preceding` or `3 following`. */
++export interface FrameBoundary {
++	readonly kind: FrameBoundaryKind;
++	readonly offset?: number;
++}
++
++/** `UNBOUNDED PRECEDING` frame boundary. */
++export const unboundedPreceding: FrameBoundary = { kind: 'unboundedPreceding' };
++/** `CURRENT ROW` frame boundary. */
++export const currentRow: FrameBoundary = { kind: 'currentRow' };
++/** `UNBOUNDED FOLLOWING` frame boundary. */
++export const unboundedFollowing: FrameBoundary = { kind: 'unboundedFollowing' };
++
++function assertNonNegativeInteger(helper: string, value: number): number {
++	if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
++		throw new Error(`${helper}() expects a non-negative integer, received ${String(value)}`);
++	}
++	return value;
++}
++
++function assertPositiveInteger(helper: string, value: number): number {
++	if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
++		throw new Error(`${helper}() expects a positive integer, received ${String(value)}`);
++	}
++	return value;
++}
++
++/** `n PRECEDING` frame boundary. `n` must be a non-negative integer. */
++export function preceding(n: number): FrameBoundary {
++	return { kind: 'preceding', offset: assertNonNegativeInteger('preceding', n) };
++}
++
++/** `n FOLLOWING` frame boundary. `n` must be a non-negative integer. */
++export function following(n: number): FrameBoundary {
++	return { kind: 'following', offset: assertNonNegativeInteger('following', n) };
++}
++
++export interface WindowFrameBounds {
++	from: FrameBoundary;
++	to?: FrameBoundary;
++}
++
++export interface WindowFrame {
++	readonly mode: 'rows' | 'range';
++	readonly from: FrameBoundary;
++	readonly to?: FrameBoundary;
++}
++
++/** Position of a boundary on the frame axis, used to validate that `from` is not after `to`. */
++function boundaryPosition(boundary: FrameBoundary): number {
++	switch (boundary.kind) {
++		case 'unboundedPreceding':
++			return -Infinity;
++		case 'preceding':
++			return -(boundary.offset ?? 0);
++		case 'currentRow':
++			return 0;
++		case 'following':
++			return boundary.offset ?? 0;
++		case 'unboundedFollowing':
++			return Infinity;
++	}
++}
++
++function buildFrame(mode: WindowFrame['mode'], { from, to }: WindowFrameBounds): WindowFrame {
++	if (to !== undefined && boundaryPosition(from) > boundaryPosition(to)) {
++		throw new Error(`Invalid ${mode} frame: the "from" boundary cannot be ordered after the "to" boundary`);
++	}
++	return { mode, from, to };
++}
++
++/** Creates a `ROWS` frame. Use with the `frame` option of a window spec. */
++export function rows(bounds: WindowFrameBounds): WindowFrame {
++	return buildFrame('rows', bounds);
++}
++
++/** Creates a `RANGE` frame. Use with the `frame` option of a window spec. */
++export function range(bounds: WindowFrameBounds): WindowFrame {
++	return buildFrame('range', bounds);
++}
++
++function boundarySql(boundary: FrameBoundary): SQL {
++	switch (boundary.kind) {
++		case 'unboundedPreceding':
++			return sql.raw('unbounded preceding');
++		case 'preceding':
++			return sql.raw(`${boundary.offset} preceding`);
++		case 'currentRow':
++			return sql.raw('current row');
++		case 'following':
++			return sql.raw(`${boundary.offset} following`);
++		case 'unboundedFollowing':
++			return sql.raw('unbounded following');
++	}
++}
++
++function frameSql(frame: WindowFrame): SQL {
++	const mode = sql.raw(frame.mode);
++	if (frame.to === undefined) {
++		return sql`${mode} ${boundarySql(frame.from)}`;
++	}
++	return sql`${mode} between ${boundarySql(frame.from)} and ${boundarySql(frame.to)}`;
++}
++
++/* ------------------------------------------------------------------------------------------------
++ * Window specs and named windows
++ * ---------------------------------------------------------------------------------------------- */
++
++export interface WindowSpec {
++	partitionBy?: SQLWrapper | SQLWrapper[];
++	orderBy?: SQLWrapper | SQLWrapper[];
++	frame?: WindowFrame;
++}
++
++export interface NamedWindowDefinition {
++	readonly name: string;
++	readonly spec: WindowSpec;
++}
++
++/**
++ * Validates a window name used in a `WINDOW` clause or an `OVER name` reference.
++ * @internal
++ */
++export function assertWindowName(name: string): void {
++	if (typeof name !== 'string' || name.length === 0) {
++		throw new Error('Window name must be a non-empty string');
++	}
++	if (name.trim().length === 0) {
++		throw new Error('Window name must not be whitespace only');
++	}
++}
++
++/**
++ * Renders a window spec as a parenthesized list, e.g. `(partition by a order by b)`.
++ * An empty spec renders as `()`.
++ * @internal
++ */
++export function buildWindowSpecSql(spec: WindowSpec = {}): SQL {
++	const parts: SQL[] = [];
++	if (spec.partitionBy !== undefined) {
++		const list = Array.isArray(spec.partitionBy) ? spec.partitionBy : [spec.partitionBy];
++		if (list.length > 0) {
++			parts.push(sql`partition by ${sql.join(list, sql`, `)}`);
++		}
++	}
++	if (spec.orderBy !== undefined) {
++		const list = Array.isArray(spec.orderBy) ? spec.orderBy : [spec.orderBy];
++		if (list.length > 0) {
++			parts.push(sql`order by ${sql.join(list, sql`, `)}`);
++		}
++	}
++	if (spec.frame !== undefined) {
++		parts.push(frameSql(spec.frame));
++	}
++	return sql`(${sql.join(parts, sql` `)})`;
++}
++
++/* ------------------------------------------------------------------------------------------------
++ * Builder
++ * ---------------------------------------------------------------------------------------------- */
++
++/**
++ * Returned by every window function helper. Call `.over()` to turn it into an SQL expression.
++ */
++export class WindowFunctionBuilder<T = unknown> {
++	constructor(
++		private readonly fn: SQL,
++		private readonly decoder?: Decoder,
++	) {}
++
++	/**
++	 * Attaches the window function to a window.
++	 *
++	 * - `over()` / `over({})` renders `over ()`
++	 * - `over({ partitionBy, orderBy, frame })` renders an inline specification
++	 * - `over('name')` references a window defined with `.window(name, spec)`
++	 */
++	over(spec?: WindowSpec | string): SQL<T> {
++		let overClause: SQL;
++		if (typeof spec === 'string') {
++			assertWindowName(spec);
++			overClause = sql`${sql.identifier(spec)}`;
++		} else {
++			overClause = buildWindowSpecSql(spec);
++		}
++		const result = sql`${this.fn} over ${overClause}`;
++		if (this.decoder !== undefined) {
++			result.mapWith(this.decoder);
++		}
++		return result as SQL<T>;
++	}
++}
++
++/** A positional numeric argument is always inlined so it never becomes a bound parameter. */
++function positionalArg(value: unknown): SQLChunk {
++	if (typeof value === 'number' && Number.isFinite(value)) {
++		return sql.raw(String(value));
++	}
++	return sql`${value}`;
++}
++
++function columnDecoder(value: unknown): Decoder | undefined {
++	return is(value, Column) ? value as unknown as Decoder : undefined;
++}
++
++/* ------------------------------------------------------------------------------------------------
++ * Ranking functions
++ * ---------------------------------------------------------------------------------------------- */
++
++/** `row_number()` */
++export function rowNumber(): WindowFunctionBuilder<number> {
++	return new WindowFunctionBuilder(sql`row_number()`, Number);
++}
++
++/** `rank()` */
++export function rank(): WindowFunctionBuilder<number> {
++	return new WindowFunctionBuilder(sql`rank()`, Number);
++}
++
++/** `dense_rank()` */
++export function denseRank(): WindowFunctionBuilder<number> {
++	return new WindowFunctionBuilder(sql`dense_rank()`, Number);
++}
++
++/** `ntile(n)`. `n` must be a positive integer. */
++export function ntile(buckets: number): WindowFunctionBuilder<number> {
++	const n = assertPositiveInteger('ntile', buckets);
++	return new WindowFunctionBuilder(sql`ntile(${sql.raw(String(n))})`, Number);
++}
++
++/** `percent_rank()` */
++export function percentRank(): WindowFunctionBuilder<number> {
++	return new WindowFunctionBuilder(sql`percent_rank()`, Number);
++}
++
++/** `cume_dist()` */
++export function cumeDist(): WindowFunctionBuilder<number> {
++	return new WindowFunctionBuilder(sql`cume_dist()`, Number);
++}
++
++/* ------------------------------------------------------------------------------------------------
++ * Value access functions
++ * ---------------------------------------------------------------------------------------------- */
++
++function offsetFunction(
++	name: 'lag' | 'lead',
++	value: SQLWrapper,
++	offset: number | undefined,
++	defaultValue: unknown,
++): WindowFunctionBuilder<any> {
++	const args: SQLChunk[] = [value];
++	if (offset !== undefined || defaultValue !== undefined) {
++		args.push(sql.raw(String(assertNonNegativeInteger(name, offset ?? 1))));
++	}
++	if (defaultValue !== undefined) {
++		args.push(positionalArg(defaultValue));
++	}
++	return new WindowFunctionBuilder(sql`${sql.raw(name)}(${sql.join(args, sql`, `)})`, columnDecoder(value));
++}
++
++/** `lag(value, offset?, default?)`. Without a default the result is nullable. */
++export function lag<T extends SQLWrapper>(value: T, offset?: number): WindowFunctionBuilder<ColumnData<T> | null>;
++export function lag<T extends SQLWrapper, TDefault>(
++	value: T,
++	offset: number | undefined,
++	defaultValue: TDefault,
++): WindowFunctionBuilder<NonNullable<ColumnData<T>>>;
++export function lag(value: SQLWrapper, offset?: number, defaultValue?: unknown): WindowFunctionBuilder<any> {
++	return offsetFunction('lag', value, offset, defaultValue);
++}
++
++/** `lead(value, offset?, default?)`. Without a default the result is nullable. */
++export function lead<T extends SQLWrapper>(value: T, offset?: number): WindowFunctionBuilder<ColumnData<T> | null>;
++export function lead<T extends SQLWrapper, TDefault>(
++	value: T,
++	offset: number | undefined,
++	defaultValue: TDefault,
++): WindowFunctionBuilder<NonNullable<ColumnData<T>>>;
++export function lead(value: SQLWrapper, offset?: number, defaultValue?: unknown): WindowFunctionBuilder<any> {
++	return offsetFunction('lead', value, offset, defaultValue);
++}
++
++/** `first_value(value)` */
++export function firstValue<T extends SQLWrapper>(value: T): WindowFunctionBuilder<ColumnData<T> | null> {
++	return new WindowFunctionBuilder(sql`first_value(${value})`, columnDecoder(value));
++}
++
++/** `last_value(value)` */
++export function lastValue<T extends SQLWrapper>(value: T): WindowFunctionBuilder<ColumnData<T> | null> {
++	return new WindowFunctionBuilder(sql`last_value(${value})`, columnDecoder(value));
++}
++
++/** `nth_value(value, n)`. `n` must be a positive integer. */
++export function nthValue<T extends SQLWrapper>(value: T, n: number): WindowFunctionBuilder<ColumnData<T> | null> {
++	const position = assertPositiveInteger('nthValue', n);
++	return new WindowFunctionBuilder(
++		sql`nth_value(${value}, ${sql.raw(String(position))})`,
++		columnDecoder(value),
++	);
++}
++
++/* ------------------------------------------------------------------------------------------------
++ * Aggregate functions
++ * ---------------------------------------------------------------------------------------------- */
++
++/** `sum(expression) over (...)` */
++export function windowSum(expression: SQLWrapper): WindowFunctionBuilder<string | null> {
++	return new WindowFunctionBuilder(sql`sum(${expression})`, String);
++}
++
++/** `avg(expression) over (...)` */
++export function windowAvg(expression: SQLWrapper): WindowFunctionBuilder<string | null> {
++	return new WindowFunctionBuilder(sql`avg(${expression})`, String);
++}
++
++/** `min(expression) over (...)` */
++export function windowMin<T extends SQLWrapper>(expression: T): WindowFunctionBuilder<ColumnData<T> | null> {
++	return new WindowFunctionBuilder(sql`min(${expression})`, columnDecoder(expression));
++}
++
++/** `max(expression) over (...)` */
++export function windowMax<T extends SQLWrapper>(expression: T): WindowFunctionBuilder<ColumnData<T> | null> {
++	return new WindowFunctionBuilder(sql`max(${expression})`, columnDecoder(expression));
++}
++
++/** `count(expression) over (...)`. Without an argument renders `count(*) over (...)`. */
++export function windowCount(expression?: SQLWrapper): WindowFunctionBuilder<number> {
++	return new WindowFunctionBuilder(sql`count(${expression ?? sql.raw('*')})`, Number);
++}
+diff --git a/drizzle-orm/src/sqlite-core/dialect.ts b/drizzle-orm/src/sqlite-core/dialect.ts
+index 317c8df1..a4c7c586 100644
+--- a/drizzle-orm/src/sqlite-core/dialect.ts
++++ b/drizzle-orm/src/sqlite-core/dialect.ts
+@@ -39,6 +39,7 @@ import type {
+ } from './query-builders/select.types.ts';
+ import type { SQLiteSession } from './session.ts';
+ import { SQLiteViewBase } from './view-base.ts';
++import { buildWindowSpecSql } from '~/sql/functions/window.ts';
+ 
+ export interface SQLiteDialectConfig {
+ 	casing?: Casing;
+@@ -315,6 +316,7 @@ export abstract class SQLiteDialect {
+ 			offset,
+ 			distinct,
+ 			setOperators,
++			windows,
+ 		}: SQLiteSelectConfig,
+ 	): SQL {
+ 		const fieldsList = fieldsFlat ?? orderSelectedFields<SQLiteColumn>(fields);
+@@ -359,6 +361,16 @@ export abstract class SQLiteDialect {
+ 
+ 		const havingSql = having ? sql` having ${having}` : undefined;
+ 
++		let windowSql: SQL | undefined;
++		if (windows && windows.length > 0) {
++			windowSql = sql` window ${
++				sql.join(
++					windows.map(({ name, spec }) => sql`${sql.identifier(name)} as ${buildWindowSpecSql(spec)}`),
++					sql`, `,
++				)
++			}`;
++		}
++
+ 		const groupByList: (SQL | AnyColumn | SQL.Aliased)[] = [];
+ 		if (groupBy) {
+ 			for (const [index, groupByValue] of groupBy.entries()) {
+@@ -379,7 +391,7 @@ export abstract class SQLiteDialect {
+ 		const offsetSql = offset ? sql` offset ${offset}` : undefined;
+ 
+ 		const finalQuery =
+-			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${orderBySql}${limitSql}${offsetSql}`;
++			sql`${withSql}select${distinctSql} ${selection} from ${tableSql}${joinsSql}${whereSql}${groupBySql}${havingSql}${windowSql}${orderBySql}${limitSql}${offsetSql}`;
+ 
+ 		if (setOperators.length > 0) {
+ 			return this.buildSetOperations(finalQuery, setOperators);
+diff --git a/drizzle-orm/src/sqlite-core/query-builders/select.ts b/drizzle-orm/src/sqlite-core/query-builders/select.ts
+index 950d26f6..94245ce6 100644
+--- a/drizzle-orm/src/sqlite-core/query-builders/select.ts
++++ b/drizzle-orm/src/sqlite-core/query-builders/select.ts
+@@ -53,6 +53,7 @@ import type {
+ 	SQLiteSetOperatorExcludedMethods,
+ 	SQLiteSetOperatorWithResult,
+ } from './select.types.ts';
++import { assertWindowName, type WindowSpec } from '~/sql/functions/window.ts';
+ 
+ export class SQLiteSelectBuilder<
+ 	TSelection extends SelectedFields | undefined,
+@@ -662,6 +663,25 @@ export abstract class SQLiteSelectQueryBuilderBase<
+ 		return this as any;
+ 	}
+ 
++	/**
++	 * Adds a named window definition to the query. Window functions can reference it with `.over('name')`.
++	 *
++	 * ## Examples
++	 *
++	 * ```ts
++	 * db.select({
++	 * 	position: rowNumber().over('w'),
++	 * })
++	 *   .from(cars)
++	 *   .window('w', { partitionBy: cars.brand, orderBy: cars.year });
++	 * ```
++	 */
++	window(name: string, spec: WindowSpec): this {
++		assertWindowName(name);
++		this.config.windows = [...(this.config.windows ?? []), { name, spec }];
++		return this;
++	}
++
+ 	/**
+ 	 * Adds a `group by` clause to the query.
+ 	 *
+diff --git a/drizzle-orm/src/sqlite-core/query-builders/select.types.ts b/drizzle-orm/src/sqlite-core/query-builders/select.types.ts
+index b19aa1c4..5fbb04f1 100644
+--- a/drizzle-orm/src/sqlite-core/query-builders/select.types.ts
++++ b/drizzle-orm/src/sqlite-core/query-builders/select.types.ts
+@@ -27,6 +27,7 @@ import type { SQLitePreparedQuery } from '../session.ts';
+ import type { SQLiteViewBase } from '../view-base.ts';
+ import type { SQLiteViewWithSelection } from '../view.ts';
+ import type { SQLiteSelectBase, SQLiteSelectQueryBuilderBase } from './select.ts';
++import type { NamedWindowDefinition } from '~/sql/functions/window.ts';
+ 
+ export interface SQLiteSelectJoinConfig {
+ 	on: SQL | undefined;
+@@ -55,6 +56,7 @@ export interface SQLiteSelectConfig {
+ 	fieldsFlat?: SelectedFieldsOrdered;
+ 	where?: SQL;
+ 	having?: SQL;
++	windows?: NamedWindowDefinition[];
+ 	table: SQLiteTable | Subquery | SQLiteViewBase | SQL;
+ 	limit?: number | Placeholder;
+ 	offset?: number | Placeholder;

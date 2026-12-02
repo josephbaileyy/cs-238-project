@@ -11,3 +11,12 @@ Harbor format, amd64 images) could give harder, uncontaminated tasks. Not part o
   It expects a DeepSWE checkout next to its own folder (`../deepswe-src`).
 
 Results: `results/deepswe/`.
+
+## Decision-point collection (Nov 29)
+
+`harness/deepswe.py` runs the 20 screened tasks (`screen_tasks.txt`, copied to `tasks/` from DeepSWE at 0b9fabb,
+Apache-2.0, licence in `tasks/LICENSE`) through the same runner as SWE-bench Pro. Settings are in the
+`[deepswe]` table of `harness/config/pilot.toml`: 60-step cap, decision points at 20 and 40, 20-step branches,
+32k output tokens, 4 CPUs, amd64 under emulation. No visible tests. Output: `runs/deepswe-full/`.
+
+    python -m harness.deepswe batch --stage full --jobs 3 --plan

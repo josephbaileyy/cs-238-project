@@ -1,0 +1,528 @@
+diff --git a/packages/happy-dom/src/intersection-observer/IntersectionObserver.ts b/packages/happy-dom/src/intersection-observer/IntersectionObserver.ts
+index 4fbe13a1..2227cfd8 100644
+--- a/packages/happy-dom/src/intersection-observer/IntersectionObserver.ts
++++ b/packages/happy-dom/src/intersection-observer/IntersectionObserver.ts
+@@ -1,6 +1,41 @@
+-import type IntersectionObserverEntry from './IntersectionObserverEntry.js';
+-import type IIntersectionObserverInit from './IIntersectionObserverInit.js';
++import * as PropertySymbol from '../PropertySymbol.js';
+ import type Element from '../nodes/element/Element.js';
++import type BrowserWindow from '../window/BrowserWindow.js';
++import DOMRect from '../dom/DOMRect.js';
++import type IIntersectionObserverInit from './IIntersectionObserverInit.js';
++import IntersectionObserverEntry from './IntersectionObserverEntry.js';
++
++/**
++ * Interval used for re-checking target geometry while targets are observed.
++ */
++const UPDATE_INTERVAL_MS = 16;
++
++/**
++ * Box with edges in viewport coordinates.
++ */
++interface IBox {
++	top: number;
++	right: number;
++	bottom: number;
++	left: number;
++}
++
++/**
++ * Parsed root margin side.
++ */
++interface IMarginSide {
++	value: number;
++	unit: 'px' | '%';
++}
++
++/**
++ * Observation of a single target.
++ */
++interface IObservation {
++	target: Element;
++	isIntersecting: boolean;
++	thresholdIndex: number;
++}
+ 
+ /**
+  * The IntersectionObserver interface of the Intersection Observer API provides a way to asynchronously observe changes in the intersection of a target element with an ancestor element or with a top-level document's viewport.
+@@ -8,10 +43,16 @@ import type Element from '../nodes/element/Element.js';
+  * @see https://developer.mozilla.org/en-US/docs/Web/API/IntersectionObserver
+  */
+ export default class IntersectionObserver {
+-	// @ts-ignore
++	// Injected by WindowContextClassExtender
++	public declare [PropertySymbol.window]: BrowserWindow;
+ 	#callback: (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void;
+-	// @ts-ignore
+-	#options: IIntersectionObserverInit;
++	#root: Element | null;
++	#rootMargin: IMarginSide[];
++	#thresholds: number[];
++	#observations: IObservation[] = [];
++	#records: IntersectionObserverEntry[] = [];
++	#deliveryQueued = false;
++	#timer: unknown = null;
+ 
+ 	/**
+ 	 * Constructor.
+@@ -23,33 +64,104 @@ export default class IntersectionObserver {
+ 		callback: (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void,
+ 		options?: IIntersectionObserverInit
+ 	) {
++		const window = this[PropertySymbol.window];
++
++		if (typeof callback !== 'function') {
++			throw new window.TypeError(
++				`Failed to construct 'IntersectionObserver': The callback provided as parameter 1 is not a function.`
++			);
++		}
++
++		const init: IIntersectionObserverInit = options || {};
++		let root: Element | null = null;
++
++		if (init.root !== undefined && init.root !== null) {
++			if (!(init.root instanceof window.Element)) {
++				throw new window.TypeError(
++					`Failed to construct 'IntersectionObserver': Failed to read the 'root' property from 'IntersectionObserverInit': The provided value is not of type 'Element'.`
++				);
++			}
++			root = init.root;
++		}
++
+ 		this.#callback = callback;
+-		this.#options = options || {};
++		this.#root = root;
++		this.#rootMargin = parseRootMargin(window, init.rootMargin);
++		this.#thresholds = parseThresholds(window, init.threshold);
++	}
++
++	/**
++	 * Returns the root element, or null for the viewport.
++	 *
++	 * @returns Root.
++	 */
++	public get root(): Element | null {
++		return this.#root;
++	}
++
++	/**
++	 * Returns the normalized root margin in "top right bottom left" form.
++	 *
++	 * @returns Root margin.
++	 */
++	public get rootMargin(): string {
++		return this.#rootMargin.map((side) => `${side.value}${side.unit}`).join(' ');
++	}
++
++	/**
++	 * Returns the sorted, unique thresholds.
++	 *
++	 * @returns Thresholds.
++	 */
++	public get thresholds(): number[] {
++		return this.#thresholds.slice();
+ 	}
+ 
+ 	/**
+ 	 * Starts observing.
+ 	 *
+-	 * @param _target Target.
++	 * @param target Target.
+ 	 */
+-	public observe(_target: Element): void {
+-		// TODO: Implement
++	public observe(target: Element): void {
++		const window = this[PropertySymbol.window];
++
++		if (!(target instanceof window.Element)) {
++			throw new window.TypeError(
++				`Failed to execute 'observe' on 'IntersectionObserver': parameter 1 is not of type 'Element'.`
++			);
++		}
++
++		if (this.#observations.some((observation) => observation.target === target)) {
++			return;
++		}
++
++		const observation: IObservation = { target, isIntersecting: false, thresholdIndex: -1 };
++
++		this.#observations.push(observation);
++		this.#evaluate([observation]);
++		this.#startTimer();
+ 	}
+ 
+ 	/**
+ 	 * Disconnects.
+ 	 */
+ 	public disconnect(): void {
+-		// TODO: Implement
++		this.#observations = [];
++		this.#records = [];
++		this.#stopTimer();
+ 	}
+ 
+ 	/**
+ 	 * Unobserves an element.
+ 	 *
+-	 * @param _target Target.
++	 * @param target Target.
+ 	 */
+-	public unobserve(_target: Element): void {
+-		// TODO: Implement
++	public unobserve(target: Element): void {
++		this.#observations = this.#observations.filter((observation) => observation.target !== target);
++
++		if (this.#observations.length === 0) {
++			this.#stopTimer();
++		}
+ 	}
+ 
+ 	/**
+@@ -58,7 +170,298 @@ export default class IntersectionObserver {
+ 	 * @returns Records.
+ 	 */
+ 	public takeRecords(): IntersectionObserverEntry[] {
+-		// TODO: Implement
+-		return [];
++		const records = this.#records;
++		this.#records = [];
++		return records;
+ 	}
++
++	/**
++	 * Computes intersections for the given observations and queues entries for changes.
++	 *
++	 * @param observations Observations, in observation order.
++	 */
++	#evaluate(observations: IObservation[]): void {
++		const window = this[PropertySymbol.window];
++		const rootBox = this.#getRootBox();
++		const time = window.performance.now();
++		let queued = false;
++
++		for (const observation of observations) {
++			const targetRect = observation.target.getBoundingClientRect();
++			const targetBox = toBox(targetRect);
++			const intersection = intersect(targetBox, rootBox);
++			const isIntersecting = intersection !== null;
++			const targetArea = (targetBox.right - targetBox.left) * (targetBox.bottom - targetBox.top);
++
++			let ratio = 0;
++
++			if (isIntersecting) {
++				if (targetArea === 0) {
++					// Zero-area targets are fully visible when contained in the root.
++					ratio = 1;
++				} else {
++					const intersectionArea =
++						(intersection.right - intersection.left) * (intersection.bottom - intersection.top);
++					ratio = Math.min(1, Math.max(0, intersectionArea / targetArea));
++				}
++			}
++
++			const thresholdIndex = isIntersecting
++				? this.#thresholds.filter((threshold) => threshold <= ratio).length
++				: 0;
++
++			if (
++				thresholdIndex === observation.thresholdIndex &&
++				isIntersecting === observation.isIntersecting
++			) {
++				continue;
++			}
++
++			observation.thresholdIndex = thresholdIndex;
++			observation.isIntersecting = isIntersecting;
++
++			this.#records.push(
++				new IntersectionObserverEntry({
++					time,
++					target: observation.target,
++					boundingClientRect: new DOMRect(
++						targetRect.x,
++						targetRect.y,
++						targetRect.width,
++						targetRect.height
++					),
++					rootBounds: toDOMRect(rootBox),
++					intersectionRect: isIntersecting ? toDOMRect(intersection) : new DOMRect(0, 0, 0, 0),
++					intersectionRatio: ratio,
++					isIntersecting
++				})
++			);
++			queued = true;
++		}
++
++		if (queued) {
++			this.#scheduleDelivery();
++		}
++	}
++
++	/**
++	 * Returns the root box with the root margin applied.
++	 *
++	 * @returns Root box.
++	 */
++	#getRootBox(): IBox {
++		const window = this[PropertySymbol.window];
++		const base: IBox = this.#root
++			? toBox(this.#root.getBoundingClientRect())
++			: { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
++		const width = base.right - base.left;
++		const height = base.bottom - base.top;
++		const [top, right, bottom, left] = this.#rootMargin.map((side, index) => {
++			const reference = index % 2 === 0 ? height : width;
++			return side.unit === '%' ? (side.value / 100) * reference : side.value;
++		});
++
++		return {
++			top: base.top - top,
++			right: base.right + right,
++			bottom: base.bottom + bottom,
++			left: base.left - left
++		};
++	}
++
++	/**
++	 * Queues delivery of pending records in a microtask.
++	 */
++	#scheduleDelivery(): void {
++		if (this.#deliveryQueued) {
++			return;
++		}
++
++		this.#deliveryQueued = true;
++
++		this[PropertySymbol.window].queueMicrotask(() => {
++			this.#deliveryQueued = false;
++
++			if (this.#records.length === 0) {
++				return;
++			}
++
++			const records = this.#records;
++			this.#records = [];
++			this.#callback(records, this);
++		});
++	}
++
++	/**
++	 * Starts the geometry check timer if there are targets.
++	 */
++	#startTimer(): void {
++		if (this.#timer !== null || this.#observations.length === 0) {
++			return;
++		}
++
++		const timer: any = this[PropertySymbol.window].setTimeout(() => {
++			this.#timer = null;
++
++			if (this[PropertySymbol.window].closed) {
++				return;
++			}
++
++			this.#evaluate(this.#observations.slice());
++			this.#startTimer();
++		}, UPDATE_INTERVAL_MS);
++
++		// Does not keep Node.js alive on its own.
++		if (timer && typeof timer.unref === 'function') {
++			timer.unref();
++		}
++
++		this.#timer = timer;
++	}
++
++	/**
++	 * Stops the geometry check timer.
++	 */
++	#stopTimer(): void {
++		if (this.#timer !== null) {
++			this[PropertySymbol.window].clearTimeout(<any>this.#timer);
++			this.#timer = null;
++		}
++	}
++}
++
++/**
++ * Parses a root margin string into four sides (top, right, bottom, left).
++ *
++ * @param window Window.
++ * @param rootMargin Root margin.
++ * @returns Sides.
++ */
++function parseRootMargin(window: BrowserWindow, rootMargin?: string): IMarginSide[] {
++	const input = rootMargin === undefined ? '' : String(rootMargin).trim();
++	const tokens = input === '' ? ['0px'] : input.split(/\s+/);
++	const error = new window.SyntaxError(
++		`Failed to construct 'IntersectionObserver': rootMargin must be a string containing one to four components, each in pixels or percent.`
++	);
++
++	if (tokens.length > 4) {
++		throw error;
++	}
++
++	const sides = tokens.map((token): IMarginSide => {
++		const match = /^([+-]?(?:\d+\.?\d*|\.\d+))(px|%)?$/.exec(token);
++
++		if (!match) {
++			throw error;
++		}
++
++		const value = Number(match[1]);
++
++		if (!match[2]) {
++			// Only zero may omit its unit.
++			if (value !== 0) {
++				throw error;
++			}
++			return { value: 0, unit: 'px' };
++		}
++
++		return { value, unit: <'px' | '%'>match[2] };
++	});
++
++	// CSS shorthand expansion.
++	switch (sides.length) {
++		case 1:
++			return [sides[0], sides[0], sides[0], sides[0]];
++		case 2:
++			return [sides[0], sides[1], sides[0], sides[1]];
++		case 3:
++			return [sides[0], sides[1], sides[2], sides[1]];
++		default:
++			return [sides[0], sides[1], sides[2], sides[3]];
++	}
++}
++
++/**
++ * Parses and normalizes thresholds.
++ *
++ * @param window Window.
++ * @param threshold Threshold.
++ * @returns Sorted unique thresholds.
++ */
++function parseThresholds(window: BrowserWindow, threshold?: number | number[]): number[] {
++	if (threshold === undefined || threshold === null) {
++		return [0];
++	}
++
++	const values = Array.isArray(threshold) ? threshold : [threshold];
++
++	for (const value of values) {
++		if (typeof value !== 'number') {
++			throw new window.TypeError(
++				`Failed to construct 'IntersectionObserver': Failed to read the 'threshold' property from 'IntersectionObserverInit': The provided value is not of type 'number'.`
++			);
++		}
++		if (isNaN(value) || value < 0 || value > 1) {
++			throw new window.RangeError(
++				`Failed to construct 'IntersectionObserver': Failed to read the 'threshold' property from 'IntersectionObserverInit': The provided double value is outside the range [0.0, 1.0].`
++			);
++		}
++	}
++
++	if (values.length === 0) {
++		return [0];
++	}
++
++	return [...new Set(values)].sort((a, b) => a - b);
++}
++
++/**
++ * Converts a rect-like object to a box.
++ *
++ * @param rect Rect.
++ * @param rect.x X.
++ * @param rect.y Y.
++ * @param rect.width Width.
++ * @param rect.height Height.
++ * @returns Box.
++ */
++function toBox(rect: { x: number; y: number; width: number; height: number }): IBox {
++	const x2 = rect.x + rect.width;
++	const y2 = rect.y + rect.height;
++	return {
++		left: Math.min(rect.x, x2),
++		right: Math.max(rect.x, x2),
++		top: Math.min(rect.y, y2),
++		bottom: Math.max(rect.y, y2)
++	};
++}
++
++/**
++ * Intersects two boxes. Edge-touching boxes intersect with zero area.
++ *
++ * @param a Box.
++ * @param b Box.
++ * @returns Intersection or null when disjoint.
++ */
++function intersect(a: IBox, b: IBox): IBox | null {
++	const left = Math.max(a.left, b.left);
++	const right = Math.min(a.right, b.right);
++	const top = Math.max(a.top, b.top);
++	const bottom = Math.min(a.bottom, b.bottom);
++
++	if (left > right || top > bottom) {
++		return null;
++	}
++
++	return { left, right, top, bottom };
++}
++
++/**
++ * Converts a box to a DOMRect.
++ *
++ * @param box Box.
++ * @returns DOMRect.
++ */
++function toDOMRect(box: IBox): DOMRect {
++	return new DOMRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+ }
+diff --git a/packages/happy-dom/src/window/BrowserWindow.ts b/packages/happy-dom/src/window/BrowserWindow.ts
+index 3068b241..dab9cb57 100644
+--- a/packages/happy-dom/src/window/BrowserWindow.ts
++++ b/packages/happy-dom/src/window/BrowserWindow.ts
+@@ -65,7 +65,7 @@ import File from '../file/File.js';
+ import type FileReader from '../file/FileReader.js';
+ import type FormData from '../form-data/FormData.js';
+ import History from '../history/History.js';
+-import IntersectionObserver from '../intersection-observer/IntersectionObserver.js';
++import type IntersectionObserver from '../intersection-observer/IntersectionObserver.js';
+ import IntersectionObserverEntry from '../intersection-observer/IntersectionObserverEntry.js';
+ import Location from '../location/Location.js';
+ import MediaQueryList from '../match-media/MediaQueryList.js';
+@@ -645,7 +645,7 @@ export default class BrowserWindow extends EventTarget implements INodeJSGlobal
+ 	public readonly TextTrackCueList = TextTrackCueList;
+ 	public readonly ValidityState = ValidityState;
+ 	public readonly MutationRecord = MutationRecord;
+-	public readonly IntersectionObserver = IntersectionObserver;
++	public declare readonly IntersectionObserver: typeof IntersectionObserver;
+ 	public readonly IntersectionObserverEntry = IntersectionObserverEntry;
+ 	public readonly CSSStyleDeclaration = CSSStyleDeclaration;
+ 	public readonly CSSRule = CSSRule;
+diff --git a/packages/happy-dom/src/window/WindowContextClassExtender.ts b/packages/happy-dom/src/window/WindowContextClassExtender.ts
+index b8d1dff2..6b442094 100644
+--- a/packages/happy-dom/src/window/WindowContextClassExtender.ts
++++ b/packages/happy-dom/src/window/WindowContextClassExtender.ts
+@@ -10,6 +10,7 @@ import CommentImplementation from '../nodes/comment/Comment.js';
+ import ImageImplementation from '../nodes/html-image-element/Image.js';
+ import AudioImplementation from '../nodes/html-audio-element/Audio.js';
+ import MutationObserverImplementation from '../mutation-observer/MutationObserver.js';
++import IntersectionObserverImplementation from '../intersection-observer/IntersectionObserver.js';
+ import MessagePortImplementation from '../event/MessagePort.js';
+ import CSSStyleSheetImplementation from '../css/CSSStyleSheet.js';
+ import DOMExceptionImplementation from '../exception/DOMException.js';
+@@ -97,6 +98,11 @@ export default class WindowContextClassExtender {
+ 		MutationObserver.prototype[PropertySymbol.window] = window;
+ 		(<typeof MutationObserver>window.MutationObserver) = MutationObserver;
+ 
++		// IntersectionObserver
++		class IntersectionObserver extends IntersectionObserverImplementation {}
++		IntersectionObserver.prototype[PropertySymbol.window] = window;
++		(<typeof IntersectionObserver>window.IntersectionObserver) = IntersectionObserver;
++
+ 		// MessagePort
+ 		class MessagePort extends MessagePortImplementation {}
+ 		MessagePort.prototype[PropertySymbol.window] = window;

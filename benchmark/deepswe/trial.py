@@ -8,7 +8,7 @@ Agent: mini-swe-agent's SWE-bench config (cwd /app), step limit 250, cost limit 
 Graded patch: the working tree vs the base commit (lenient: DeepSWE grades committed work).
 Every model call is appended to the project spend ledger.
 """
-import json, subprocess, sys, threading, time, tomllib, uuid
+import json, os, subprocess, sys, threading, time, tomllib, uuid
 from pathlib import Path
 
 import yaml
@@ -21,6 +21,9 @@ LEDGER = REPO / "spend" / "ledger.jsonl"
 SRC = Path(__file__).resolve().parent.parent / "deepswe-src" / "tasks"
 CFG = yaml.safe_load(open(Path(__import__("minisweagent").__file__).parent / "config/benchmarks/swebench.yaml"))
 lock = threading.Lock()
+JOBS = threading.Semaphore(int(os.environ.get('DSWE_JOBS', '3')))   # tasks at once
+COST_LIMIT = float(os.environ.get('DSWE_COST_LIMIT', '3.0'))     # USD per task
+STEP_LIMIT = int(os.environ.get('DSWE_STEP_LIMIT', '250'))
 
 
 def sh(*a, **kw):
@@ -62,13 +65,20 @@ def grade(task, td, patch: Path, out: Path) -> dict:
 
 
 def one(model_name, out: Path, task: str):
+    if (out / f"{task}.summary.json").exists():   # resume: skip finished tasks
+        return
+    with JOBS:
+        _one(model_name, out, task)
+
+
+def _one(model_name, out: Path, task: str):
     td = SRC / task
     t = tomllib.load(open(td / "task.toml", "rb"))
     img, base = t["environment"]["docker_image"], t["metadata"]["base_commit_hash"]
-    run_id = f"deepswe-trial-{task}"
+    run_id = f"deepswe-{out.name}-{task}"
     agent_cfg = dict(CFG["agent"])
     agent_cfg["instance_template"] = agent_cfg["instance_template"].replace("/testbed", "/app")
-    agent_cfg.update(step_limit=250, cost_limit=3.0)
+    agent_cfg.update(step_limit=STEP_LIMIT, cost_limit=COST_LIMIT)
     env = DockerEnvironment(image=img, cwd="/app", timeout=120, container_timeout="5h", pull_timeout=900,
                             env={"PAGER": "cat"}, interpreter=["bash", "-c"],
                             run_args=["--rm", "--platform", "linux/amd64", "--network", "none",

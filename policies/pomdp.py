@@ -102,7 +102,7 @@ def obs_space(features: tuple) -> tuple:
 def is_last(obs: Observation) -> bool:
     """Known at decision time: a submission or exit ends the base trajectory, and after
     the last scheduled step there is no further one (step cap - step <= branch length)."""
-    return obs.kind != "fixed" or obs.submitted or obs.steps_left <= BRANCH_STEPS
+    return obs.kind != "fixed" or obs.submitted or obs.steps_left <= obs.branch_steps   # BRANCH_STEPS except DeepSWE
 
 
 def points(ep: Episode) -> list[Point]:
