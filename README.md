@@ -11,7 +11,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
 ## Current state (Nov 30)
 
 - **Headline:** knowing the agent's hidden state is worth ≈0 for choosing a recovery action, but real value for deciding when to stop, and the signals a controller can see barely detect "already done". See `docs/CONCLUSIONS.md`.
-- **Data collection:** finished for the recovery study, plus Andres's DeepSWE collection (merged Dec 1: 20 harder tasks, 60-step cap; `runs/deepswe-full/`, `docs/RESULTS_DRAFT_NOV29.md` §4b). Spend is **$59.98** (`spend/ledger.jsonl`), most of it DeepSWE; Andres approved a $100 cap for it (`[deepswe.budget]` in `harness/config/pilot.toml`), and `stopgrid.toml` uses the same cap (the old $30 cap would refuse every call). One optional run is planned: `docs/STOPGRID_PLAN.md` (step-by-step stopping, about $1). It needs the machine with the SWE-bench Pro images. Its config (`harness/config/stopgrid.toml`) and analysis (`policies/stopgrid.py`) are written and tested; only the run is left.
+- **Data collection: finished and frozen (Dec 2).** The recovery study, Andres's DeepSWE collection (20 harder tasks, 60-step cap; `runs/deepswe-full/`, `docs/RESULTS_DRAFT_NOV29.md` §4b) and the pre-registered STOPGRID run (`docs/STOPGRID_PLAN.md`; `runs/swepro-stopgrid/`, `results/stopgrid/`; outcome B: "done" isn't visible, the agent's own submit is the best stop). Spend is **$60.52** (`spend/ledger.jsonl`) under the $100 cap Andres approved.
 - **Analyses** (all offline, each `python -m policies.<name>` → `results/<name>/`):
 
   | Module | Question |
@@ -22,7 +22,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
   | `structure` | actions at equal step budget (work preservation), harm from a solved state, 4k vs 32k, rescue rate |
   | `false_acceptance` | pre-registered (`docs/FALSE_ACCEPTANCE_PLAN.md`) penalty for accepting a wrong fix plus a flag action; negative |
   | `progress`, `report_nov25`, `heldout_eval` | the two fitted POMDPs vs baselines |
-  | `stopgrid` | step-by-step stopping (pre-registered in `docs/STOPGRID_PLAN.md`); waiting for the run |
+  | `stopgrid` | step-by-step stopping (pre-registered in `docs/STOPGRID_PLAN.md`); outcome B |
   | `deepswe` | headroom, value of information, detection and equal-budget comparison on DeepSWE (`results/deepswe/analysis/`); kept apart from the five datasets above |
 
 - **Final report:** a full AI-drafted reference is in `docs/final_report/` (IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first; `check_facts.py` enforces that. Before submitting, `python3 docs/final_report/presubmit.py` must pass: it fails while the watermark, draft markers, draft contributions or draft AI disclosure remain, if the body isn't 4–6 pages, or if `check_facts` fails.

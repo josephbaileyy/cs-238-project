@@ -8,6 +8,8 @@
 
 **Time:** about 3–8 hours with 2 jobs. Grading every step is about 1.5 hours of that (from the 32k runs' grading times); the rest is model calls, visible tests and container starts. Start it by Tuesday morning to meet the kill rule.
 
+**Done (Dec 2): run by Andres (PR #50), outcome B. Results in `results/stopgrid/REPORT.md`; numbers in `docs/final_report/FACTS.md`.**
+
 **Already done (Nov 30):** the config (`harness/config/stopgrid.toml`) and the analysis (`policies/stopgrid.py`, with tests). Don't rewrite either; just run them.
 
 ## Steps

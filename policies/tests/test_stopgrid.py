@@ -186,3 +186,12 @@ def test_smoke_on_real_run_files():
     tasks, _ = sg.load(REPO / "runs" / "swepro-hard2")
     assert len(tasks) == 24
     assert sg.analyze(tasks)["headline"] in {"A", "B"}
+
+
+def test_one_task_dry_run(tmp_path):
+    """The plan's dry-run check (one task) runs; with nothing to train on, both learned stops are the plain agent's."""
+    make_run(tmp_path / "runs", "a", solved=[0, 1] + [1] * 28, visible=["pass"] * 30)
+    tasks, _ = sg.load(tmp_path / "runs")
+    res = sg.analyze(tasks)
+    sg.write(res, tmp_path / "out", [], tmp_path / "runs")
+    assert res["primary_loto_rule"]["success_diff"][0] == 0
