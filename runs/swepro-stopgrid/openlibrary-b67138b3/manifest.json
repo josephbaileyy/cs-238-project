@@ -1,0 +1,196 @@
+{
+  "run_id": "stopgrid-openlibrary-b67138b3",
+  "task_id": "openlibrary-b67138b3",
+  "instance_id": "instance_internetarchive__openlibrary-b67138b316b1e9c11df8a4a8391fe5cc8e75ff9f-ve8c8d62a2b60610a3c4631f5f23ed866bada9818",
+  "repo": "internetarchive/openlibrary",
+  "lang": "python",
+  "split": "dev",
+  "task_kind": "swepro",
+  "image": "cs238n/openlibrary-b67138b3",
+  "image_id": "sha256:c2a8f149b29514df422b2dca10acca88f28377c30bdf229d465665605add2283",
+  "prompt": "A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n## Title: Incomplete and inconsistent extraction of MARC 880 alternate script fields\n\n\n### Description\nMARC records can store alternate-script metadata in `880` fields, including non-Latin titles, subtitles, author names, publishers and publication places. These fields may be linked to their Latin-script counterparts through subfield `6`, or they may appear on their own when no matching Latin-script field exists.\n\nDuring import, this alternate-script metadata is not consistently extracted or exposed in the parsed edition. Records lose their original-script titles and author names, drop alternate titles when several `880` linkages are present, lose a subtitle that exists only in the alternate-script field, and fail to pick up publisher and publication-place data that is carried only by an `880` field whose Latin-script counterpart is absent. Reaching this data is also awkward for the parsing code, because a binary record and an XML record hand back different kinds of field objects and require the caller to build or decode the field set before it can be read.\n\nThe same import path normalizes related MARC data inconsistently. Repeated entries survive in list fields such as series, because trailing cataloging punctuation is left on part of a series field and two spellings of the same series are then treated as different values. The standard publisher abbreviation for an unknown publisher is truncated. A subtitle that is nothing but a bracketed cataloging note is reported as if it were a real subtitle. Organizational author names keep cataloging suffixes such as `[from old catalog]`.\n\n## Requirements\n- Reading a field from a MARC binary record and reading a field from a MARCXML record must yield field objects that support the same indicator access and subfield extraction operations, so that the same parsing code can consume either record kind without special-casing it.\n\n- Looking up the fields for a requested tag must return the record's field objects directly, without the caller first having to build or decode the record's field set.\n\n- Looking up a control field must return the first matching control field's value as a string.\n\n- When a record carries more than one `008` control field, control field lookup must prefer a value that is 40 characters long, and among the candidates it must return the one with the fewest whitespace characters.\n\n- When a source field such as `245`, `260`, `100` or `700` carries a subfield `6` linkage, the alternate-script `880` field named by that linkage must be located and used as that source field's alternate-script counterpart.\n\n- A source field and an `880` field must be treated as linked when the alternate-script field's subfield `6` begins with the source field's tag, a hyphen and the occurrence number carried by the source field's own subfield `6`, which reads `880-<occurrence>`; whatever follows that prefix, such as a script identifier, must not affect the match.\n\n- When a record has neither a `260` nor a `264` field, the publisher name and the publication place must be taken from the alternate-script `880` field that names `260` as its source, even though that source field is absent from the record.\n\n- When a `245` field is linked to an `880` field, the parsed edition's title must be the original-script title carried by that linked field, and the Latin-script title must be kept as an alternate title of the edition.\n\n- When a `245` field carries no subtitle subfield of its own but its linked `880` field does, the parsed edition's subtitle must be taken from the linked field's subtitle subfields.\n\n- A subtitle whose value consists entirely of a bracketed expression must not be reported as a subtitle at all; the parsed edition must carry no subtitle in that case.\n\n- Alternate titles taken from fields `246`, `730` and `740` must be combined with the alternate titles produced from linked `880` title data, and neither source may replace the other.\n\n- When a `100`, `700` or `720` author field is linked to an `880` field, the alternate-script form of that name must be attached to the same author as an alternate name, carried on the author entry under the key `alternate_names` as a list of strings, and the author's entity type and date metadata must be preserved.\n\n- Trailing punctuation and whitespace, specifically `.`, `,` and `;`, must be removed from every series subfield value that is used to build a series entry, including the volume or number designation, before the parts of one series field are joined together.\n\n- Series values must be deduplicated while preserving their original order, so that two fields describing the same series contribute a single entry.\n\n- A publisher recorded with the standard abbreviation for an unknown publisher must be reported as `[s.n.]`, with the closing bracket intact.\n\n- An organizational author name that ends with a cataloging suffix such as `[from old catalog]` must have that suffix removed from the parsed author name.\n\n- Constructing a field object for an XML-backed record must take the record as the first argument and the XML element as the second, and the record must be accepted as absent, so that a field can be built on its own.\n\n- A field object taken from an XML-backed record must retain a reference to the record it came from, so that author and linkage parsing can reach the record starting from the field.\n\n- Notes must continue to be collected from the note fields numbered `500` to `589`, excluding `505` and `520`; a note field numbered `590` or above must not contribute to the parsed edition's notes.\n\n- Other places in the repository still hold the previous form of some sample data and the parsing results recorded for it, and they are updated separately outside the scope of this change, so a mismatch confined to them is expected while this change is in progress and they must be left alone rather than worked around or accommodated in the parsing code.\n\n- When 245 carries its own subtitle it is kept even if the linked 880 also has one; alternate-script publisher/place are used only when 260/264 are absent.\n\n- `name_from_list` must join its `name_parts` with a single space after removing a trailing `[from old catalog]` cataloging suffix from each part and stripping surrounding brackets and trailing punctuation, and the joined name must not end with a period. Person, organization and event names (100/110/111/700/710/711/720) all pass through it, so an organization whose parts are `Iowa.` and `Agricultural and Home Economics Experiment Station, Ames. [from old catalog]` is reported with the name `Iowa. Agricultural and Home Economics Experiment Station, Ames`.\n\n- An author's `alternate_names` value is `name_from_list` applied to the linked 880 field's `$a` values, with the same cleanup as the primary name and nothing more (`\u6a2a\u4e95 \u6e05.` keeps its dot; a trailing comma is removed). Omit the key when there is no linkage or no `$a`.\n\n- A subtitle discarded as a bracketed note leaves the `subtitle` key absent, not `None`. The original-script title from a linked 880 uses only its `$a`; `by_statement` and publisher data stay Latin-script when 245 `$c` / 260 exist.\n\n- `get_fields(tag)` returns a list; `get_subfields(want)` returns an iterator usable with `next()`. `MarcBinary.read_fields()` with no argument must keep yielding every field, control fields as `str` and data fields as `BinaryDataField(rec, line)`.\n\n- `read_author_person` must accept a field constructed with `DataField` whose record argument is `None`, and must return the parsed author for such a record-less field whenever it carries no subfield `6` linkage; only a field with a subfield `6` linkage may require access to its record.\n\n## New Interfaces\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcFieldBase`\n- Type: class\n- Input: NA\n- Output: NA\n- Description: Public base class for MARC field implementations, defining shared subfield access behavior for binary and XML MARC fields.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcFieldBase.get_subfields`\n- Type: method\n- Input: `want: str`\n- Output: `Iterator[tuple[str, str]]`\n- Description: Yields the field's `(code, value)` subfield pairs restricted to the subfield codes named in `want`.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcFieldBase.get_subfield_values`\n- Type: method\n- Input: `want: str`\n- Output: `list[str]`\n- Description: Returns the stripped values of the field's subfields whose code is named in `want`, as a list of strings.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcFieldBase.get_contents`\n- Type: method\n- Input: `want: str`\n- Output: `dict[str, list[str]]`\n- Description: Returns the field's subfields whose code is named in `want`, grouped into a mapping from each subfield code to the list of its values.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcFieldBase.get_all_subfields`\n- Type: method\n- Input: NA\n- Output: `Iterator[tuple[str, str]]`\n- Description: Yields every `(code, value)` subfield pair carried by the field, in order.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcFieldBase.get_lower_subfield_values`\n- Type: method\n- Input: NA\n- Output: `Iterator[str]`\n- Description: Yields the values of every subfield of the field whose code is a lowercase letter.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcBase.get_control`\n- Type: method\n- Input: `tag: str`\n- Output: `str | None`\n- Description: Returns the first matching control field value, with special handling for duplicate `008` fields by selecting the most relevant 40-character entry.\n\n- Path: `openlibrary/catalog/marc/marc_base.py`\n- Name: `MarcBase.get_linkage`\n- Type: method\n- Input: `original: str`, `link: str`\n- Output: `MarcFieldBase | None`\n- Description: Returns the linked alternate-script `880` field whose subfield `6` matches the requested original field linkage.\n\n- Path: `openlibrary/catalog/marc/parse.py`\n- Name: `title_from_list`\n- Type: function\n- Input: `title_parts: list[str]`, `delim: str = ' '`\n- Output: `str`\n- Description: Joins title parts with the given delimiter after stripping typical trailing cataloging punctuation from each part, and returns the resulting title string.\n\n- Path: `openlibrary/catalog/marc/parse.py`\n- Name: `name_from_list`\n- Type: function\n- Input: `name_parts: list[str]`\n- Output: `str`\n- Description: Joins author name parts into a single name, removing cataloging suffixes such as `[from old catalog]`, surrounding brackets and trailing punctuation.\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.",
+  "visible_tests": [
+    "openlibrary/catalog/marc/tests/test_marc_binary.py",
+    "openlibrary/catalog/marc/tests/test_parse.py"
+  ],
+  "base_only": true,
+  "extra_arms": [
+    "restart_full"
+  ],
+  "checkpoints_from": null,
+  "schedule": {
+    "step_cap": 30,
+    "checkpoints": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "branch_steps": 10,
+    "repeats": 3,
+    "extra_arms": [
+      "restart_full"
+    ],
+    "command_timeout_s": 120
+  },
+  "config": {
+    "worker": {
+      "model": "anthropic/claude-haiku-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "temperature": 1.0,
+      "max_output_tokens": 32768,
+      "prompt_caching": true
+    },
+    "schedule": {
+      "step_cap": 30,
+      "checkpoints": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "branch_steps": 10,
+      "repeats": 3,
+      "extra_arms": [
+        "restart_full"
+      ],
+      "command_timeout_s": 120
+    },
+    "budget": {
+      "max_calls": 340,
+      "max_cost_usd": 1.5,
+      "cumulative_ledger": "spend/ledger.jsonl",
+      "max_total_calls": 40000,
+      "max_total_cost_usd": 100.0
+    },
+    "prices": {
+      "fake/scripted": {
+        "input": 0.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0,
+        "output": 0.0,
+        "source": "test model"
+      },
+      "anthropic/claude-haiku-5-5": {
+        "source": "pricing page 2026-11-03; whole request at the higher tier when the prompt exceeds 100k tokens",
+        "tiers": [
+          {
+            "up_to_prompt_tokens": 100000,
+            "input": 0.1,
+            "cache_write": 0.125,
+            "cache_write_1h": 0.2,
+            "cache_read": 0.01,
+            "output": 0.5
+          },
+          {
+            "input": 0.5,
+            "cache_write": 0.625,
+            "cache_write_1h": 1.0,
+            "cache_read": 0.05,
+            "output": 2.5
+          }
+        ]
+      },
+      "anthropic/claude-haiku-4-5-20251001": {
+        "source": "pricing page 2026-11-03",
+        "input": 1.0,
+        "cache_write": 1.25,
+        "cache_write_1h": 2.0,
+        "cache_read": 0.1,
+        "output": 5.0
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "source": "pricing page 2026-11-03",
+        "input": 2.0,
+        "cache_write": 2.5,
+        "cache_write_1h": 4.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      }
+    },
+    "prompts": {
+      "environment_note": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_issue": "## Environment\n\n- The repository is at /workspace. Its package is installed in development mode from /workspace, so your edits take effect immediately.\n- Run tests with `python -m pytest -p no:cacheprovider` (add test paths or `-k` to narrow them).\n- There is no network access, and nothing can be installed.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "environment_note_swepro": "## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine.\n",
+      "reset_note": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "reset_note_swepro": "## Current state\n\nYou have already worked on this task in an earlier session whose history is not available. The working tree at /app contains the changes made so far. They are shown below as a diff against the original repository, followed by the most recent test output.\n\n<current_diff>\n{{ diff }}\n</current_diff>\n\n<latest_test_output>\n{{ test_output }}\n</latest_test_output>\n",
+      "continue_after_submit": "You still have steps available. If anything in the task remains, keep working; otherwise submit again."
+    },
+    "grading": {
+      "visible_output_chars": 6000
+    },
+    "swepro": {
+      "cpus": 6.0,
+      "memory": "8g",
+      "max_file_bytes": 5000000,
+      "grade_timeout_s": 3000
+    }
+  },
+  "config_path": "harness/config/stopgrid.toml",
+  "code": {
+    "commit": "2e68916b1f72b005314623897a5a3258cafc928a",
+    "dirty": false
+  },
+  "restore_semantics": "Files: the overlay of /app relative to the image (files newer than the container start, tracked files git reports modified, tracked files deleted), except node_modules/, __pycache__/, *.pyc and untracked files over max_file_bytes (listed per state). History: the exact message list. Inner .git: the image's, never checkpointed. Outside /app and processes: not kept (a restore starts a fresh container). See harness/docker_env.py.",
+  "container_uname": {
+    "system": "Linux",
+    "release": "7.0.14-linuxkit",
+    "version": "#1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026",
+    "machine": "aarch64",
+    "node": "cs238-stopgrid-openlibrary-b67138b3-uname-a3d909"
+  },
+  "mini_swe_agent": "2.4.6",
+  "started": 1796190458.189232
+}
