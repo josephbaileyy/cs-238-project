@@ -1,0 +1,175 @@
+{
+ "label": "cp1",
+ "step": 1,
+ "commit": "image",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a helpful assistant that can interact with a computer."
+  },
+  {
+   "role": "user",
+   "content": "Please solve this issue: A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n## Title: Kernel vulnerability detection can include inactive kernels\n\n\n### Description\nCurrently, kernel vulnerability scans can include installed kernel packages that do not match the running kernel, leading to inaccurate vulnerability and fix status results.\n\n## Requirements\n- Kernel source package handling must recognize Debian and Ubuntu kernel source packages, including `linux`, versioned kernel packages, `linux-grsec`, `linux-aws`, `linux-aws-edge`, `linux-aws-5.15`, `linux-lowlatency-hwe-5.15`, and `linux-realtime`, and must not treat normal packages such as `apt` and `linux-base` as kernel sources.\n\n- Kernel source package names must be normalized per distribution family where needed for vulnerability lookup, including treating Debian `linux-signed` as `linux` and Ubuntu `linux-meta` as `linux`, while unrelated package names must be left unchanged.\n\n- When multiple kernel versions are installed on Debian- or Ubuntu-based systems, the installed-package parsing routine itself must retain only kernel source-package groups tied to the running kernel release, and must return already-filtered installed-package and source-package maps directly from that parsing step, with no separate post-processing pass on already-scanned results.\n\n- A kernel source-package group whose binaries do not include a running-kernel image or headers package (Debian: linux-image-<Release>, linux-headers-<Release>; Ubuntu: linux-image[-unsigned|-uc|...]-<Release>, linux-signed-image-<Release>, linux-headers-<Release>, linux-modules[-extra|-nvidia|...]-<Release>, linux-tools-<Release>, linux-buildinfo-<Release>, linux-cloud-tools-<Release>, linux-lib-rust-<Release>, and the linux-{modules,objects,signatures}-nvidia-*-<Release> variants) must be dropped, and its binary entries must not appear in the returned installed-package map.\n\n- Debian kernel package collection must keep the running kernel image, matching headers, and related binaries from the same retained kernel source version, while preserving non kernel packages normally.\n\n- Ubuntu kernel package collection must keep only image, header, module, and related kernel binaries tied to the running kernel release, and must exclude binaries from other installed kernel releases.\n\n- Ubuntu fixed vulnerability detection must report affected binary packages attached to the affected source package, instead of limiting kernel results to a single running image binary.\n\n- Because kernel scoping is applied during installed-package parsing (bullet above), the Ubuntu vulnerability-detection helper that walks a source package's CVE patches and emits affected binary statuses must operate purely on the retained source-package input (source-package name, version, and binary-name list) plus the CVE map and the fixed/unfixed flag; it must NOT accept an additional running-kernel-binary-name argument, and it must emit fix statuses for every retained binary of the affected source package rather than gating each binary on a running-kernel match.\n\n- Ubuntu kernel meta package detection must use the recorded source package version and the advisory fixed version directly, so meta packages are not reported as affected through rewritten kernel version comparisons.\n\n- Non kernel package detection and reporting must remain unchanged while the kernel specific filtering and reporting rules are applied.\n\n- `parseInstalledPackages` (and the helpers it calls on the new Debian/Ubuntu path) must not emit log output: the scanner may be constructed without a logger, so any logging call there would dereference nil and panic. Keep the new path log-free (log from callers instead). Retention is per source-package group; unflavored binaries such as `linux-headers-5.15.0-69` are kept.\n\n- `IsKernelSourcePackage(family, name)` must first normalize `name` with `RenameKernelSourcePackageName` and then match the normalized name against `linux`, `linux-<version>` (e.g. `linux-5.15`) and `linux-<flavor>[-edge|-<version>]`; so Ubuntu `linux-meta`, `linux-signed`, `linux-meta-realtime` and Debian `linux-signed-amd64` are all kernel sources.\n\n- `RenameKernelSourcePackageName` must, for Debian, map `linux-signed` to `linux` and also map architecture-suffixed signed names such as `linux-signed-amd64` to `linux`; for Ubuntu, replace a leading `linux-meta`/`linux-signed` with `linux` (`linux-meta` -> `linux`, `linux-meta-realtime` -> `linux-realtime`).\n\n- A kernel source-package group is the pair (source name as recorded, source version). Decide retention per group: drop it unless one of its binaries is a running-kernel image/headers (or Ubuntu variant) package for the running release; then merge the retained groups into the source-package map keyed by the unrenamed source name (`linux-signed-amd64` stays `linux-signed-amd64`; renaming applies only during vulnerability lookup). Two `linux` groups with different versions are evaluated independently.\n\n- In the Ubuntu detection helper declare the result slice as `var contents []cveContent` so a source with no affected CVEs yields `nil` rather than an empty slice, and set `FixedIn` to the advisory note value verbatim.\n\n## New Interfaces\n- Path: `models/packages.go`\n- Name: `models.RenameKernelSourcePackageName`\n- Type: function\n- Input: family string, name string\n- Output: string\n- Description: Normalizes a kernel source package name for the given distribution family, mapping Debian `linux-signed` to `linux` and Ubuntu `linux-meta` to `linux`, and returning the original name for unrecognized families.\n\n- Path: `models/packages.go`\n- Name: `models.IsKernelSourcePackage`\n- Type: function\n- Input: family string, name string\n- Output: bool\n- Description: Determines if a package name represents a kernel source package based on naming patterns and distribution family. Handles Debian, Raspbian, and Ubuntu with support for various kernel variants (aws, azure, hwe, oem, raspi, lowlatency, realtime, etc.) and version patterns.\n</pr_description>\n\nConstraints:\n\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\nLinux 7.0.14-linuxkit #1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026 aarch64\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine."
+  },
+  {
+   "content": "I'll start by looking at the repository state and the kernel-related code in `models/packages.go` and the Debian/Ubuntu scanners.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && git status && git log --oneline | head -3 && grep -rn \\\"isKernel\\\\|IsKernel\\\\|kernelSource\\\\|KernelSource\\\\|RunningKernel\\\\|runningKernel\\\" --include=*.go | grep -v _test | head -80\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01FBPFPQgYW7kXqe2WeoeQFt",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSowUKEAgUGAI4AUIIdGhpbmtpbmcSDIVHyJeH9UB2uIMFGBoMft2TSvJCN0LwObZEIjDUYla+JuZYJ4H7cs+qUrqjXsZ8APmSTAuq9WODfUyTlUqdDqu7U9oKptPqaEf5r/YqwAQxYhCLEIBgfRwbv+ANkKEFJSJRYaY1FobAbxT5Zmo1c7sYYduUXOQKbfXmByAhIVDpn6WyXyt/n4PFpCFWRWmaFkJzQ6duKY092MyD+uDIlDSx49kNorbVrq91VNcBoWq2eQILCkhZN5je4bkEBw0AUq7Cjg7dxEDABrqGKijDAN5aL+yzR05rV5Ye4BS4787tTN9GaOs6ilJqeme1PQn7EghIfNGMGAYfl5SBlqtmcFmGnJgTA9CKlotCRxZYqMksFygQMG2+NAO65dNgNsoEI1U2cGB5XcZI1MzOCQy7lGVQh6hOmRTNsyoUQ17f0x6yi7gbZ5dxGNZtMkl+F9igWKyFkz5bhFXROv9vZNdZ+m8OYh+6QPVsA0WPz6siWop0oBiRMGiJwLtb/s/CcJ6V25fhWrSYx1vNAhOTTuu0+gSHCeDbUfv3glrZWgJP4pE79yX5z0BvoKEM9NHxQbyl+bJUnA7q9+acr7ltLxH3zYPXW6ywvlqWBts8W23I/xAvh75VOozYd/7izcwF9SiJ09YHYADRz2EaSDw/whz7NkDEWA9ZgyIfRex2IqKPJ1Pm73o8ZNHdJfsYhyT0AMWb4JACT9LJqD1MSs/q+L5aytMqqM1R1GaTFZHlXq8zMtdByUrpjZKU54NWSVYnL96L4FkKov9DG3fT8yWoqzzkl3ZVnJf7+bKLXZ5JH0LgI/tfW9qE5nieCk+2iuEpF2wI7mBOJmwEuhb1aiBdpKsyzyF3+sKIphUVA8nC/0i0pcUYAQ=="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSowUKEAgUGAI4AUIIdGhpbmtpbmcSDIVHyJeH9UB2uIMFGBoMft2TSvJCN0LwObZEIjDUYla+JuZYJ4H7cs+qUrqjXsZ8APmSTAuq9WODfUyTlUqdDqu7U9oKptPqaEf5r/YqwAQxYhCLEIBgfRwbv+ANkKEFJSJRYaY1FobAbxT5Zmo1c7sYYduUXOQKbfXmByAhIVDpn6WyXyt/n4PFpCFWRWmaFkJzQ6duKY092MyD+uDIlDSx49kNorbVrq91VNcBoWq2eQILCkhZN5je4bkEBw0AUq7Cjg7dxEDABrqGKijDAN5aL+yzR05rV5Ye4BS4787tTN9GaOs6ilJqeme1PQn7EghIfNGMGAYfl5SBlqtmcFmGnJgTA9CKlotCRxZYqMksFygQMG2+NAO65dNgNsoEI1U2cGB5XcZI1MzOCQy7lGVQh6hOmRTNsyoUQ17f0x6yi7gbZ5dxGNZtMkl+F9igWKyFkz5bhFXROv9vZNdZ+m8OYh+6QPVsA0WPz6siWop0oBiRMGiJwLtb/s/CcJ6V25fhWrSYx1vNAhOTTuu0+gSHCeDbUfv3glrZWgJP4pE79yX5z0BvoKEM9NHxQbyl+bJUnA7q9+acr7ltLxH3zYPXW6ywvlqWBts8W23I/xAvh75VOozYd/7izcwF9SiJ09YHYADRz2EaSDw/whz7NkDEWA9ZgyIfRex2IqKPJ1Pm73o8ZNHdJfsYhyT0AMWb4JACT9LJqD1MSs/q+L5aytMqqM1R1GaTFZHlXq8zMtdByUrpjZKU54NWSVYnL96L4FkKov9DG3fT8yWoqzzkl3ZVnJf7+bKLXZ5JH0LgI/tfW9qE5nieCk+2iuEpF2wI7mBOJmwEuhb1aiBdpKsyzyF3+sKIphUVA8nC/0i0pcUYAQ=="
+     }
+    ]
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && git status && git log --oneline | head -3 && grep -rn \"isKernel\\|IsKernel\\|kernelSource\\|KernelSource\\|RunningKernel\\|runningKernel\" --include=*.go | grep -v _test | head -80",
+      "tool_call_id": "toolu_01FBPFPQgYW7kXqe2WeoeQFt"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-27599924-8463-4308-b44f-71efcac4add6",
+     "created": 1796189481,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": "I'll start by looking at the repository state and the kernel-related code in `models/packages.go` and the Debian/Ubuntu scanners.",
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 2,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && git status && git log --oneline | head -3 && grep -rn \\\"isKernel\\\\|IsKernel\\\\|kernelSource\\\\|KernelSource\\\\|RunningKernel\\\\|runningKernel\\\" --include=*.go | grep -v _test | head -80\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01FBPFPQgYW7kXqe2WeoeQFt",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "reasoning_content": "",
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSowUKEAgUGAI4AUIIdGhpbmtpbmcSDIVHyJeH9UB2uIMFGBoMft2TSvJCN0LwObZEIjDUYla+JuZYJ4H7cs+qUrqjXsZ8APmSTAuq9WODfUyTlUqdDqu7U9oKptPqaEf5r/YqwAQxYhCLEIBgfRwbv+ANkKEFJSJRYaY1FobAbxT5Zmo1c7sYYduUXOQKbfXmByAhIVDpn6WyXyt/n4PFpCFWRWmaFkJzQ6duKY092MyD+uDIlDSx49kNorbVrq91VNcBoWq2eQILCkhZN5je4bkEBw0AUq7Cjg7dxEDABrqGKijDAN5aL+yzR05rV5Ye4BS4787tTN9GaOs6ilJqeme1PQn7EghIfNGMGAYfl5SBlqtmcFmGnJgTA9CKlotCRxZYqMksFygQMG2+NAO65dNgNsoEI1U2cGB5XcZI1MzOCQy7lGVQh6hOmRTNsyoUQ17f0x6yi7gbZ5dxGNZtMkl+F9igWKyFkz5bhFXROv9vZNdZ+m8OYh+6QPVsA0WPz6siWop0oBiRMGiJwLtb/s/CcJ6V25fhWrSYx1vNAhOTTuu0+gSHCeDbUfv3glrZWgJP4pE79yX5z0BvoKEM9NHxQbyl+bJUnA7q9+acr7ltLxH3zYPXW6ywvlqWBts8W23I/xAvh75VOozYd/7izcwF9SiJ09YHYADRz2EaSDw/whz7NkDEWA9ZgyIfRex2IqKPJ1Pm73o8ZNHdJfsYhyT0AMWb4JACT9LJqD1MSs/q+L5aytMqqM1R1GaTFZHlXq8zMtdByUrpjZKU54NWSVYnL96L4FkKov9DG3fT8yWoqzzkl3ZVnJf7+bKLXZ5JH0LgI/tfW9qE5nieCk+2iuEpF2wI7mBOJmwEuhb1aiBdpKsyzyF3+sKIphUVA8nC/0i0pcUYAQ=="
+         }
+        ],
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": [
+          {
+           "type": "thinking",
+           "thinking": "",
+           "signature": "CAQSowUKEAgUGAI4AUIIdGhpbmtpbmcSDIVHyJeH9UB2uIMFGBoMft2TSvJCN0LwObZEIjDUYla+JuZYJ4H7cs+qUrqjXsZ8APmSTAuq9WODfUyTlUqdDqu7U9oKptPqaEf5r/YqwAQxYhCLEIBgfRwbv+ANkKEFJSJRYaY1FobAbxT5Zmo1c7sYYduUXOQKbfXmByAhIVDpn6WyXyt/n4PFpCFWRWmaFkJzQ6duKY092MyD+uDIlDSx49kNorbVrq91VNcBoWq2eQILCkhZN5je4bkEBw0AUq7Cjg7dxEDABrqGKijDAN5aL+yzR05rV5Ye4BS4787tTN9GaOs6ilJqeme1PQn7EghIfNGMGAYfl5SBlqtmcFmGnJgTA9CKlotCRxZYqMksFygQMG2+NAO65dNgNsoEI1U2cGB5XcZI1MzOCQy7lGVQh6hOmRTNsyoUQ17f0x6yi7gbZ5dxGNZtMkl+F9igWKyFkz5bhFXROv9vZNdZ+m8OYh+6QPVsA0WPz6siWop0oBiRMGiJwLtb/s/CcJ6V25fhWrSYx1vNAhOTTuu0+gSHCeDbUfv3glrZWgJP4pE79yX5z0BvoKEM9NHxQbyl+bJUnA7q9+acr7ltLxH3zYPXW6ywvlqWBts8W23I/xAvh75VOozYd/7izcwF9SiJ09YHYADRz2EaSDw/whz7NkDEWA9ZgyIfRex2IqKPJ1Pm73o8ZNHdJfsYhyT0AMWb4JACT9LJqD1MSs/q+L5aytMqqM1R1GaTFZHlXq8zMtdByUrpjZKU54NWSVYnL96L4FkKov9DG3fT8yWoqzzkl3ZVnJf7+bKLXZ5JH0LgI/tfW9qE5nieCk+2iuEpF2wI7mBOJmwEuhb1aiBdpKsyzyF3+sKIphUVA8nC/0i0pcUYAQ=="
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 189,
+      "prompt_tokens": 3758,
+      "total_tokens": 3947,
+      "completion_tokens_details": {
+       "reasoning_tokens": 14,
+       "text_tokens": 175
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 3754,
+       "cached_tokens": 0,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 3754,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 3754,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 3754,
+      "cache_read_input_tokens": 0,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00056415,
+    "timestamp": 1796189481.533091
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 0,\n  \"output\": \"On branch main\\nnothing to commit, working tree clean\\n5af1a22 fix(redhat-based): collect running kernel packages (#1950)\\n0533069 chore(deps): bump docker/setup-buildx-action from 2 to 3 (#1955)\\n3e1f2bc chore(deps): bump docker/setup-qemu-action from 2 to 3 (#1954)\\ngrep: unrecognized option: include=*.go\\nBusyBox v1.37.0 (2024-12-13 21:18:49 UTC) multi-call binary.\\n\\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\\n\\nSearch for PATTERN in FILEs (or stdin)\\n\\n\\t-H\\tAdd \\u0027filename:\\u0027 prefix\\n\\t-h\\tDo not add \\u0027filename:\\u0027 prefix\\n\\t-n\\tAdd \\u0027line_no:\\u0027 prefix\\n\\t-l\\tShow only names of files that match\\n\\t-L\\tShow only names of files that don\\u0027t match\\n\\t-c\\tShow only count of matching lines\\n\\t-o\\tShow only the matching part of line\\n\\t-q\\tQuiet. Return 0 if PATTERN is found, 1 otherwise\\n\\t-v\\tSelect non-matching lines\\n\\t-s\\tSuppress open and read errors\\n\\t-r\\tRecurse\\n\\t-R\\tRecurse and dereference symlinks\\n\\t-i\\tIgnore case\\n\\t-w\\tMatch whole words only\\n\\t-x\\tMatch whole lines only\\n\\t-F\\tPATTERN is a literal (not regexp)\\n\\t-E\\tPATTERN is an extended regexp\\n\\t-m N\\tMatch up to N times per file\\n\\t-A N\\tPrint N lines of trailing context\\n\\t-B N\\tPrint N lines of leading context\\n\\t-C N\\tSame as \\u0027-A N -B N\\u0027\\n\\t-e PTRN\\tPattern to match\\n\\t-f FILE\\tRead pattern from file\\n\"\n}",
+   "extra": {
+    "raw_output": "On branch main\nnothing to commit, working tree clean\n5af1a22 fix(redhat-based): collect running kernel packages (#1950)\n0533069 chore(deps): bump docker/setup-buildx-action from 2 to 3 (#1955)\n3e1f2bc chore(deps): bump docker/setup-qemu-action from 2 to 3 (#1954)\ngrep: unrecognized option: include=*.go\nBusyBox v1.37.0 (2024-12-13 21:18:49 UTC) multi-call binary.\n\nUsage: grep [-HhnlLoqvsrRiwFE] [-m N] [-A|B|C N] { PATTERN | -e PATTERN... | -f FILE... } [FILE]...\n\nSearch for PATTERN in FILEs (or stdin)\n\n\t-H\tAdd 'filename:' prefix\n\t-h\tDo not add 'filename:' prefix\n\t-n\tAdd 'line_no:' prefix\n\t-l\tShow only names of files that match\n\t-L\tShow only names of files that don't match\n\t-c\tShow only count of matching lines\n\t-o\tShow only the matching part of line\n\t-q\tQuiet. Return 0 if PATTERN is found, 1 otherwise\n\t-v\tSelect non-matching lines\n\t-s\tSuppress open and read errors\n\t-r\tRecurse\n\t-R\tRecurse and dereference symlinks\n\t-i\tIgnore case\n\t-w\tMatch whole words only\n\t-x\tMatch whole lines only\n\t-F\tPATTERN is a literal (not regexp)\n\t-E\tPATTERN is an extended regexp\n\t-m N\tMatch up to N times per file\n\t-A N\tPrint N lines of trailing context\n\t-B N\tPrint N lines of leading context\n\t-C N\tSame as '-A N -B N'\n\t-e PTRN\tPattern to match\n\t-f FILE\tRead pattern from file\n",
+    "returncode": 0,
+    "timestamp": 1796189481.636097,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01FBPFPQgYW7kXqe2WeoeQFt",
+   "role": "tool"
+  }
+ ],
+ "submitted": false,
+ "visible": {
+  "counts": {
+   "passed": 46,
+   "failed": 0,
+   "error": 0,
+   "skipped": 0
+  },
+  "failing": [],
+  "collected": true,
+  "all_passed": true,
+  "exit_code": 0,
+  "timed_out": false,
+  "output_tail": "xp\n=== RUN   Test_IsRaspbianPackage/verRegExp\n=== RUN   Test_IsRaspbianPackage/nameList\n=== RUN   Test_IsRaspbianPackage/debianPackage\n--- PASS: Test_IsRaspbianPackage (0.00s)\n    --- PASS: Test_IsRaspbianPackage/nameRegExp (0.00s)\n    --- PASS: Test_IsRaspbianPackage/verRegExp (0.00s)\n    --- PASS: Test_IsRaspbianPackage/nameList (0.00s)\n    --- PASS: Test_IsRaspbianPackage/debianPackage (0.00s)\n=== RUN   Test_NewPortStat\n=== RUN   Test_NewPortStat/empty\n=== RUN   Test_NewPortStat/normal\n=== RUN   Test_NewPortStat/asterisk\n=== RUN   Test_NewPortStat/ipv6_loopback\n--- PASS: Test_NewPortStat (0.00s)\n    --- PASS: Test_NewPortStat/empty (0.00s)\n    --- PASS: Test_NewPortStat/normal (0.00s)\n    --- PASS: Test_NewPortStat/asterisk (0.00s)\n    --- PASS: Test_NewPortStat/ipv6_loopback (0.00s)\n=== RUN   TestIsDisplayUpdatableNum\n--- PASS: TestIsDisplayUpdatableNum (0.00s)\n=== RUN   TestRemoveRaspbianPackFromResult\n--- PASS: TestRemoveRaspbianPackFromResult (0.00s)\n=== RUN   TestScanResult_Sort\n=== RUN   TestScanResult_Sort/already_asc\n=== RUN   TestScanResult_Sort/sort\n=== RUN   TestScanResult_Sort/sort_JVN_by_cvss_v3\n=== RUN   TestScanResult_Sort/sort_JVN_by_cvss3,_cvss2,_sourceLink\n=== RUN   TestScanResult_Sort/sort_JVN_by_cvss3,_cvss2\n--- PASS: TestScanResult_Sort (0.00s)\n    --- PASS: TestScanResult_Sort/already_asc (0.00s)\n    --- PASS: TestScanResult_Sort/sort (0.00s)\n    --- PASS: TestScanResult_Sort/sort_JVN_by_cvss_v3 (0.00s)\n    --- PASS: TestScanResult_Sort/sort_JVN_by_cvss3,_cvss2,_sourceLink (0.00s)\n    --- PASS: TestScanResult_Sort/sort_JVN_by_cvss3,_cvss2 (0.00s)\n=== RUN   TestTitles\n--- PASS: TestTitles (0.00s)\n=== RUN   TestSummaries\n--- PASS: TestSummaries (0.00s)\n=== RUN   TestCountGroupBySeverity\n--- PASS: TestCountGroupBySeverity (0.00s)\n=== RUN   TestToSortedSlice\n--- PASS: TestToSortedSlice (0.00s)\n=== RUN   TestCvss2Scores\n--- PASS: TestCvss2Scores (0.00s)\n=== RUN   TestMaxCvss2Scores\n--- PASS: TestMaxCvss2Scores (0.00s)\n=== RUN   TestCvss3Scores\n--- PASS: TestCvss3Scores (0.00s)\n=== RUN   TestMaxCvss3Scores\n--- PASS: TestMaxCvss3Scores (0.00s)\n=== RUN   TestMaxCvssScores\n--- PASS: TestMaxCvssScores (0.00s)\n=== RUN   TestFormatMaxCvssScore\n--- PASS: TestFormatMaxCvssScore (0.00s)\n=== RUN   TestSortPackageStatues\n--- PASS: TestSortPackageStatues (0.00s)\n=== RUN   TestStorePackageStatuses\n--- PASS: TestStorePackageStatuses (0.00s)\n=== RUN   TestAppendIfMissing\n--- PASS: TestAppendIfMissing (0.00s)\n=== RUN   TestSortByConfident\n--- PASS: TestSortByConfident (0.00s)\n=== RUN   TestDistroAdvisories_AppendIfMissing\n=== RUN   TestDistroAdvisories_AppendIfMissing/duplicate_no_append\n=== RUN   TestDistroAdvisories_AppendIfMissing/append\n--- PASS: TestDistroAdvisories_AppendIfMissing (0.00s)\n    --- PASS: TestDistroAdvisories_AppendIfMissing/duplicate_no_append (0.00s)\n    --- PASS: TestDistroAdvisories_AppendIfMissing/append (0.00s)\n=== RUN   TestVulnInfo_AttackVector\n=== RUN   TestVulnInfo_AttackVector/2.0:N\n=== RUN   TestVulnInfo_AttackVector/2.0:A\n=== RUN   TestVulnInfo_AttackVector/2.0:L\n=== RUN   TestVulnInfo_AttackVector/3.0:N\n=== RUN   TestVulnInfo_AttackVector/3.1:N\n--- PASS: TestVulnInfo_AttackVector (0.00s)\n    --- PASS: TestVulnInfo_AttackVector/2.0:N (0.00s)\n    --- PASS: TestVulnInfo_AttackVector/2.0:A (0.00s)\n    --- PASS: TestVulnInfo_AttackVector/2.0:L (0.00s)\n    --- PASS: TestVulnInfo_AttackVector/3.0:N (0.00s)\n    --- PASS: TestVulnInfo_AttackVector/3.1:N (0.00s)\n=== RUN   TestVulnInfos_FilterByCvssOver\n=== RUN   TestVulnInfos_FilterByCvssOver/over_7.0\n=== RUN   TestVulnInfos_FilterByCvssOver/over_high\n--- PASS: TestVulnInfos_FilterByCvssOver (0.00s)\n    --- PASS: TestVulnInfos_FilterByCvssOver/over_7.0 (0.00s)\n    --- PASS: TestVulnInfos_FilterByCvssOver/over_high (0.00s)\n=== RUN   TestVulnInfos_FilterIgnoreCves\n=== RUN   TestVulnInfos_FilterIgnoreCves/filter_ignored\n--- PASS: TestVulnInfos_FilterIgnoreCves (0.00s)\n    --- PASS: TestVulnInfos_FilterIgnoreCves/filter_ignored (0.00s)\n=== RUN   TestVulnInfos_FilterUnfixed\n=== RUN   TestVulnInfos_FilterUnfixed/filter_ok\n--- PASS: TestVulnInfos_FilterUnfixed (0.00s)\n    --- PASS: TestVulnInfos_FilterUnfixed/filter_ok (0.00s)\n=== RUN   TestVulnInfos_FilterIgnorePkgs\n=== RUN   TestVulnInfos_FilterIgnorePkgs/filter_pkgs_1\n=== RUN   TestVulnInfos_FilterIgnorePkgs/filter_pkgs_2\n=== RUN   TestVulnInfos_FilterIgnorePkgs/filter_pkgs_3\n--- PASS: TestVulnInfos_FilterIgnorePkgs (0.00s)\n    --- PASS: TestVulnInfos_FilterIgnorePkgs/filter_pkgs_1 (0.00s)\n    --- PASS: TestVulnInfos_FilterIgnorePkgs/filter_pkgs_2 (0.00s)\n    --- PASS: TestVulnInfos_FilterIgnorePkgs/filter_pkgs_3 (0.00s)\n=== RUN   TestVulnInfos_FilterByConfidenceOver\n=== RUN   TestVulnInfos_FilterByConfidenceOver/over_0\n=== RUN   TestVulnInfos_FilterByConfidenceOver/over_20\n=== RUN   TestVulnInfos_FilterByConfidenceOver/over_100\n--- PASS: TestVulnInfos_FilterByConfidenceOver (0.00s)\n    --- PASS: TestVulnInfos_FilterByConfidenceOver/over_0 (0.00s)\n    --- PASS: TestVulnInfos_FilterByConfidenceOver/over_20 (0.00s)\n    --- PASS: TestVulnInfos_FilterByConfidenceOver/over_100 (0.00s)\n=== RUN   TestVulnInfo_PatchStatus\n=== RUN   TestVulnInfo_PatchStatus/cpe\n=== RUN   TestVulnInfo_PatchStatus/package_unfixed\n=== RUN   TestVulnInfo_PatchStatus/package_unknown\n=== RUN   TestVulnInfo_PatchStatus/package_fixed\n=== RUN   TestVulnInfo_PatchStatus/windows_unfixed\n=== RUN   TestVulnInfo_PatchStatus/windows_fixed\n--- PASS: TestVulnInfo_PatchStatus (0.00s)\n    --- PASS: TestVulnInfo_PatchStatus/cpe (0.00s)\n    --- PASS: TestVulnInfo_PatchStatus/package_unfixed (0.00s)\n    --- PASS: TestVulnInfo_PatchStatus/package_unknown (0.00s)\n    --- PASS: TestVulnInfo_PatchStatus/package_fixed (0.00s)\n    --- PASS: TestVulnInfo_PatchStatus/windows_unfixed (0.00s)\n    --- PASS: TestVulnInfo_PatchStatus/windows_fixed (0.00s)\nPASS\nok  \tgithub.com/future-architect/vuls/models\t(cached)\ntesting: warning: no tests to run\nPASS\nok  \tgithub.com/future-architect/vuls/scanner\t(cached) [no tests to run]\n\n",
+  "seconds": 1.01,
+  "inner_git": {
+   "head_is_base": true,
+   "stash_empty": true
+  }
+ },
+ "kind": "fixed",
+ "base_exit_status": "StepsExhausted"
+}

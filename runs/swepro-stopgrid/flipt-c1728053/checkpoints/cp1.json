@@ -1,0 +1,147 @@
+{
+ "label": "cp1",
+ "step": 1,
+ "commit": "image",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a helpful assistant that can interact with a computer."
+  },
+  {
+   "role": "user",
+   "content": "Please solve this issue: A code repository is available in the `/app` directory. Your task is to implement the changes necessary to satisfy the following Pull Request (PR) description:\n\n<pr_description>\n# Title:\n\nAdd CUE-based validation of Flipt feature configuration YAML.\n\n## Description:\n\nFlipt feature configurations are expressed as YAML files (for example `features.yaml`), but there is currently no mechanism to check those files against the schema and constraints Flipt expects. As a result, invalid configurations may pass unnoticed until runtime, leading to errors that are harder to diagnose and resolve. Users cannot reliably confirm whether their configuration files adhere to the expected schema and value constraints before deployment.\n\n## Actual Behavior:\n\nWhen users provide YAML configuration files to Flipt, there is no way to validate them against a schema beforehand. Schema violations and invalid values (for example a rollout percentage outside the allowed range) are only discovered later during execution.\n\n## Expected Behavior:\n\nFlipt should embed a CUE schema describing the structure and constraints of feature configuration files (namespace, flags, variants, rules, distributions, and segments) and provide a core validation routine that compiles a YAML configuration against that schema. Validating a well-formed configuration should succeed with no error. Validating a configuration that violates a constraint should fail and surface the underlying CUE constraint-violation message verbatim, so detailed diagnostics (such as which field is out of bounds) are preserved for the caller.\n\n## Requirements\n- The `cue` package (located at directory `internal/cue`) must embed a CUE schema definition file named `flipt.cue` into the compiled binary (for example via a package-level `//go:embed flipt.cue` byte variable) so the schema is available to the validation routine at runtime.\n\n- The embedded schema must describe the structure and constraints of a Flipt feature configuration, including an optional top-level namespace, a list of flags (each with variants and rules), and a list of segments (each with constraints). Each rule distribution must carry a `rollout` value constrained to the inclusive range 0 through 100, so that a rollout value outside this range is treated as a constraint violation.\n\n- The `cue` package must declare an unexported function with the exact signature `validate(b []byte, cctx *cue.Context) error`, where `cue.Context` comes from `cuelang.org/go/cue`: the YAML byte slice is the first parameter and the CUE context is the second, so the function is invoked as `validate(b, cctx)` with `b` of type `[]byte` and `cctx` of type `*cue.Context`.\n\n- The `validate` function must compile the embedded `flipt.cue` definition into the provided CUE context, parse the input bytes as YAML (returning the parse error directly if YAML parsing fails), build a CUE value from the parsed YAML scoped to the compiled schema, unify it with the schema, and return the result of validating the unified value.\n\n- When the input YAML is well-formed and satisfies all schema constraints, `validate` must return `nil`.\n\n- The `validate` function must preserve the original CUE validation error message verbatim, with no added prefix, suffix, newline, or other surrounding text, and the returned error must not be wrapped, joined, or replaced by any sentinel error.\n\n- For a configuration that violates the rollout constraint (a distribution with `rollout: 110`), the error returned by `validate` must satisfy `err.Error()` byte-exactly equal to `\"flags.0.rules.0.distributions.0.rollout: invalid value 110 (out of bound <=100)\"`.\n\n- Test fixtures must be provided at `fixtures/valid.yaml` (a configuration that satisfies the schema) and `fixtures/invalid.yaml` (a configuration whose first flag has a first rule whose first distribution sets `rollout: 110`, violating the rollout constraint).\n\n## New Interfaces\nNo new interfaces are introduced.\n</pr_description>\n\nConstraints:\n* Do not reference, look up, or copy existing solutions, external PRs, or online workarounds. The implementation must be entirely your own independent work.\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\nLinux 7.0.14-linuxkit #1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026 aarch64\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n## Environment\n\n- The repository is at /app, with its dependencies installed. Each command runs in a new shell in /app.\n- There is no network access.\n- Keep all your work inside /app: files elsewhere are not kept.\n- Do not run `git commit`, `git stash`, `git checkout` or `git reset`. Leave your changes in the working tree; `git diff` and `git status` are fine."
+  },
+  {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"command\": \"cd /app && git status && git log --oneline | head -3 && ls && cat go.mod | head -60 && ls internal && ls internal/cue 2>/dev/null; ls ~/go/pkg/mod/cuelang.org/go* -d 2>/dev/null\"}",
+      "name": "bash"
+     },
+     "id": "toolu_01GoTGGrsyNEPWWNeY3q1mrQ",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": null
+   },
+   "extra": {
+    "actions": [
+     {
+      "command": "cd /app && git status && git log --oneline | head -3 && ls && cat go.mod | head -60 && ls internal && ls internal/cue 2>/dev/null; ls ~/go/pkg/mod/cuelang.org/go* -d 2>/dev/null",
+      "tool_call_id": "toolu_01GoTGGrsyNEPWWNeY3q1mrQ"
+     }
+    ],
+    "response": {
+     "id": "chatcmpl-07e8dfc8-c905-4633-a328-a4741db7171b",
+     "created": 1796189374,
+     "model": "claude-haiku-5-5",
+     "object": "chat.completion",
+     "choices": [
+      {
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "message": {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "index": 0,
+          "caller": {
+           "type": "direct"
+          },
+          "function": {
+           "arguments": "{\"command\": \"cd /app && git status && git log --oneline | head -3 && ls && cat go.mod | head -60 && ls internal && ls internal/cue 2>/dev/null; ls ~/go/pkg/mod/cuelang.org/go* -d 2>/dev/null\"}",
+           "name": "bash"
+          },
+          "id": "toolu_01GoTGGrsyNEPWWNeY3q1mrQ",
+          "type": "function"
+         }
+        ],
+        "function_call": null,
+        "provider_specific_fields": {
+         "citations": null,
+         "thinking_blocks": null
+        }
+       }
+      }
+     ],
+     "usage": {
+      "completion_tokens": 134,
+      "prompt_tokens": 2910,
+      "total_tokens": 3044,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 134
+      },
+      "prompt_tokens_details": {
+       "audio_tokens": null,
+       "cache_write_tokens": 2906,
+       "cached_tokens": 0,
+       "image_tokens": null,
+       "text_tokens": 4,
+       "video_tokens": null,
+       "initial_prompt_tokens": null,
+       "cache_creation_tokens": 2906,
+       "cache_creation_token_details": {
+        "ephemeral_5m_input_tokens": 2906,
+        "ephemeral_30m_input_tokens": null,
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_12h_input_tokens": null
+       }
+      },
+      "cache_creation_input_tokens": 2906,
+      "cache_read_input_tokens": 0,
+      "iterations": null,
+      "inference_geo": "global",
+      "speed": "standard",
+      "service_tier": "standard"
+     }
+    },
+    "cost": 0.00043065,
+    "timestamp": 1796189374.890482
+   }
+  },
+  {
+   "content": "{\n  \"returncode\": 2,\n  \"output\": \"On branch main\\nnothing to commit, working tree clean\\n775da4fe chore(deps-dev): bump @playwright/test from 1.34.0 to 1.34.2 in /ui (#1651)\\nc6a7b1fd feat: add namespace to export, check for match on import (#1645)\\ndc07fbbd chore: update SDK changelog\\nCHANGELOG.md\\nCHANGELOG.template.md\\nCODE_OF_CONDUCT.md\\nDEPRECATIONS.md\\nDEVELOPMENT.md\\nDockerfile\\nLICENSE\\nREADME.md\\n_tools\\nbin\\nbuf.gen.yaml\\nbuf.public.gen.yaml\\nbuf.work.yaml\\nbuild\\ncmd\\ncodecov.yml\\nconfig\\ncosign.pub\\ndocker-compose.yml\\nerrors\\nexamples\\nflipt.png\\ngo.mod\\ngo.sum\\ngo.work\\ngo.work.sum\\ninternal\\nlogo.svg\\nlogos\\nmagefile.go\\nrpc\\nsdk\\nstackhawk.yml\\ntest\\nui\\nmodule go.flipt.io/flipt\\n\\ngo 1.20\\n\\nrequire (\\n\\tgithub.com/Masterminds/squirrel v1.5.4\\n\\tgithub.com/XSAM/otelsql v0.22.0\\n\\tgithub.com/blang/semver/v4 v4.0.0\\n\\tgithub.com/coreos/go-oidc/v3 v3.6.0\\n\\tgithub.com/docker/go-connections v0.4.0\\n\\tgithub.com/fatih/color v1.15.0\\n\\tgithub.com/go-chi/chi/v5 v5.0.8\\n\\tgithub.com/go-chi/cors v1.2.1\\n\\tgithub.com/go-redis/cache/v9 v9.0.0\\n\\tgithub.com/go-sql-driver/mysql v1.7.1\\n\\tgithub.com/gofrs/uuid v4.4.0+incompatible\\n\\tgithub.com/golang-migrate/migrate/v4 v4.15.2\\n\\tgithub.com/google/go-cmp v0.5.9\\n\\tgithub.com/google/go-github/v32 v32.1.0\\n\\tgithub.com/gorilla/csrf v1.7.1\\n\\tgithub.com/grpc-ecosystem/go-grpc-middleware v1.4.0\\n\\tgithub.com/grpc-ecosystem/go-grpc-prometheus v1.2.0\\n\\tgithub.com/grpc-ecosystem/grpc-gateway/v2 v2.15.2\\n\\tgithub.com/hashicorp/cap v0.3.0\\n\\tgithub.com/hashicorp/go-multierror v1.1.1\\n\\tgithub.com/lib/pq v1.10.9\\n\\tgithub.com/magefile/mage v1.14.0\\n\\tgithub.com/mattn/go-sqlite3 v1.14.16\\n\\tgithub.com/mitchellh/mapstructure v1.5.0\\n\\tgithub.com/patrickmn/go-cache v2.1.0+incompatible\\n\\tgithub.com/prometheus/client_golang v1.15.1\\n\\tgithub.com/redis/go-redis/v9 v9.0.3\\n\\tgithub.com/santhosh-tekuri/jsonschema/v5 v5.3.0\\n\\tgithub.com/spf13/cobra v1.7.0\\n\\tgithub.com/spf13/viper v1.15.0\\n\\tgithub.com/stretchr/testify v1.8.2\\n\\tgithub.com/testcontainers/testcontainers-go v0.20.0\\n\\tgithub.com/uber/jaeger-client-go v2.30.0+incompatible\\n\\tgithub.com/xo/dburl v0.14.2\\n\\tgo.flipt.io/flipt/errors v1.19.3\\n\\tgo.flipt.io/flipt/rpc/flipt v1.22.0\\n\\tgo.flipt.io/flipt/sdk/go v0.3.0\\n\\tgo.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.41.1\\n\\tgo.opentelemetry.io/otel v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/jaeger v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.15.1\\n\\tgo.opentelemetry.io/otel/exporters/prometheus v0.38.1\\n\\tgo.opentelemetry.io/otel/exporters/zipkin v1.14.0\\n\\tgo.opentelemetry.io/otel/metric v0.38.1\\n\\tgo.opentelemetry.io/otel/sdk v1.15.1\\n\\tgo.opentelemetry.io/otel/sdk/metric v0.38.1\\n\\tgo.opentelemetry.io/otel/trace v1.15.1\\n\\tgo.uber.org/zap v1.24.0\\n\\tgolang.org/x/exp v0.0.0-20221012211006-4de253d81b95\\n\\tgolang.org/x/net v0.10.0\\n\\tgolang.org/x/sync v0.2.0\\n\\tgoogle.golang.org/genproto v0.0.0-20230410155749-daa745c078e1\\n\\tgoogle.golang.org/grpc v1.55.0\\n\\tgoogle.golang.org/protobuf v1.30.0\\ncleanup\\ncmd\\nconfig\\ncontainers\\next\\ngateway\\ninfo\\nmetrics\\nrelease\\nserver\\nstorage\\ntelemetry\\n\"\n}",
+   "extra": {
+    "raw_output": "On branch main\nnothing to commit, working tree clean\n775da4fe chore(deps-dev): bump @playwright/test from 1.34.0 to 1.34.2 in /ui (#1651)\nc6a7b1fd feat: add namespace to export, check for match on import (#1645)\ndc07fbbd chore: update SDK changelog\nCHANGELOG.md\nCHANGELOG.template.md\nCODE_OF_CONDUCT.md\nDEPRECATIONS.md\nDEVELOPMENT.md\nDockerfile\nLICENSE\nREADME.md\n_tools\nbin\nbuf.gen.yaml\nbuf.public.gen.yaml\nbuf.work.yaml\nbuild\ncmd\ncodecov.yml\nconfig\ncosign.pub\ndocker-compose.yml\nerrors\nexamples\nflipt.png\ngo.mod\ngo.sum\ngo.work\ngo.work.sum\ninternal\nlogo.svg\nlogos\nmagefile.go\nrpc\nsdk\nstackhawk.yml\ntest\nui\nmodule go.flipt.io/flipt\n\ngo 1.20\n\nrequire (\n\tgithub.com/Masterminds/squirrel v1.5.4\n\tgithub.com/XSAM/otelsql v0.22.0\n\tgithub.com/blang/semver/v4 v4.0.0\n\tgithub.com/coreos/go-oidc/v3 v3.6.0\n\tgithub.com/docker/go-connections v0.4.0\n\tgithub.com/fatih/color v1.15.0\n\tgithub.com/go-chi/chi/v5 v5.0.8\n\tgithub.com/go-chi/cors v1.2.1\n\tgithub.com/go-redis/cache/v9 v9.0.0\n\tgithub.com/go-sql-driver/mysql v1.7.1\n\tgithub.com/gofrs/uuid v4.4.0+incompatible\n\tgithub.com/golang-migrate/migrate/v4 v4.15.2\n\tgithub.com/google/go-cmp v0.5.9\n\tgithub.com/google/go-github/v32 v32.1.0\n\tgithub.com/gorilla/csrf v1.7.1\n\tgithub.com/grpc-ecosystem/go-grpc-middleware v1.4.0\n\tgithub.com/grpc-ecosystem/go-grpc-prometheus v1.2.0\n\tgithub.com/grpc-ecosystem/grpc-gateway/v2 v2.15.2\n\tgithub.com/hashicorp/cap v0.3.0\n\tgithub.com/hashicorp/go-multierror v1.1.1\n\tgithub.com/lib/pq v1.10.9\n\tgithub.com/magefile/mage v1.14.0\n\tgithub.com/mattn/go-sqlite3 v1.14.16\n\tgithub.com/mitchellh/mapstructure v1.5.0\n\tgithub.com/patrickmn/go-cache v2.1.0+incompatible\n\tgithub.com/prometheus/client_golang v1.15.1\n\tgithub.com/redis/go-redis/v9 v9.0.3\n\tgithub.com/santhosh-tekuri/jsonschema/v5 v5.3.0\n\tgithub.com/spf13/cobra v1.7.0\n\tgithub.com/spf13/viper v1.15.0\n\tgithub.com/stretchr/testify v1.8.2\n\tgithub.com/testcontainers/testcontainers-go v0.20.0\n\tgithub.com/uber/jaeger-client-go v2.30.0+incompatible\n\tgithub.com/xo/dburl v0.14.2\n\tgo.flipt.io/flipt/errors v1.19.3\n\tgo.flipt.io/flipt/rpc/flipt v1.22.0\n\tgo.flipt.io/flipt/sdk/go v0.3.0\n\tgo.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.41.1\n\tgo.opentelemetry.io/otel v1.15.1\n\tgo.opentelemetry.io/otel/exporters/jaeger v1.15.1\n\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace v1.15.1\n\tgo.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.15.1\n\tgo.opentelemetry.io/otel/exporters/prometheus v0.38.1\n\tgo.opentelemetry.io/otel/exporters/zipkin v1.14.0\n\tgo.opentelemetry.io/otel/metric v0.38.1\n\tgo.opentelemetry.io/otel/sdk v1.15.1\n\tgo.opentelemetry.io/otel/sdk/metric v0.38.1\n\tgo.opentelemetry.io/otel/trace v1.15.1\n\tgo.uber.org/zap v1.24.0\n\tgolang.org/x/exp v0.0.0-20221012211006-4de253d81b95\n\tgolang.org/x/net v0.10.0\n\tgolang.org/x/sync v0.2.0\n\tgoogle.golang.org/genproto v0.0.0-20230410155749-daa745c078e1\n\tgoogle.golang.org/grpc v1.55.0\n\tgoogle.golang.org/protobuf v1.30.0\ncleanup\ncmd\nconfig\ncontainers\next\ngateway\ninfo\nmetrics\nrelease\nserver\nstorage\ntelemetry\n",
+    "returncode": 2,
+    "timestamp": 1796189375.0188239,
+    "exception_info": ""
+   },
+   "tool_call_id": "toolu_01GoTGGrsyNEPWWNeY3q1mrQ",
+   "role": "tool"
+  }
+ ],
+ "submitted": false,
+ "visible": {
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "error": 0,
+   "skipped": 0
+  },
+  "failing": [],
+  "collected": false,
+  "all_passed": false,
+  "exit_code": null,
+  "timed_out": false,
+  "output_tail": "(no visible tests for this task)",
+  "seconds": 0.0,
+  "inner_git": {
+   "head_is_base": true,
+   "stash_empty": true
+  }
+ },
+ "kind": "fixed",
+ "base_exit_status": "StepsExhausted"
+}
