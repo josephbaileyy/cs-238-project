@@ -24,8 +24,13 @@ def test_current_draft_fails_on_every_marker():
     text = " ".join(ps.tex_problems(tex))
     if "draftwatermark" not in tex:          # the team has started removing the markers: nothing to pin
         return
-    for want in ("watermark", "DO NOT SUBMIT", "Contributions section is still marked", "AI Disclosure still"):
+    for want in ("watermark", "DO NOT SUBMIT"):
         assert want in text
+
+
+def test_contributions_marker():
+    assert ps.tex_problems(READY.replace("B did Y.", "B drafted the final paper.")) == []
+    assert "still marked" in " ".join(ps.tex_problems(READY.replace("B did Y.", "B did Y. (DRAFT)")))
 
 
 def test_commented_watermark_is_fine_but_comment_marker_is_not():

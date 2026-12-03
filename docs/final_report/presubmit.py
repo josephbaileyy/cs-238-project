@@ -44,7 +44,7 @@ def tex_problems(tex: str) -> list[str]:
     contrib = section(body, "Contributions")
     if contrib is None:
         out.append("no Contributions section (the course requires one)")
-    elif re.search(r"DRAFT|to confirm", contrib, re.I):
+    elif re.search(r"\bDRAFT\b", contrib) or re.search(r"to confirm", contrib, re.I):  # "drafted the paper" is fine
         out.append("the Contributions section is still marked as a draft: confirm it with the team")
     ai = section(body, "AI Disclosure")
     if ai is None:
