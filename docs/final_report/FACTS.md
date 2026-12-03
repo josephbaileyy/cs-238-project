@@ -274,3 +274,16 @@ Added Nov 30 for report v2. Titles, IDs and the summarized claims come from the 
 | vasudev2026 | Vasudev et al. Accurate Failure Prediction in Agents Does Not Imply Effective Failure Prevention. arXiv:2602.03338, 2026 | intervention helps only when p > d/(r+d) | abstract + full text checked Nov 30 (citation-check agent) |
 | desabbata2024 | De Sabbata et al. Rational Metareasoning for Large Language Models. arXiv:2410.05563, 2024 | value-of-computation framing | abstract + full text checked Nov 30 (citation-check agent) |
 | (not cited) | Chen, arXiv:2607.03436 | do not cite for oracle inflation (it argues the opposite) | abstract + full text checked Nov 30 (citation-check agent) |
+
+## Simulated noisy verifier (added Dec 3; exploratory, post-hoc; `results/verifier_sim/REPORT.md`, `python -m policies.verifier_sim`)
+
+STOPGRID data, λ = 10, vs the plain agent; verifier errors independent across calls; stops at the first "done".
+
+| Fact | Value | Source |
+|---|---|---|
+| Largest per-call false-positive rate at which a free verifier (TPR 1) still beats the agent's own stop | every step 0.0113 (report: about 1%); every 5 steps 0.0470 (report: about 5%) | "Largest false-positive rate" table |
+| Perfect free verifier, every step / every 5 steps: reward gain | +0.062 [+0.041, +0.085] / +0.043 [+0.028, +0.057] | grid, k = 1 and k = 5, TPR 1.0, FPR 0.0 |
+| Perfect verifier: break-even price per call, in mean agent steps | 0.42 (every step); 1.33 (every 5 steps) | grid, break-even column |
+| Perfect verifier every 5 steps, each call priced at one mean agent step: reward gain | +0.010 | grid, last column |
+| Mean agent cost per step | $0.00115 | header |
+| Per-step false-positive rate of the current signals | visible tests pass 0.595; last check passed 0.233; both 0.128 | "current signals" table |
