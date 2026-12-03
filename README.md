@@ -25,7 +25,7 @@ This README is the single handoff doc. Update it at each milestone. Older handof
   | `stopgrid` | step-by-step stopping (pre-registered in `docs/STOPGRID_PLAN.md`); outcome B |
   | `deepswe` | headroom, value of information, detection and equal-budget comparison on DeepSWE (`results/deepswe/analysis/`); kept apart from the five datasets above |
 
-- **Final report:** a full AI-drafted reference is in `docs/final_report/` (IEEE format, watermarked). Course policy requires the report's prose to be in our own words, so rewrite it before submitting. Every number goes in `FACTS.md` first; `check_facts.py` enforces that. Before submitting, `python3 docs/final_report/presubmit.py` must pass: it fails while the watermark, draft markers, draft contributions or draft AI disclosure remain, if the body isn't 4–6 pages, or if `check_facts` fails.
+- **Final report:** `docs/final_report/final_report.tex` is the team's IEEE draft (imported Dec 3 from Downloads; the Nov 30 AI-drafted reference is in git history). On Dec 3 Claude applied the reviewer's fixes (handoff: `~/Downloads/AA228_CS238_research_handoff.md` §3): "state-informed gain" instead of "value of perfect information" (it can be negative; EVPI can't), softened causal claims, cost/baseline/holdout paragraph, agent's-own-stop column in Table III, frontier figure in the main text, active-verification future work. Those edits are AI-written, so the draft is watermarked again; the team plans a full human rewrite at the end. Every number goes in `FACTS.md` first; `check_facts.py` enforces that. Before submitting, `python3 docs/final_report/presubmit.py` must pass: it fails while the watermark or the DO NOT SUBMIT comment remain, if the body isn't 4–6 pages (Dec 3: 5), or if `check_facts` fails. Build: `cd docs/final_report && latexmk -pdf final_report.tex`. The `*_simple.pdf` figures were made outside `make_figures.py`.
 - **Frozen held-out report:** `results/heldout` predates the Nov 29 visible-tests fix (adf1873) and is kept as committed on purpose: it is the frozen-policy evaluation run once on Nov 24. Every other report runs on current code.
 - **Next deadlines:** final report **Fri Dec 4**, peer review **Fri Dec 11** (5 p.m. Pacific; confirm on Gradescope).
 
@@ -72,7 +72,7 @@ uv venv -p 3.12 ~/.cache/cs238/venvs/harness
 VIRTUAL_ENV=~/.cache/cs238/venvs/harness uv pip install mini-swe-agent==2.4.6 pytest==8.3.5
 PY=~/.cache/cs238/venvs/harness/bin/python
 
-$PY -m pytest -q harness/tests policies/tests docs/final_report --ignore=harness/tests/test_docker.py   # Dec 1 on macOS: 172 passed, 26 skipped (skips need Linux bubblewrap)
+$PY -m pytest -q harness/tests policies/tests docs/final_report --ignore=harness/tests/test_docker.py   # Dec 3 on macOS: 174 passed, 26 skipped (skips need Linux bubblewrap)
 $PY -m policies.report_nov25                    # status-update POMDP vs baselines -> results/nov25/ (see the report header for the swepro variants)
 $PY -m policies.heldout_eval                    # frozen-policy held-out evaluation
 $PY -m policies.headroom                        # cross-fit oracle, decomposition, failure causes -> results/headroom/
@@ -105,7 +105,7 @@ Every report states the exact run glob it used in its header. Collection command
 |---|---|
 | `proposal/proposal.pdf` | Submitted project proposal (Oct 23) |
 | `docs/status_update/` | Submitted status update (Nov 13), LaTeX + PDF |
-| `docs/final_report/` | Final report: AI-drafted reference to rewrite, fact sheet, fact check, figures (Dec 4) |
+| `docs/final_report/` | Final report: team draft (AI-edited Dec 3, rewrite before submitting), fact sheet, fact check, presubmit, figures (Dec 4) |
 | `docs/HANDOFF_*.md`, `docs/HANDCHECK_NOV10.md` | Dated handoffs and the Nov 10 hand-check |
 | `docs/PROJECT_PACKET.md`, `docs/DECISION_MEMO.md`, `docs/CS238_Teammate_Brief.pdf` | Early team brief and project choice (October) |
 | `pilot/` | Frozen exploratory pilot (synthetic fixtures). Don't edit: its records fingerprint the original code. |

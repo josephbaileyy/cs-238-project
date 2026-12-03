@@ -233,10 +233,23 @@ Pre-registered in `docs/STOPGRID_PLAN.md` (analysis code committed Nov 30, befor
 | Plain agent: success, cost per task | 0.708, $0.0223 | "Stopping rules vs plain agent" |
 | Oracle stop (first solved step): success, cost per task | 0.708, $0.0161 | "Stopping rules vs plain agent" |
 | Perfect verifier: success, cost per task; saving | 0.708, $0.0104; 54% of spend | "Stopping rules vs plain agent"; "Decision" |
-| Rule chosen leave-one-task-out vs plain agent | success -0.042 [-0.125, +0.000]; saving $0.0005 per task; capture 0.084 | "Decision (pre-registered)" |
+| Rule chosen leave-one-task-out vs plain agent | success -0.042 [-0.125, +0.000]; saving $0.0005 per task; capture 0.084 (report: 0.08, 8%) | "Decision (pre-registered)" |
 | Stopping POMDP (leave-one-task-out), λ = 10, vs plain agent | success -0.125 [-0.250, +0.000]; capture 0.835 | "Stopping rules vs plain agent" |
 | Reward at λ = 10: plain agent / stopping POMDP / perfect verifier | 0.485 / 0.412 / 0.605 | "Reward by λ" |
 | Any of the 9 fixed rules passes the bar | no | "Decision (pre-registered)" |
+| Oracle stop saving vs plain agent | $0.0062 per task (0.0223 − 0.0161); capture 1.00 by definition | "Stopping rules vs plain agent" |
+| Stopping POMDP (leave-one-task-out), λ = 10: saving | $0.0052 per task; capture 0.835 (report: 0.84, 84%) | "Stopping rules vs plain agent" table |
+| Stop when visible tests pass, k = 0 | success -0.458 [-0.667, -0.250]; saving $0.0159 per task; capture 2.536 (report: 2.54) | "Stopping rules vs plain agent" table |
+| Reward at λ = 10: rule chosen leave-one-task-out / oracle stop (first solved) | 0.449 / 0.548 | "Reward by λ" |
+
+## Added Dec 3 for the team's IEEE draft (reviewer's estimand and baseline fixes)
+
+| Fact | Value | Source |
+|---|---|---|
+| continue − restart, not done, 10 steps each, as rounded in the text | 0.20 (from +0.202) | structure §1 Summary (row above) |
+| λ = 10 in dollars | at most $0.10 per extra expected solve (= $1/λ) | cost_frontier "Units of lambda" |
+| Agent's own stop (accept-submit) − always-continue, reward at λ = 10 (dev) | SWE-rebench +0.010 (0.684 − 0.674); Pro 4k -0.031 (0.372 − 0.403); Pro 32k +0.013 (0.654 − 0.641) | computed from `results/cost_frontier/REPORT.md` §4 λ = 10 rows; SWE-rebench matches voi "Headline" accept-submit +0.010 |
+| Pro 4k: why the agent's own stop loses | its 4 early-exit stops (see accept-submit section) | cost_frontier §4 last paragraph |
 
 ## Citations (abstracts opened Nov 30)
 
