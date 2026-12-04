@@ -297,3 +297,4 @@ STOPGRID data, λ = 10, vs the plain agent; verifier errors independent across c
 |---|---|---|
 | STOPGRID reward at λ = 10, stop when visible tests pass (k = 0) | 0.185 | `results/stopgrid/results.json` lambda_sweep["10.0"]["rule visible-pass (k=0)"] |
 | Stopping threshold: c is always-continue's mean remaining cost to the end (not one segment); real threshold is at least p* | see p* row above | `results/voi/REPORT.md` §4 "The stopping threshold" |
+| STOPGRID run setup | 32,768-token output limit, 6 CPUs (same as Pro 32k), 30-step cap, base run only | `runs/swepro-stopgrid/*` records: 24 × "max_output_tokens": 32768, "cpus": 6; `docs/STOPGRID_PLAN.md` step 6 |
