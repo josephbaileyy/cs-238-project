@@ -290,3 +290,10 @@ STOPGRID data, λ = 10, vs the plain agent; verifier errors independent across c
 | Perfect verifier every 5 steps, each call priced at one mean agent step: reward gain | +0.010 | grid, last column |
 | Mean agent cost per step | $0.00115 | header |
 | Per-step false-positive rate of the current signals | visible tests pass 0.595; last check passed 0.233; both 0.128 | "current signals" table |
+
+## Added Dec 3 (NeurIPS restructure)
+
+| Fact | Value | Source |
+|---|---|---|
+| STOPGRID reward at λ = 10, stop when visible tests pass (k = 0) | 0.185 | `results/stopgrid/results.json` lambda_sweep["10.0"]["rule visible-pass (k=0)"] |
+| Stopping threshold: c is always-continue's mean remaining cost to the end (not one segment); real threshold is at least p* | see p* row above | `results/voi/REPORT.md` §4 "The stopping threshold" |
