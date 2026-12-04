@@ -204,6 +204,7 @@ Andres's collection: 20 tasks, 60-step cap, decision points at steps 20 and 40, 
 | Fact | Value | Source |
 |---|---|---|
 | DeepSWE tasks / decision points | 20 / 39 | header |
+| λ = 0 success, status-update POMDP (exact) / progress POMDP (exact) | 0.433 / 0.433 (same as always-continue; so the two variants tie on all six datasets) | `results/deepswe/full/REPORT.md` λ = 0 table (pomdp-exact); `results/progress/deepswe-full/REPORT.md` "lambda = 0" (progress-exact) |
 | Always-continue success (λ = 0) | 0.433 | "Bound on any policy" |
 | In-sample oracle / cross-fit oracle / cross-fit with ties to continue | 0.567 / 0.433 / 0.500 | "Bound on any policy" |
 | In-sample oracle − always-continue | +0.133 [+0.033, +0.267] | "Bound on any policy" |
@@ -237,6 +238,8 @@ Pre-registered in `docs/STOPGRID_PLAN.md` (analysis code committed Nov 30, befor
 | Stopping POMDP (leave-one-task-out), λ = 10, vs plain agent | success -0.125 [-0.250, +0.000]; capture 0.835 | "Stopping rules vs plain agent" |
 | Reward at λ = 10: plain agent / stopping POMDP / perfect verifier | 0.485 / 0.412 / 0.605 | "Reward by λ" |
 | Any of the 9 fixed rules passes the bar | no | "Decision (pre-registered)" |
+| Success change of every runnable stopping policy vs the plain agent | all lose: 9 fixed rules -0.042 to -0.458; leave-one-task-out rule -0.042; stopping POMDP -0.125 (so none gets the oracle's saving without losing success) | `results/stopgrid/results.json` `rules`, `primary_loto_rule`, `pomdp_at_lam_main` (checked Dec 3) |
+| Which stopping policies beat the plain agent's reward, by λ (excluding oracle, perfect verifier, hindsight) | none at λ = 0, 1, 3, 10; at λ = 30 the stopping POMDP and 6 of 9 fixed rules; at λ = 100 all 9 fixed rules, the leave-one-task-out rule and the POMDP | `results/stopgrid/results.json` `lambda_sweep` (checked Dec 3) |
 | Oracle stop saving vs plain agent | $0.0062 per task (0.0223 − 0.0161); capture 1.00 by definition | "Stopping rules vs plain agent" |
 | Stopping POMDP (leave-one-task-out), λ = 10: saving | $0.0052 per task; capture 0.835 (report: 0.84, 84%) | "Stopping rules vs plain agent" table |
 | Stop when visible tests pass, k = 0 | success -0.458 [-0.667, -0.250]; saving $0.0159 per task; capture 2.536 (report: 2.54) | "Stopping rules vs plain agent" table |
