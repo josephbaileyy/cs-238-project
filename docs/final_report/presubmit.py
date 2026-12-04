@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 TEX, PDF = HERE / "final_report.tex", HERE / "final_report.pdf"
 MIN_BODY, MAX_BODY = 4, 6
+MAX_ABSTRACT_WORDS = 200  # IEEE asks for 150 to 250; a skimmer reads the abstract whole
 REFS = re.compile(r"R\s*E\s*F\s*E\s*R\s*E\s*N\s*C\s*E\s*S", re.I)
 
 
@@ -34,8 +35,16 @@ def section(tex: str, name: str) -> str | None:
     return None if not m else m.group(1) + "\n" + m.group(2)
 
 
+def abstract_words(tex: str) -> int | None:
+    m = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", uncommented(tex), re.S)
+    return None if not m else len(re.sub(r"\\[a-zA-Z]+\*?", " ", m.group(1)).split())
+
+
 def tex_problems(tex: str) -> list[str]:
     body, out = uncommented(tex), []
+    n = abstract_words(tex)
+    if n is not None and n > MAX_ABSTRACT_WORDS:
+        out.append(f"the abstract is {n} words; keep it to {MAX_ABSTRACT_WORDS}")
     if re.search(r"draftwatermark|\\SetWatermark", body):
         out.append("the AI-draft watermark is still on: delete the two draftwatermark lines once the text is yours")
     if "DO NOT SUBMIT" in tex:

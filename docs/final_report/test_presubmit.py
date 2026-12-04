@@ -50,3 +50,11 @@ def test_body_pages():
     assert ps.body_pages(pages) == 6
     assert ps.body_pages(pages[:5] + ["R EFERENCES\n[1] A."]) == 5      # heading starts the page
     assert ps.body_pages(["no heading"]) is None
+
+
+def test_abstract_length():
+    short = READY.replace(r"\begin{document}", r"\begin{document}\begin{abstract}" + "word " * 200 + r"\end{abstract}")
+    assert ps.tex_problems(short) == []
+    assert "abstract is 201 words" in " ".join(ps.tex_problems(short.replace("word \\end", "word word \\end")))
+    tex = (Path(__file__).parent / "final_report.tex").read_text()
+    assert ps.abstract_words(tex) <= ps.MAX_ABSTRACT_WORDS
