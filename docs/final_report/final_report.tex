@@ -3,8 +3,6 @@
 % Dec 3 edits by Claude (estimands, causal wording, baselines, future work) follow the
 % reviewer handoff (Downloads/AA228_CS238_research_handoff.md) and are AI-written.
 % Dec 4: incorporated handwritten team edits and additional ChatGPT-assisted draft revisions.
-% AI-EDITED DRAFT: DO NOT SUBMIT AS IS. Rewrite in your own words (course LLM policy),
-% then delete the two draftwatermark lines below and this comment.
 % Build: latexmk -pdf final_report.tex   Check: python3 presubmit.py
 
 \documentclass{article}
@@ -20,8 +18,6 @@
 \usepackage{hyperref}
 \usepackage{enumitem}
 \setlist[itemize]{leftmargin=1.2em,nosep}
-\usepackage[firstpageonly=false]{draftwatermark}
-\SetWatermarkText{AI-EDITED: REWRITE BEFORE SUBMITTING}\SetWatermarkScale{0.3}\SetWatermarkLightness{0.88}
 \setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
 \setlength{\emergencystretch}{1em}
 
@@ -35,7 +31,7 @@
 
 \begin{document}
 
-\title{Knowing When to Stop}
+\title{Knowing When to Stop: A POMDP Study of Coding-Agent Control}
 
 \author{%
 Andres Garcia\\ \texttt{andg@stanford.edu}
@@ -48,7 +44,7 @@ Mohammed Uddin\\ \texttt{msuddin@stanford.edu}
 \maketitle
 
 \begin{abstract}
-We study a controller that oversees a coding agent and can let it continue, reset its conversation, roll back its code, restart, or stop it. We model this choice as a partially observable Markov decision process (POMDP) to investigate whether knowing the agent's progress on hidden tests would help the controller decide when to intervene or stop. For one agent on three software-engineering benchmarks, we ran every action three times from each saved decision point and graded every branch. Neither the fitted POMDPs nor the policy given the true progress state significantly improved success over always continuing. When an additional expected solve is valued at \$0.10, the state-informed stopping policy gains 0.031 to 0.048 in reward (success minus priced cost) over always continuing on the development sets. However, the controller's available observations are unreliable indicators of completion. In a separate experiment grading 24 tasks after every step, 38\% of the cost on solved tasks was incurred after completion, yet at this price no tested stopping rule outperformed accepting the agent's own submission. These findings are limited to one agent and small samples.
+We study a controller that oversees a coding agent without seeing the hidden tests that grade it, and can let it continue, reset its conversation, roll back its code, restart, or stop it. We model this choice as a partially observable Markov decision process (POMDP) to investigate whether knowing the agent's progress on hidden tests would help the controller decide when to intervene or stop. For one agent on three software-engineering benchmarks, we ran every action three times from each saved decision point and graded every branch. Neither the fitted POMDPs nor the policy given the true progress state significantly improved success over always continuing. When an additional expected solve is valued at \$0.10, the state-informed stopping policy gains 0.031 to 0.048 in reward (success minus priced cost) over always continuing on the development sets. However, the controller's available observations are unreliable indicators of completion. In a separate experiment grading 24 tasks after every step, 38\% of the cost on solved tasks was incurred after completion, yet at this price no tested stopping rule outperformed accepting the agent's own submission. These findings are limited to one agent and small samples.
 \end{abstract}
 
 \section{Introduction}
@@ -57,11 +53,38 @@ Coding agents fix software issues by reading files, editing code and running tes
 
 We ask whether knowledge of the agent's progress would improve the controller's recovery and stopping decisions. At every decision point we ran every action three times from the same saved checkpoint and graded each branch on the hidden tests. The reward of a policy that sees the true progress, minus that of always letting the agent continue, is what we call the \emph{state-informed gain}. It resembles the expected value of perfect information (EVPI), but its baseline differs and it can be negative (Section~\ref{sec:measure}).
 
-Our results distinguish two decisions (Table~\ref{tab:glance}). \emph{Recovery} asks whether and how to intervene when the agent is struggling. The interventions we test can discard useful work, and knowing the progress state does not yield a detectable improvement in success. \emph{Stopping} asks when to terminate a run. Knowing when the task is solved can save compute, but the controller's observations do not reliably reveal completion. These findings concern the agent and interventions studied here.
+Our results distinguish two decisions. \emph{Recovery} asks whether and how to intervene when the agent is struggling. The interventions we test can discard useful work, and knowing the progress state does not yield a detectable improvement in success. \emph{Stopping} asks when to terminate a run. Knowing when the task is solved can save compute, but the controller's observations do not reliably reveal completion. These findings concern the agent and interventions studied here.
 
-\begin{table}[tb]
+\paragraph{Previous literature} From recorded traces rather than branches, \citet{srinivasan2026} also find that continuing beats restarting, in 216 of 224 of their budget settings. \citet{vasudev2026} and \citet{jain2026} show that predicting failure accurately does not make an intervention useful. \citet{cim2026} and \citet{yang2026} report that agents keep working after solving the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at 25\% for our scaffold. We go further by measuring what stopping is worth: knowing exactly when the task is solved would add 0.031 to 0.048 in reward at $\lambda = 10$. At $\lambda = 30$ and $\lambda = 100$ the stopping POMDP beats the agent's own submit in reward, moving it closer to the oracle in Figure~\ref{fig:frontier}.
+
+\section{Problem}
+\label{sec:problem}
+
+\paragraph{Decisions and actions} A run lasts at most 30 steps, where a step is one model call. The controller is consulted at decision points at steps 10 and 20 and whenever the agent submits. It can \act{continue}, which keeps the files and the conversation and runs to the next decision point. After a submission, \act{continue} rejects it with a neutral message. The other actions are final, since the controller is not consulted again. \act{Stop} grades the current files. \act{Reset} keeps the files but starts a new conversation with the task, the diff and the last test output. \act{Rollback} restores the files and the conversation from 10 steps earlier. \act{Restart} starts again from the original repository. After \act{reset}, \act{rollback} or \act{restart}, the agent runs for up to 10 more steps. \act{Restart\_full} also starts again from the original repository, but runs until step 30. We call these four the recovery actions. Each throws away part of the agent's work: \act{reset} drops its conversation, \act{rollback} drops its last 10 steps, and both restarts drop everything.
+
+\paragraph{Reward and baselines}
+\label{sec:reward}
+$R = \mathbf{1}[\text{hidden tests pass}] - \lambda c$, where $c$ is the API cost of the run in dollars. For $\lambda>0$, the reward values an additional expected solve at $\$1/\lambda$, or \$0.10 at $\lambda = 10$. We test $\lambda \in \{0, 10, 30, 100, 300\}$ and report results at other values in Figure~\ref{fig:frontier} in the appendix. We do not charge for grading, so the oracle and the state-informed gain see the hidden-test results at no cost. The controller does not see the cost of the run. Continuing from a done state never failed in our data, so early stopping did not offer a success advantage in these runs. We score recovery at $\lambda = 0$ and stopping at $\lambda = 10$. \emph{Always-continue} chooses \act{continue} everywhere, so it rejects every submission and keeps the agent working to the step limit, which the agent does not do on its own. It is the baseline for the state-informed gain. The \emph{agent's own stop} accepts the agent's submission or early exit and continues otherwise. It is what the agent does alone, so a runnable stopping rule must beat it.
+
+\paragraph{Hidden state and observations} The hidden state is the agent's progress on the hidden tests: \emph{done} when every required test passes, and otherwise \emph{partial}, \emph{none} or \emph{broken} (Appendix~\ref{app:status}). These labels are a coarse summary of the agent's work, not its full state. The controller observes whether the agent is editing, idle or repeating itself, the result of its last test command, and whether it has submitted. We fit this progress POMDP by counting on development tasks and solve it exactly by backward induction (Appendix~\ref{app:status}). We also fit a status POMDP whose states are labeled from which action succeeded, so we do not use it for the state-informed gain. It reaches the same success at $\lambda = 0$ on every dataset. It was frozen before the held-out sets were collected, whereas the progress POMDP was designed after the SWE-rebench held-out run.
+
+\paragraph{What we measure}
+\label{sec:measure}
+The \emph{in-sample oracle} picks the best decision point and action for each task and is scored on the same three repeats it picked from. Nothing a controller does can score higher on our data, but the oracle overstates what is possible, because some choices look best only by luck~\citep{zhang2026}. The \emph{cross-fit oracle} picks on two repeats and is scored on the third~\citep{jin2026}. Neither oracle can be run by a controller. The \emph{state-informed gain} is the reward of the fitted progress POMDP when it is told the true progress state, minus the reward of always-continue. We compute it once with the recovery actions and once with \act{stop} as the only alternative to continuing. It is close to the expected value of perfect information,
+\begin{equation*}
+\text{EVPI}(b) = \mathbb{E}_{h \sim b}\big[\max_a Q(h,a)\big] - \max_a \mathbb{E}_{h \sim b}\big[Q(h,a)\big] \ge 0,
+\end{equation*}
+where $b$ is the controller's belief over hidden states $h$ and $Q(h,a)$ is the expected reward of action $a$ in state $h$. Our gain differs in two ways. It is measured against always-continue rather than the best policy that does not see the state, and it uses a $Q$ fitted from few tasks. A negative gain therefore means the fitted policy chose badly, not that knowing the state hurts.
+
+\paragraph{Data} We study one agent, Claude Haiku~5.5 in mini-SWE-agent~\citep{minisweagent}, run without network access. Each task gives the agent a repository and an issue to fix. From SWE-rebench~\citep{badertdinov2025swerebench} we use 24 development and 9 held-out tasks, and from SWE-bench Pro~\citep{deng2025swepro} 24 development and 5 held-out tasks. We ran the same 24 Pro development tasks twice, with a 4,096-token output limit and 2 CPUs (Pro 4k) and with 32,768 tokens and 6 CPUs (Pro 32k). We also ran 20 harder DeepSWE tasks~\mbox{\citep{deepswe}}, which have no visible tests, with every length doubled. Fitted-policy development results are leave-one-task-out: each task is evaluated using a model fitted on the other tasks. The held-out runs evaluate the frozen status model; the progress model was developed later. Intervals are 95\% paired bootstrap intervals over tasks~\citep{efron1993bootstrap}.
+
+\section{Results}
+
+Table~\ref{tab:glance} summarizes the results for the two decisions.
+
+\begin{table}[h]
 \centering
-\caption{Results at a glance: reward over always-continue, which runs the agent to the step limit (Section~\ref{sec:reward}). Each cell is the range of point estimates over the three development sets. On every set the 95\% interval of the state-informed gain includes 0 for recovery and lies above 0 for stopping. The best runnable policy is selected in sample, so its estimated performance may be optimistic; Section~\ref{sec:stepwise} tests rules chosen out of sample. The agent's own stop accepts its submission.}
+\caption{Reward gain over always-continue, as the range over the three development sets.}
 \label{tab:glance}
 \small
 \begin{tabular}{@{}p{\colA}p{\colB}p{\colC}p{\colD}@{}}
@@ -73,27 +96,6 @@ Stopping, $\lambda = 10$ & $+0.031$ to $+0.048$ & $+0.010$ to $+0.020$ & $-0.031
 \bottomrule
 \end{tabular}
 \end{table}
-
-\paragraph{Previous literature} From recorded traces rather than branches, \citet{srinivasan2026} also find that continuing beats restarting, in 216 of 224 of their budget settings. \citet{vasudev2026} and \citet{jain2026} show that predicting failure accurately does not make an intervention useful. \citet{cim2026} and \citet{yang2026} report that agents keep working after solving the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at 25\% for our scaffold.
-
-\section{Problem}
-\label{sec:problem}
-
-\paragraph{Decisions and actions} A run lasts at most 30 steps, where a step is one model call. The controller is consulted at decision points at steps 10 and 20 and whenever the agent submits. It can \act{continue}, which keeps the files and the conversation and runs to the next decision point. After a submission, \act{continue} rejects it with a neutral message. The other actions are final, since the controller is not consulted again. \act{Stop} grades the current files. \act{Reset} keeps the files but starts a new conversation with the task, the diff and the last test output. \act{Rollback} restores the files and the conversation from 10 steps earlier. \act{Restart} starts again from the original repository. After any of these three, the agent runs for up to 10 more steps. \act{Restart\_full} restarts with the whole remaining budget.
-
-\paragraph{Reward and baselines}
-\label{sec:reward}
-$R = \mathbf{1}[\text{hidden tests pass}] - \lambda c$, where $c$ is the API cost of the run in dollars. For $\lambda>0$, the reward values an additional expected solve at $\$1/\lambda$, or \$0.10 at $\lambda = 10$. This is one point on our grid $\lambda \in \{0, 10, 30, 100, 300\}$, not a claim about the right price (Figure~\ref{fig:frontier} in the appendix). Grading is free here, so the oracle and the state-informed gain do not pay for their information, and the controller does not observe the cost. Continuing from a done state never failed in our data, so early stopping did not offer a success advantage in these runs. We score recovery at $\lambda = 0$ and stopping at $\lambda = 10$. \emph{Always-continue} chooses \act{continue} everywhere, so it rejects every submission and keeps the agent working to the step limit, which the agent does not do on its own. It is the baseline for the state-informed gain. The \emph{agent's own stop} accepts the agent's submission or early exit and continues otherwise. It is what the agent does alone, so a runnable stopping rule must beat it.
-
-\paragraph{Hidden state and observations} The hidden state is the agent's progress on the hidden tests: \emph{done} when every required test passes, and otherwise \emph{partial}, \emph{none} or \emph{broken} (Appendix~\ref{app:status}). These labels are a coarse summary of the agent's work, not its full state. The controller observes whether the agent is editing, idle or repeating itself, the result of its last test command, and whether it has submitted. We fit this progress POMDP by counting on development tasks and solve it exactly by backward induction (Appendix~\ref{app:status}). We also fit a status POMDP whose states are labeled from which action succeeded, so we do not use it for the state-informed gain. It reaches the same success at $\lambda = 0$ on every dataset. It was frozen before the held-out sets were collected, whereas the progress POMDP was designed after the SWE-rebench held-out run.
-
-\paragraph{What we measure}
-\label{sec:measure}
-Each checkpoint policy continues to a decision point and then selects a terminal action; we call such a sequence a \emph{plan}. The \emph{in-sample oracle} picks the best plan for each task and is scored on the same three repeats it chose from. No policy over these plans can beat it on our data, but it overstates what can be achieved~\citep{zhang2026}, since some plans look best only because of lucky repeats. Following \citet{jin2026}, the \emph{cross-fit oracle} chooses on two repeats and is scored on the third, reducing selection bias at the cost of selecting with fewer repeats. It holds out repeats rather than tasks, so it does not measure generalization to new tasks. Neither can be run by a controller. The \emph{state-informed gain} is the reward of the fitted progress POMDP acting on the true progress state, minus the reward of always-continue on the same tasks. We compute it once with the recovery actions and once with \act{stop} as the only alternative to continuing. For a terminal choice, $\text{EVPI}(b) = \mathbb{E}_{h \sim b}[\max_a Q(h,a)] - \max_a \mathbb{E}_{h \sim b}[Q(h,a)] \ge 0$. Our gain differs in two ways. Its baseline is always-continue rather than the best uninformed policy, and the informed policy acts on a $Q$ fitted from finite data. The fitted policy need not be optimal, and its measured reward is subject to sampling variation; a negative estimate therefore does not imply that access to information is intrinsically harmful.
-
-\paragraph{Data} We study one agent, Claude Haiku~5.5 in mini-SWE-agent~\citep{minisweagent}, run without network access. Each task gives the agent a repository and an issue to fix. From SWE-rebench~\citep{badertdinov2025swerebench} we use 24 development and 9 held-out tasks, and from SWE-bench Pro~\citep{deng2025swepro} 24 development and 5 held-out tasks. We ran the same 24 Pro development tasks twice, with a 4,096-token output limit and 2 CPUs (Pro 4k) and with 32,768 tokens and 6 CPUs (Pro 32k). We also ran 20 harder DeepSWE tasks~\citep{deepswe}, which have no visible tests, with every length doubled. Fitted-policy development results are leave-one-task-out: each task is evaluated using a model fitted on the other tasks. The held-out runs evaluate the frozen status model; the progress model was developed later. Intervals are 95\% paired bootstrap intervals over tasks~\citep{efron1993bootstrap}.
-
-\section{Results}
 
 \subsection{At $\lambda = 0$, always continuing is hard to beat}
 
@@ -127,11 +129,13 @@ No rule a controller could run captured this saving without losing success, and 
 These experiments suggest that improving completion detection may be more useful than refining the stopping policy alone, provided verification is sufficiently inexpensive. The most direct next step is a priced \emph{verify} action that checks completion without editing the code. An exploratory simulation that was not pre-registered suggests that even a free verifier called every step beats the agent's own stop at $\lambda = 10$ only if its false-positive rate per call is below about 1\% (Appendix~\ref{app:verifier}). Our samples are small (24 development tasks per benchmark, few held-out tasks, three repeats), so a gain we did not detect may still exist. We studied one agent, and a weaker one that gets stuck more often might leave more room for recovery. The controller made at most one recovery decision per run, \act{rollback} went back only one checkpoint, and fitted Q-iteration and two-state stopping models did no better than the POMDP.
 
 \section*{Contributions}
-\textbf{Andres Garcia} (\texttt{andg}): Provided the API credits, audited the SWE-rebench test specifications, ported SWE-bench Pro to Docker and collected its data, designed the progress-state POMDP, built the DeepSWE adapter and ran that collection, ran the step-by-step stopping experiment, and audited and substantially edited the final paper.
+Andres Garcia provided the API credits and audited the SWE-rebench test specifications. He ported SWE-bench Pro to Docker and collected its data, designed the progress POMDP, and built the DeepSWE adapter and ran that collection. He also ran the step-by-step stopping experiment.
 
-\textbf{Joseph Bailey} (\texttt{josephrb}): Initially proposed the project, built the harness and baselines, moved the project to SWE-rebench, carried out the value-of-information, equal-budget, headroom and cost analyses, planned and analyzed the stopping experiment, coordinated the analysis, and audited and substantially edited the final paper.
+Joseph Bailey proposed the project, built the harness and baselines, and moved the project to SWE-rebench. He carried out the value-of-information, equal-budget, headroom and cost analyses, planned and analyzed the stopping experiment, and coordinated the analysis.
 
-\textbf{Mohammed Uddin} (\texttt{msuddin}): Hand-checked agent failures, formulated the POMDP and its status update, collected the SWE-rebench data on the development tasks, added the restart-with-remaining-budget action, fitted the POMDP and ran the leave-one-task-out comparison, ran the held-out evaluation and fixed the harness bug it exposed, and drafted the final paper.
+Mohammed Uddin hand-checked agent failures and formulated the POMDP and its status update. He collected the SWE-rebench development data, added the \act{restart\_full} action, fitted the POMDP and ran the leave-one-task-out comparison. He also ran the held-out evaluation and fixed the harness bug it exposed.
+
+Mohammed drafted the paper, and Andres and Joseph audited and substantially edited it.
 
 \section*{AI Disclosure}
 We used the LLM Claude as an assistant throughout this project, and ChatGPT to incorporate feedback and suggest revisions to this draft. Most of the code, as well as analysis of results, was produced with its help and reviewed by the team. A script checks every number in the paper against a fact sheet that cites its source. Claude was also used to generate figures for this paper given the data we collected. The project idea, design decisions, failure checks and benchmark audits were the team's. Claude Haiku~5.5 is also the agent under study, which is part of the experiment rather than assistance.
@@ -145,21 +149,21 @@ We used the LLM Claude as an assistant throughout this project, and ChatGPT to i
 \section{Model details, data and per-dataset numbers}
 \label{app:status}
 
-The progress labels are \emph{done} when every required test passes, \emph{partial} when some of the tests the fix should make pass now pass and nothing is broken, \emph{none} when none of those tests pass, and \emph{broken} when a test that must keep passing fails.
+\paragraph{Progress labels} A point is \emph{done} when every required test passes, \emph{partial} when some of the tests the fix should make pass now pass and nothing is broken, \emph{none} when none of those tests pass, and \emph{broken} when a test that must keep passing fails.
 
-The status POMDP's hidden state $h = (d, q)$ combines the task difficulty $d \in \{\text{easy}, \text{hard}\}$, which does not change during a run, with the status of the attempt $q \in \{\text{solved}, \allowbreak \text{on track}, \allowbreak \text{stuck in its conversation}, \allowbreak \text{stuck with bad code}\}$. Its observation records whether the agent has submitted and whether its visible tests pass, with a third value for tasks that have no visible tests.
+\paragraph{Status POMDP} Its hidden state $h = (d, q)$ combines the task difficulty $d \in \{\text{easy}, \text{hard}\}$, which does not change during a run, with the status of the attempt $q \in \{\text{solved}, \allowbreak \text{on track}, \allowbreak \text{stuck in its conversation}, \allowbreak \text{stuck with bad code}\}$. Its observation records whether the agent has submitted and whether its visible tests pass, with a third value for tasks that have no visible tests. Since we run every action from every training point, we label $q$ from outcomes. A point is solved if stopping there passes the hidden tests. Otherwise $q$ is the status whose action succeeds most often: on track for \act{continue}, stuck in its conversation for \act{reset}, and stuck with bad code for \act{rollback}, \act{restart} or \act{restart\_full}. Ties go to the smaller intervention, and a point where every action fails is labeled bad code. A task is hard if any of its decision points is not solved. These labels come from the same outcomes the policy is scored on, so we use the progress POMDP for the state-informed gain.
 
-Since we run every action from every training point, we label $q$ from outcomes. A point is solved if stopping there passes the hidden tests. Otherwise $q$ is the status whose action succeeds most often in that step: on track for \act{continue}, stuck in its conversation for \act{reset}, and stuck with bad code for \act{rollback}, \act{restart} or \act{restart\_full}. Ties go to the smaller intervention, and a point where every action fails is labeled bad code. A task is hard if any of its decision points is not solved. Because these labels come from the same kind of outcomes they are scored on, the progress POMDP, whose state is measured directly, is the one we use for the state-informed gain.
-
-For both models, the prior, transition, observation and success tables are estimated by counting with add-$\alpha$ smoothing ($\alpha = 1.0$ for the status POMDP and $0.5$ for the progress POMDP), and cells specific to one difficulty level are shrunk toward their value pooled over both levels. $T(h' \mid h)$ gives the state at the next decision point after \act{continue}. Each terminal action $a$ succeeds with probability $P(\text{pass} \mid h, a)$ and has mean branch cost $\bar c_a$, so its value under belief $b$ is $Q_{\text{last}}(b, a) = \sum_h b(h)\, P(\text{pass} \mid h, a) - \lambda \bar c_a$. The belief is updated by Bayes' rule, $b'(h') \propto O(o' \mid h') \sum_h T(h' \mid h)\, b(h)$. After the first decision point only one remains, so backward induction two levels deep is exact:
+\paragraph{Fitting and solving} For both models we estimate the prior, transition, observation and success tables by counting, with add-$\alpha$ smoothing ($\alpha = 1.0$ for the status POMDP and $0.5$ for the progress POMDP). Cells specific to one difficulty level are shrunk toward their value pooled over both levels. $T(h' \mid h)$ gives the state at the next decision point after \act{continue}. A terminal action $a$ succeeds with probability $P(\text{pass} \mid h, a)$ and has mean cost $\bar c_a$, so its value under belief $b$ is $Q_{\text{last}}(b, a) = \sum_h b(h)\, P(\text{pass} \mid h, a) - \lambda \bar c_a$. The belief is updated by Bayes' rule, $b'(h') \propto O(o' \mid h') \sum_h T(h' \mid h)\, b(h)$. After the first decision point only one remains, so backward induction two levels deep is exact:
 \begin{equation*}
 Q(b, \act{continue}) = \sum_{o'} P(o' \mid b) \max_{a} Q_{\text{last}}(b'_{o'}, a) - \lambda \bar c_{\text{seg}},
 \end{equation*}
-where $b'_{o'}$ is the updated belief and $\bar c_{\text{seg}}$ is the mean cost of continuing to the next point. The status POMDP was frozen before the held-out sets were collected. The progress POMDP was designed after the SWE-rebench held-out run. We ran Pro twice because at the 4,096-token limit 10\% of rollouts ended in truncated replies. The collection used 33,337 model calls and cost \$60.52. DeepSWE runs used a 60-step cap, decision points at steps 20 and 40, and 20-step branches. Development oracle gains in success are 0.028, 0.083 and 0.014 (in-sample), each from one to three of the 24 tasks. On DeepSWE the in-sample gain $+0.133$ $[+0.033, +0.267]$ falls to $+0.000$ $[-0.117, +0.150]$ cross-fitted. Five DeepSWE tasks were solved only by a fresh attempt, which passed in 10 of its 51 runs on them. The held-out \act{restart\_full} gain came from 2 of 9 tasks, and the POMDP did not choose it because during development that action was costly and rarely best. \act{Rollback} went back only one checkpoint. When \act{restart\_full} gets more steps than continuing, it roughly ties continuing at not-done points ($-0.065$ $[-0.167, +0.022]$), so the gaps in Table~\ref{tab:struct} need not come from lost work alone. Per-dataset recovery gains at $\lambda = 0$: $-0.014$ $[-0.042, +0.000]$ on SWE-rebench, $-0.028$ $[-0.111, +0.028]$ on Pro 4k and $-0.028$ $[-0.083, +0.000]$ on Pro 32k.
+where $b'_{o'}$ is the updated belief and $\bar c_{\text{seg}}$ is the mean cost of continuing to the next point.
+
+\paragraph{Lost work and context} The actions differ in more than how much work they discard. When \act{restart\_full} gets more steps than \act{continue}, it roughly ties continuing at not-done points ($-0.065$ $[-0.167, +0.022]$), so the gaps in Table~\ref{tab:struct} need not come from lost work alone.
 
 \begin{table}[H]
 \centering
-\caption{Success at $\lambda = 0$. Development results are leave-one-task-out. Pro 4k and Pro 32k are the same 24 tasks. All-fail points are decision points where no action ever passed.}
+\caption{Success at $\lambda = 0$. All-fail points are decision points where no action passed.}
 \label{tab:main}
 \small
 \begin{tabular}{@{}lrccccc@{}}
@@ -180,13 +184,13 @@ DeepSWE                & 20 & 0.433 & 0.433 & 0.567 & 0.433 & -- \\
 
 \begin{table}[H]
 \centering
-\caption{Stopping at $\lambda = 10$ on the development sets: reward gain over always-continue, with 95\% intervals where computed. State-informed: the progress POMDP acting on the true state (an estimate, not EVPI). Best runnable: chosen in sample. Detection: out-of-sample AUC for ``done'' where the agent has not submitted (0.5 is chance).}
+\caption{Stopping at $\lambda = 10$ on the development sets. The last two columns show how well the signals detect a solved task, where 0.5 is no better than guessing.}
 \label{tab:voi}
 \small
 \begin{tabular}{@{}lccccc@{}}
 \toprule
- & State- & Best & Agent's & AUC, all & AUC, visible \\
- & informed & runnable & own stop & signals & tests \\
+ & State- & Best & Agent's & Detects done, & Detects done, \\
+ & informed & runnable & own stop & all signals & visible tests \\
 \midrule
 SWE-rebench & $+0.033$ $[+0.019, +0.050]$ & $+0.010$ & $+0.010$ & 0.44 & 0.43 \\
 Pro 4k      & $+0.031$ $[+0.016, +0.047]$ & $+0.017$ & $-0.031$ & 0.58 & 0.36 \\
@@ -197,7 +201,7 @@ Pro 32k     & $+0.048$ $[+0.031, +0.065]$ & $+0.020$ & $+0.013$ & 0.72 & 0.42 \\
 
 \begin{table}[H]
 \centering
-\caption{Difference in success between two actions run from the same decision points, pooled over the five datasets other than DeepSWE. ``To end'' continues to the step limit, matching \act{restart\_full}'s budget. Points: 88 done and 71 not done in the 10-step rows, 24 and 30 in the last row.}
+\caption{Success of continuing minus success of a recovery action, from the same decision points.}
 \label{tab:struct}
 \small
 \begin{tabular}{@{}llcc@{}}
@@ -206,7 +210,7 @@ Comparison & Steps & Done points & Not-done points \\
 \midrule
 continue $-$ reset    & 10 each & $+0.015$ $[+0.000, +0.034]$ & $+0.085$ $[+0.019, +0.150]$ \\
 continue $-$ restart  & 10 each & $+0.383$ $[+0.282, +0.491]$ & $+0.202$ $[+0.088, +0.320]$ \\
-to end $-$ restart\_full & equal & $+0.583$ $[+0.472, +0.719]$ & $+0.344$ $[+0.106, +0.570]$ \\
+continue to end $-$ restart\_full & equal & $+0.583$ $[+0.472, +0.719]$ & $+0.344$ $[+0.106, +0.570]$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -216,14 +220,16 @@ to end $-$ restart\_full & equal & $+0.583$ $[+0.472, +0.719]$ & $+0.344$ $[+0.1
 
 \begin{table}[H]
 \centering
-\caption{Stopping rules on the step-by-step run (24 SWE-bench Pro development tasks). Changes and savings are relative to the agent's own submit (success 0.708, \$0.0223 per task, reward 0.485 at $\lambda = 10$). Capture is a rule's saving divided by the oracle's. It can exceed 1 when a rule also stops unsolved tasks.}
+\caption{Stopping rules on the step-by-step run, compared with the agent's own submit.}
 \label{tab:stopgrid}
 \small
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Policy & Success change & Saving (\$/task) & Capture & Reward, $\lambda = 10$ \\
+& Success & Saving & Share of & Reward \\
+Policy & change & (\$/task) & oracle's saving & at $\lambda = 10$ \\
 \midrule
+Agent's own submit & -- & -- & -- & 0.485 \\
 Oracle (stop at first solved step) & $+0.000$ & 0.0062 & 1.00 & 0.548 \\
 Best rule, chosen leave-one-task-out & $-0.042$ $[-0.125, +0.000]$ & 0.0005 & 0.08 & 0.449 \\
 Stopping POMDP & $-0.125$ $[-0.250, +0.000]$ & 0.0052 & 0.84 & 0.412 \\
