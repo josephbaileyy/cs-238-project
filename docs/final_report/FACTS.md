@@ -137,6 +137,7 @@ Copied from the generated reports named in the Source column.
 | Exact vs QMDP at λ = 0 | same success for both models on every dataset | cost_frontier §1 (λ = 0 rows) |
 | Agent command time limit | 120 s (2 minutes) | `harness/config/pilot.toml` `command_timeout_s` |
 | Cim et al. abstract (opened Nov 30) | continued work undoes a correct patch in 1–8% of cases | arXiv:2611.14960 abstract |
+| Wang et al. abstract (opened Dec 4) | SWE-bench Verified, mini-swe-agent, Qwen3.6-27B: learned early-failure monitor + restart that may reuse the interrupted run's diff raises resolution 66.6% → 71.8%; a cold restart reaches 66.8% | arXiv:2608.03222 abstract and §4.1 |
 
 ## Value of information (added Nov 30 for report v2; `results/voi/REPORT.md`)
 
