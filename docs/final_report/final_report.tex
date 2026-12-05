@@ -52,14 +52,14 @@ Mohammed Uddin\\ \texttt{msuddin@stanford.edu}
 \maketitle
 
 \begin{abstract}
-A controller supervising a coding agent can let it continue, reset its conversation, roll back its code, restart, or stop it. It cannot see the hidden tests that grade the agent. We model this choice as a partially observable Markov decision process (POMDP) whose hidden state is the agent's progress toward passing those tests. For one agent on three software-engineering benchmarks, we ran every action three times from each saved decision point and graded every branch. We measure what perfect knowledge of progress is worth by telling a state-informed policy the true progress. For recovery, this knowledge did not help detectably: neither the state-informed policy nor the fitted POMDPs raised success over always-continue. For stopping, the knowledge helps once compute is priced. When one more expected solve is worth \$0.10, the state-informed policy gains 0.031 to 0.048 in reward per task on the development sets, from saved compute. But the controller's observations do not reliably reveal when the task is solved. When we graded 24 tasks after every step, 38\% of the spend on solved tasks came after they were solved, yet no stopping rule we tested beat the agent's own stop at that price. Our samples are small.
+A controller supervising a coding agent can let it continue, reset its conversation, roll back its code, restart, or stop it. It cannot see the hidden tests that grade the agent. We model this choice as a partially observable Markov decision process (POMDP) whose hidden state is a progress label (done, partial, none or broken) for those tests. For one agent on three software-engineering benchmarks, we ran every action three times from each saved decision point and graded every branch. To value knowing that label, we give a state-informed policy the true label. For recovery, the state-informed policy did not raise success detectably over always-continue, and neither did the fitted POMDPs. For stopping, knowing the label helps once compute is priced. When one more expected solve is worth \$0.10, the state-informed policy gains 0.031 to 0.048 in reward per task on the development sets, from saved compute. But the controller's observations do not reliably reveal when the task is solved. When we graded 24 tasks after every step, 38\% of the spend on solved tasks came after they were solved, yet no stopping rule we tested beat the agent's own stop at that price. Our samples are small.
 \end{abstract}
 
 \section{Introduction}
 
 Coding agents fix software issues by reading files, editing code and running tests in a loop. A controller that supervises such an agent must decide when to let it keep working, when to intervene and when to stop it. It cannot tell whether the code is correct. Success is judged by hidden tests that neither the agent nor the controller can see. The agent can run visible tests, but they need not agree with the hidden ones. The agent may stall. It also often keeps working after its fix is already correct. We model the controller's problem as a POMDP~\citep{kaelbling1998planning,kochenderfer2022algorithms}.
 
-We ask whether knowing the agent's progress would improve the controller's decisions. At every decision point we ran every action three times from the same saved checkpoint and graded each branch on the hidden tests. A \emph{state-informed policy} is told the true progress state. \emph{Always-continue} never stops the agent. The \emph{state-informed gain} is the reward of the state-informed policy minus the reward of always-continue. It resembles the expected value of perfect information (EVPI), but its baseline differs and it can be negative (Appendix~\ref{app:status}).
+We ask whether knowing the agent's progress would improve the controller's decisions. At every decision point we ran every action three times from the same saved checkpoint and graded each branch on the hidden tests. A \emph{state-informed policy} is told the true progress state. \emph{Always-continue} never stops the agent. The \emph{state-informed gain} is the reward of the state-informed policy minus the reward of always-continue. It resembles the expected value of perfect information (EVPI), but it is measured against always-continue with a $Q$ fitted from few tasks, so it can be negative (Appendix~\ref{app:status}).
 
 The answer differs between two decisions (Table~\ref{tab:glance}). \emph{Recovery} is whether and how to intervene when the agent is struggling. Every intervention we tested discards some of the agent's work. Knowing the progress state did not raise success detectably: every 95\% interval included zero. \emph{Stopping} is when to end a run. Knowing that the task is solved saves compute once compute is priced. But the controller's observations do not reliably reveal when the task is solved.
 
@@ -69,7 +69,7 @@ The answer differs between two decisions (Table~\ref{tab:glance}). \emph{Recover
 \section{Problem and approach}
 \label{sec:problem}
 
-\begin{figure}[t]
+\begin{figure}[b]
 \centering
 \input{figures/timeline.tex}
 \caption{When the controller acts and what each action keeps. The controller is consulted at steps 10 and 20 and at the agent's first submission or early exit, after which there are no more decision points. The fan shows the actions at a submission between steps 10 and 20, where every action is final, \act{continue} included.}
@@ -114,7 +114,7 @@ Table~\ref{tab:policies} lists the policies we compare. Two are baselines, and t
 
 \begin{table}[t]
 \centering
-\caption{Gain per task over always-continue on each development set, with 95\% intervals for the state-informed gain. Stopping gains come from saved compute. At $\lambda = 0$ no runnable policy beat always-continue. Best runnable is the best of about 20 policies a controller could run, chosen and scored on the same tasks, so it may look better than it is. Section~\ref{sec:stepwise} tests rules chosen out of sample. DeepSWE is in Table~\ref{tab:main}.}
+\caption{Gain per task over always-continue on each development set, with 95\% intervals for the state-informed gain. Stopping gains come from saved compute. At $\lambda = 0$ no runnable policy beat always-continue. Best runnable is the best of about 20 policies a controller could run (the baselines, both POMDPs and six alternative models), chosen and scored on the same tasks, so it may look better than it is. Section~\ref{sec:stepwise} tests rules chosen out of sample. DeepSWE is in Table~\ref{tab:main}.}
 \label{tab:glance}
 \small
 \setlength{\tabcolsep}{4pt}
@@ -151,7 +151,7 @@ From the same checkpoint and at the same step budget, actions that discard more 
 
 In our estimates, seeing the true progress state did not help recovery. The state-informed gain at $\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$ on DeepSWE. Every interval includes zero. Knowing the state helps only if it changes the best action. On Pro 32k, continuing scored highest from every progress state with at least 5 points among actions with the same step budget (Figure~\ref{fig:state}).
 
-\begin{figure}[b]
+\begin{figure}[t]
 \centering
 \includegraphics[width=\figfull]{figures/frontier_simple.pdf}
 \caption{Success against cost per task on two development sets. The cost axes differ between panels, and the success axis starts at 0.5. Each POMDP line varies $\lambda$. The oracle uses hidden-test outcomes and is not a runnable policy. On Pro 32k the agent's own stop and always-continue nearly coincide (success 0.917, \$0.0263 and \$0.0275 per task). On SWE-rebench the agent's own stop and the visible-test stop coincide.}
