@@ -34,9 +34,14 @@ from matplotlib.patches import Patch  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "figures"
 TEXTWIDTH = 5.5   # in, neurips_2026.sty
-PRINT_IN = {"state_action_simple": 0.6 * TEXTWIDTH,   # \fignarrow
-            "frontier_simple": 0.62 * TEXTWIDTH,      # \figwide
-            "headroom_simple": 0.6 * TEXTWIDTH}       # \fignarrow
+# Print widths come from the \figwide / \fignarrow macros in final_report.tex, so the
+# legibility check below always uses the widths the paper actually prints at.
+_TEX = (Path(__file__).resolve().parent / "final_report.tex").read_text()
+_W = {m: float(re.search(r"\\newcommand\{\\%s\}\{([\d.]+)\\linewidth\}" % m, _TEX).group(1))
+      for m in ("figwide", "fignarrow", "figapp")}
+PRINT_IN = {"state_action_simple": _W["fignarrow"] * TEXTWIDTH,
+            "frontier_simple": _W["figwide"] * TEXTWIDTH,
+            "headroom_simple": _W["figapp"] * TEXTWIDTH}
 MIN_PT = 7.0
 
 # Palette: dataviz reference instance, categorical slots 1-3 (validated all-pairs, light),
@@ -143,8 +148,12 @@ def fig_headroom() -> list[Path]:
 # drawn hollow with distinct shapes so coinciding points stay visible (accept-submit on top).
 BASELINES = (("always-continue", "always-continue", INK, "o", True, 5),
              ("accept-submit", "agent's own stop", INK, "^", False, 7),
-             ("stop-on-submit-and-visible-pass", "stop at submit if visible\ntests pass", GRAY, "s", False, 6),
+             ("stop-on-submit-and-visible-pass", "stop at submit if visible tests pass", GRAY, "s", False, 6),
              ("fixed-stop", "stop at first decision point", GRAY, "v", True, 5))
+# (baseline, label, text offset in points, alignment) for the leader labels on the Pro 32k panel
+LEADERS = (("accept-submit", "agent's own stop", (-14, 16), "right"),
+           ("always-continue", "always-continue", (2, 28), "right"),
+           ("stop-on-submit-and-visible-pass", "stop at submit if\nvisible tests pass", (4, -34), "right"))
 POMDPS = (("progress-exact", "progress POMDP", AQUA, "o", 1.5, "-", 3.6),
           ("pomdp-exact", "status POMDP\n(labels from outcomes)", ORANGE, "D", 0.9, (0, (3, 1.6)), 2.8))
 
@@ -176,6 +185,12 @@ def fig_frontier() -> list[Path]:
             b = r["baselines"][key]
             ax.plot(b["cost_usd"], b["success_fixed"], mk, ms=5.5, zorder=z, **_mark(col, filled))
             print(f"  {key}: success {b['success_fixed']:.3f}, ${b['cost_usd']:.4f}")
+        if n == "swepro-hard2":   # these three sit within $0.0012 at the same success: label them with leaders
+            for key, text, off, ha in LEADERS:
+                b = r["baselines"][key]
+                ax.annotate(text, (b["cost_usd"], b["success_fixed"]), xytext=off, textcoords="offset points",
+                            ha=ha, va="center", fontsize=7, color=INK, linespacing=1.0, zorder=8,
+                            arrowprops={"arrowstyle": "-", "color": INK2, "lw": 0.5, "shrinkA": 1, "shrinkB": 3.5})
         ax.set_title(f"{NAMES[n]} ({r['tasks']} tasks)", loc="left", color=INK, pad=3)
         ax.set_ylabel("success rate (hidden tests)")
         ax.set_ylim(0.5, 1.0)
@@ -191,7 +206,7 @@ def fig_frontier() -> list[Path]:
     handles += [Line2D([], [], marker=mk, ls="", ms=5.5, label=lab, **_mark(c, f)) for _, lab, c, mk, f, _ in BASELINES]
     handles.insert(3, Line2D([], [], ls="", label=" "))   # blank: left column = lines, right column = points
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.155), ncol=2,
-               frameon=False, handlelength=2.0, handletextpad=0.5, columnspacing=1.0, labelspacing=0.45)
+               frameon=False, handlelength=1.6, handletextpad=0.4, columnspacing=0.8, labelspacing=0.45)
     fig.tight_layout(rect=(0, 0.16, 1, 1), h_pad=0.8)
     print(f"  POMDPs traced over lambda = {lam_txt} (leave-one-task-out)")
     return save(fig, "frontier_simple")
@@ -206,9 +221,9 @@ def fig_frontier() -> list[Path]:
 GROUPS = (("10 more steps", (("continue", "continue"), ("reset_context", "reset"),
                              ("rollback", "rollback"), ("restart", "restart"))),
           ("to step 30", (("continue_to_end_eq", "continue"), ("restart_full_eq", "restart\n(full)"))),
-          ("", (("stop", "stop"),)))
+          ("0 steps", (("stop", "stop"),)))
 STATES = ("done", "partial", "none", "broken")
-GAP = 0.3
+GAP = 0.35
 MIN_N = 5
 PALE = "#f0f0f0"
 
@@ -229,7 +244,7 @@ def fig_state_action() -> list[Path]:
             solid = {k: v for k, v in vals.items() if F[s][k]["n"] >= MIN_N}
             top = max(solid.values()) if solid else None
             best = [k for k, v in solid.items() if len(cols) > 1 and abs(v - top) < 1e-9]
-            print(f"  {s} | {gname or 'stop'}: " + ", ".join(
+            print(f"  {s} | {gname}: " + ", ".join(
                 f"{k} {F[s][k]['mean']:.3f} (n={F[s][k]['n']})" if k in vals else f"{k} no data" for k, _ in cols)
                 + f"; best {best}")
             for (k, _), xj in zip(cols, gx):
@@ -270,7 +285,7 @@ def fig_state_action() -> list[Path]:
     for sp in ax.spines.values():
         sp.set_visible(False)
     handles = [Patch(fc=PALE, ec="#c4c4c4", hatch="//////", lw=0, label=f"fewer than {MIN_N} decision points"),
-               Patch(fc=SEQ[3], ec=ORANGE, lw=1.4, label=f"best in its group (n ≥ {MIN_N})")]
+               Patch(fc=SURFACE, ec=ORANGE, lw=1.4, label=f"best in its group (n ≥ {MIN_N})")]
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.47, 0.0), ncol=2, frameon=False,
               handlelength=1.3, handleheight=1.0, handletextpad=0.4, columnspacing=1.0, borderaxespad=0.3)
     return save(fig, "state_action_simple")
