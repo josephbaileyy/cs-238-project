@@ -4,8 +4,8 @@ AI-generated (Claude).
     ~/.cache/cs238/venvs/harness/bin/python docs/final_report/make_figures.py
 
 Writes the three figures final_report.tex includes, docs/final_report/figures/
-{state_action,frontier,headroom}_simple.pdf, sized to print at 0.6-0.62 of the NeurIPS text width
-(3.3-3.4 in). Reads:
+{state_action,frontier,headroom}_simple.pdf, sized to print at the widths final_report.tex gives them
+(\fignarrow, \figfull, \figapp; frontier = two panels side by side at full text width). Reads:
   results/headroom/results.json                 fig. headroom (five datasets)
   results/deepswe/analysis/results.json         fig. headroom (DeepSWE row; same code, `python -m policies.deepswe`)
   results/cost_frontier/results.json            fig. frontier
@@ -34,14 +34,19 @@ from matplotlib.patches import Patch  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "figures"
 TEXTWIDTH = 5.5   # in, neurips_2026.sty
-# Print widths come from the \figwide / \fignarrow macros in final_report.tex, so the
+# Print widths come from the \figfull / \fignarrow / \figapp macros in final_report.tex, so the
 # legibility check below always uses the widths the paper actually prints at.
 _TEX = (Path(__file__).resolve().parent / "final_report.tex").read_text()
-_W = {m: float(re.search(r"\\newcommand\{\\%s\}\{([\d.]+)\\linewidth\}" % m, _TEX).group(1))
-      for m in ("figwide", "fignarrow", "figapp")}
-PRINT_IN = {"state_action_simple": _W["fignarrow"] * TEXTWIDTH,
-            "frontier_simple": _W["figwide"] * TEXTWIDTH,
-            "headroom_simple": _W["figapp"] * TEXTWIDTH}
+def _macro(m: str, default: float | None = None) -> float:
+    hit = re.search(r"\\newcommand\{\\%s\}\{([\d.]+)\\linewidth\}" % m, _TEX)
+    if hit is None and default is None:
+        raise SystemExit(f"final_report.tex has no \\{m} macro")
+    return float(hit.group(1)) if hit else default
+
+
+PRINT_IN = {"state_action_simple": _macro("fignarrow") * TEXTWIDTH,
+            "frontier_simple": _macro("figfull", 1.0) * TEXTWIDTH,   # side-by-side panels, full text width
+            "headroom_simple": _macro("figapp") * TEXTWIDTH}
 MIN_PT = 7.0
 
 # Palette: dataviz reference instance, categorical slots 1-3 (validated all-pairs, light),
@@ -150,12 +155,13 @@ BASELINES = (("always-continue", "always-continue", INK, "o", True, 5),
              ("accept-submit", "agent's own stop", INK, "^", False, 7),
              ("stop-on-submit-and-visible-pass", "stop at submit if visible tests pass", GRAY, "s", False, 6),
              ("fixed-stop", "stop at first decision point", GRAY, "v", True, 5))
-# (baseline, label, text offset in points, alignment) for the leader labels on the Pro 32k panel
-LEADERS = (("accept-submit", "agent's own stop", (-34, 10), "right"),
-           ("always-continue", "always-continue", (2, 28), "right"),
-           ("stop-on-submit-and-visible-pass", "stop at submit if\nvisible tests pass", (4, -34), "right"))
+# (baseline, label, text offset in points, alignment, leader start on the text box) for the leader labels on
+# the Pro 32k panel: each leader runs from the end of its label nearly straight to its own marker
+LEADERS = (("accept-submit", "agent's own stop", (-50, 13), "right", (0.6, 0)),
+           ("always-continue", "always-continue", (5, 13), "right", (0.97, 0)),
+           ("stop-on-submit-and-visible-pass", "stop at submit if\nvisible tests pass", (5, -30), "right", (0.97, 1)))
 POMDPS = (("progress-exact", "progress POMDP", AQUA, "o", 1.5, "-", 3.6),
-          ("pomdp-exact", "status POMDP\n(labels from outcomes)", ORANGE, "D", 0.9, (0, (3, 1.6)), 2.8))
+          ("pomdp-exact", "status POMDP (labels from outcomes)", ORANGE, "D", 0.9, (0, (3, 1.6)), 2.8))
 
 
 def _mark(color, filled):
@@ -166,7 +172,7 @@ def _mark(color, filled):
 def fig_frontier() -> list[Path]:
     R = load("results/cost_frontier/results.json")
     sets = ("swepro-hard2", "nov25-dev")
-    fig, axes = plt.subplots(2, 1, figsize=(3.4, 4.55))
+    fig, axes = plt.subplots(1, 2, figsize=(5.5, 2.45), sharey=True)
     lams = None
     for ax, n in zip(axes, sets):
         r = R[n]
@@ -186,28 +192,29 @@ def fig_frontier() -> list[Path]:
             ax.plot(b["cost_usd"], b["success_fixed"], mk, ms=5.5, zorder=z, **_mark(col, filled))
             print(f"  {key}: success {b['success_fixed']:.3f}, ${b['cost_usd']:.4f}")
         if n == "swepro-hard2":   # these three sit within $0.0012 at the same success: label them with leaders
-            for key, text, off, ha in LEADERS:
+            for key, text, off, ha, rel in LEADERS:
                 b = r["baselines"][key]
                 ax.annotate(text, (b["cost_usd"], b["success_fixed"]), xytext=off, textcoords="offset points",
                             ha=ha, va="center", fontsize=7, color=INK, linespacing=1.0, zorder=8,
-                            arrowprops={"arrowstyle": "-", "color": INK2, "lw": 0.5, "shrinkA": 1, "shrinkB": 3.5})
-        ax.set_title(f"{NAMES[n]} ({r['tasks']} tasks)", loc="left", color=INK, pad=3)
-        ax.set_ylabel("success rate (hidden tests)")
+                            arrowprops={"arrowstyle": "-", "color": INK2, "lw": 0.5, "shrinkA": 1, "shrinkB": 3.5,
+                                        "relpos": rel})
+        ax.set_title(f"{NAMES[n]} ({r['tasks']} tasks)", loc="left", color=INK, pad=5)
         ax.set_ylim(0.5, 1.0)
         ax.yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.1))
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins=5, steps=[1, 2, 5, 10]))
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:g}"))
-        ax.set_xlabel("cost per task (USD; scale differs by panel)", labelpad=2)
+        ax.set_xlabel("cost per task (USD)", labelpad=2)
         grid(ax)
     lam_txt = ", ".join(f"{float(L):g}" for L in lams)
     handles = [Line2D([], [], color=BLUE, lw=1.5, marker="o", ms=2.6, label="oracle (sees hidden tests)")]
     handles += [Line2D([], [], color=c, lw=lw, ls=ls, marker=mk, ms=ms, mec=SURFACE, mew=0.6, label=lab)
                 for _, lab, c, mk, lw, ls, ms in POMDPS]
     handles += [Line2D([], [], marker=mk, ls="", ms=5.5, label=lab, **_mark(c, f)) for _, lab, c, mk, f, _ in BASELINES]
-    handles.insert(3, Line2D([], [], ls="", label=" "))   # blank: left column = lines, right column = points
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.155), ncol=2,
-               frameon=False, handlelength=1.6, handletextpad=0.4, columnspacing=0.8, labelspacing=0.45)
-    fig.tight_layout(rect=(0, 0.16, 1, 1), h_pad=0.8)
+    axes[0].set_ylabel("success rate (hidden tests)")
+    axes[1].tick_params(axis="y", labelleft=False)
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.0), ncol=3,
+               frameon=False, handlelength=1.6, handletextpad=0.4, columnspacing=1.2, labelspacing=0.35)
+    fig.tight_layout(rect=(0, 0.47 / 2.45, 1, 1), w_pad=1.2)   # bottom 0.47 in: the three legend rows
     print(f"  POMDPs traced over lambda = {lam_txt} (leave-one-task-out)")
     return save(fig, "frontier_simple")
 
@@ -216,8 +223,9 @@ def fig_frontier() -> list[Path]:
 
 # Nov 30: columns are grouped by step budget (policies/structure.py): 10-step branches; the rest of
 # the run, where both arms run to step 30 (always-continue from the point vs. restart_full, only at
-# points whose base run reached step 20); stop. Dec 4: cells with n < MIN_N are hatched grey and
-# never outlined; cells with no points are blank with a dashed border.
+# points whose base run reached step 20); stop. Dec 4: cells with n < MIN_N are hatched grey, show only
+# n (no rate) and are never outlined; cells with no points are blank with a dashed border. Each group
+# header names the points its columns use; the counts are computed from the data and checked below.
 GROUPS = (("10 more steps", (("continue", "continue"), ("reset_context", "reset"),
                              ("rollback", "rollback"), ("restart", "restart"))),
           ("to step 30", (("continue_to_end_eq", "continue"), ("restart_full_eq", "restart\n(full)"))),
@@ -232,7 +240,25 @@ def fig_state_action() -> list[Path]:
     R = load("results/structure/results.json")
     F = R["figure"]
     cmap = LinearSegmentedColormap.from_list("seq", SEQ)
-    fig, ax = plt.subplots(figsize=(3.3, 2.55))
+    pts = R["points"]["swepro-hard2"]
+    tot = lambda k: sum(F[s][k]["n"] for s in STATES)   # noqa: E731
+    total, eq = pts["points"], pts["equal_horizon"]
+    first = pts["tasks"]                                  # one first decision point per task (one base run each)
+    # every 10-step arm and stop use all points; rollback only after the first point; the to-step-30 pair
+    # only the equal-horizon points (base run reached step 20)
+    assert sum(pts["states"].values()) == total
+    assert all(tot(k) == total for k in ("continue", "reset_context", "restart", "stop")), "10-step/stop counts"
+    assert tot("rollback") == total - first, "rollback should exist at every non-first point"
+    assert tot("continue_to_end_eq") == tot("restart_full_eq") == eq == R["preservation"]["swepro-hard2"]["all"]["rest_equal"]["n"]
+    subsets = {"10 more steps": f"all {total} points\n(rollback: {tot('rollback')}, not at first)",
+               "to step 30": f"{eq} points on runs\nreaching step 20",
+               "0 steps": f"all {total}"}
+    print(f"  headers: " + " | ".join(f"{g}: {t!r}" for g, t in subsets.items()))
+    cw, rh, top, bot = 0.335, 0.40, 0.82, 0.32      # cell width / row height, room above and below (in)
+    ncols = sum(len(c) for _, c in GROUPS) + GAP * (len(GROUPS) - 1)
+    W, H = 0.45 + ncols * cw + 0.05, top + len(STATES) * rh + bot
+    fig = plt.figure(figsize=(W, H))
+    ax = fig.add_axes((0.45 / W, bot / H, ncols * cw / W, len(STATES) * rh / H))
     xs, x = [], 0.0
     for gi, (_, cols) in enumerate(GROUPS):
         xs.append([x + j for j in range(len(cols))])
@@ -263,9 +289,12 @@ def fig_state_action() -> list[Path]:
                     ax.add_patch(plt.Rectangle((xj - 0.5, i - 0.5), 1, 1, fc=cmap(v), ec=SURFACE, lw=1.5))  # float: cmap(int) indexes the LUT
                     txt = SURFACE if v > 0.55 else INK
                     ntxt, w = txt, "bold" if k in best else "normal"
-                kw = {"bbox": {"fc": PALE, "ec": "none", "pad": 0.4}} if nn < MIN_N else {}
-                ax.text(xj, i - 0.14, f"{v:.2f}", ha="center", va="center", fontsize=7.5, color=txt, fontweight=w, **kw)
-                ax.text(xj, i + 0.24, f"n={nn}", ha="center", va="center", fontsize=7, color=ntxt, **kw)
+                if nn < MIN_N:         # rate not shown: n only
+                    ax.text(xj, i, f"n={nn}", ha="center", va="center", fontsize=7, color=ntxt,
+                            bbox={"fc": PALE, "ec": "none", "pad": 0.6})
+                else:
+                    ax.text(xj, i - 0.14, f"{v:.2f}", ha="center", va="center", fontsize=7.5, color=txt, fontweight=w)
+                    ax.text(xj, i + 0.24, f"n={nn}", ha="center", va="center", fontsize=7, color=ntxt)
                 if k in best:
                     ax.add_patch(plt.Rectangle((xj - 0.43, i - 0.43), 0.86, 0.86, fc="none", ec=ORANGE, lw=1.4))
     allx = [xj for gx in xs for xj in gx]
@@ -275,17 +304,17 @@ def fig_state_action() -> list[Path]:
     for (gname, cols), gx in zip(GROUPS, xs):     # column labels, then the budget-group header above them
         for (_, lab), xj in zip(cols, gx):
             ax.text(xj, -0.56, lab, ha="center", va="bottom", fontsize=7, color=INK, linespacing=0.95)
-        if gname:
-            ax.plot([gx[0] - 0.45, gx[-1] + 0.45], [-1.2, -1.2], color=INK2, lw=0.6, clip_on=False)
-            ax.text((gx[0] + gx[-1]) / 2, -1.27, gname, ha="center", va="bottom", fontsize=7.5, color=INK,
-                    fontweight="bold")
+        cx = (gx[0] + gx[-1]) / 2   # bold budget title, then the points its columns use, then a rule
+        ax.plot([gx[0] - 0.45, gx[-1] + 0.45], [-1.22, -1.22], color=INK2, lw=0.6, clip_on=False)
+        ax.text(cx, -1.83, gname, ha="center", va="bottom", fontsize=7.5, color=INK, fontweight="bold")
+        ax.text(cx, -1.80, subsets[gname], ha="center", va="top", fontsize=7, color=INK2, linespacing=1.0)
     ax.set_yticks(range(len(STATES)))
     ax.set_yticklabels(STATES, color=INK)
     ax.tick_params(length=0)
     for sp in ax.spines.values():
         sp.set_visible(False)
-    handles = [Patch(fc=PALE, ec="#c4c4c4", hatch="//////", lw=0, label=f"fewer than {MIN_N} decision points"),
-               Patch(fc=SURFACE, ec=ORANGE, lw=1.4, label=f"best in its group (n ≥ {MIN_N})")]
+    handles = [Patch(fc=PALE, ec="#c4c4c4", hatch="//////", lw=0, label=f"n < {MIN_N}, rate not shown"),
+               Patch(fc=SURFACE, ec=ORANGE, lw=1.4, label=f"best in group, n ≥ {MIN_N}")]
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.47, 0.0), ncol=2, frameon=False,
               handlelength=1.3, handleheight=1.0, handletextpad=0.4, columnspacing=1.0, borderaxespad=0.3)
     return save(fig, "state_action_simple")
