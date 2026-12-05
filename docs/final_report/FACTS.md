@@ -300,3 +300,26 @@ STOPGRID data, λ = 10, vs the plain agent; verifier errors independent across c
 | Stopping threshold: c is always-continue's mean remaining cost to the end (not one segment); real threshold is at least p* | see p* row above | `results/voi/REPORT.md` §4 "The stopping threshold" |
 | STOPGRID run setup | 32,768-token output limit, 6 CPUs (same as Pro 32k), 30-step cap, base run only | `runs/swepro-stopgrid/*` records: 24 × "max_output_tokens": 32768, "cpus": 6; `docs/STOPGRID_PLAN.md` step 6 |
 | STOPGRID vs main Pro 32k run, same 24 tasks and setup | plain agent solves 17 vs 22 (0.708 vs 0.917); all 5 differing tasks solved in the main run and failed in STOPGRID, none the other way (two-sided sign test p ≈ 0.06); the 5 STOPGRID failures are ordinary (4 submitted a wrong or incomplete fix, 1 hit the 30-step cap with 9 of 11 target tests passing), not crashes. Cause not established. Dec 4 code check: held-out grades are computed after the run on stored snapshots and visible tests on a copy (harness/run.py branches(), harness/grade.py _pytest_in_copy), so the agent never sees them; the only structural difference is 1-step segments (format-error counter resets; no run ended on format errors). Most likely run-to-run variation at temperature 1 | Dec 3 check: `runs/swepro-stopgrid/*/outcomes.jsonl` last row vs `results/swepro2/results.json` baselines accept-submit / always-continue per_task success_fixed |
+
+## Reproducibility appendix and always-continue semantics (added Dec 4; checked by a subagent against code and run records, main session re-read harness/actions.py, policies/baselines.py, policies/progress.py)
+
+| Fact | Value | Source |
+|---|---|---|
+| mini-SWE-agent version | 2.4.6 | every `runs/*/*/manifest.json` key `mini_swe_agent`; `README.md` line 73 |
+| Bootstrap seed (all analyses) | 238 (2,000 resamples, percentile interval) | `policies/pomdp.py` lines 343–369; `N_BOOT, SEED = 2000, 238` in `policies/headroom.py`, `voi.py`, `structure.py`, `stopgrid.py`, `deepswe.py`, `false_acceptance.py` |
+| SWE-rebench candidate tasks | 58 in `benchmark/issues.toml` (14 on Nov 10, 44 added Nov 12) | `benchmark/issues.toml` |
+| SWE-rebench split rule for the 44 Nov 12 additions | held out iff SHA-256(id) mod 3 = 0 (all 44 match) | `benchmark/select_issues.py` lines 56–57; `benchmark/issues.toml` lines 31–32 |
+| SWE-rebench selection rule | fix touches ≥ 2 files and 20–250 changed lines; 1–40 FAIL_TO_PASS; pip-only install; light dependencies | `benchmark/select_issues.py` lines 25–53; `benchmark/issues.toml` lines 2–5 |
+| STOPGRID stopping POMDP belief grid | 201 points; add-0.5 smoothing | `policies/stopgrid.py` lines 41–42 |
+| Progress-POMDP observation alphabet | 18 = momentum (3) × last check (3) × submitted (2), modeled as independent given the state | `policies/progress.py` lines 41–44, 179–183 |
+| Status-POMDP observation alphabet | 6 = submitted (2) × visible (pass, fail, no tests) | `policies/pomdp.py` lines 63–65 |
+| Looping at decision points | 0 of 42 / 17 / 45 / 46 / 9 / 39 points (SWE-rebench dev / held-out / Pro 4k / Pro 32k / Pro held-out / DeepSWE). Idle: 0 / 0 / 11 / 8 / 1 / 3 | `results/progress/*/results.json` `obs_by_state.momentum`; recomputed with `policies.progress.signals()` |
+| SWE-rebench attrition | 58 → 23 failed validation → 2 excluded after the hand-check → 24 dev + 9 held-out | `benchmark/issues_build.json` (`valid`); `benchmark/issues.toml` (`exclude`) |
+| SWE-bench Pro source | 29 of the 51 tasks in Scale's Hard split of SWE-bench Pro V2 (30 picked, 1 dropped for arm64) | `docs/RESULTS_DRAFT_NOV29.md` line 20; `benchmark/swepro/README.md` lines 3–5 |
+| SWE-rebench release months | 2026_02 and 2026_03 | `benchmark/issues.py` lines 7–8 |
+| SWE-rebench at most 40 FAIL_TO_PASS tests | 40 | `benchmark/select_issues.py` line 53 |
+| STOPGRID leave-one-task-out selection | trains on the other 23 tasks; one lost task = 1/23 = 0.043 > 0.042, so the agent's own stop was chosen in 23 of 24 folds (check-passed k = 5 in the vuls-e1fab805 fold) | `policies/stopgrid.py` lines 148–172; `results/stopgrid/results.json` `primary_loto_rule.chosen_per_task` |
+| STOPGRID fixed-rule delays | k ∈ {0, 2, 5}; fires after k + 1 consecutive steps | `policies/stopgrid.py` lines 34–35, 118–124 |
+| Output cap by run | 4,096: SWE-rebench dev and held-out, Pro 4k. 32,768: Pro 32k, Pro held-out, STOPGRID, DeepSWE (set by `--max-output-tokens`, config files read 4096) | manifests `config.worker.max_output_tokens`; `harness/swepro.py` lines 382–383 |
+| DeepSWE CPUs | 4 | DeepSWE manifests `config.deepswe.cpus`; `harness/config/pilot.toml` line 154 |
+| Continue after a submission ends at the agent's next submission | last-point continue branches ending in a resubmission before step 30: 66 of 72 (SWE-rebench dev), 54 of 72 (Pro 4k), 59 of 72 (Pro 32k) | `runs/*/outcomes.jsonl` continue rows at each task's last decision point (`exit_status`, `steps_taken`) |
