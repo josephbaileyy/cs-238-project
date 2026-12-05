@@ -151,7 +151,7 @@ BASELINES = (("always-continue", "always-continue", INK, "o", True, 5),
              ("stop-on-submit-and-visible-pass", "stop at submit if visible tests pass", GRAY, "s", False, 6),
              ("fixed-stop", "stop at first decision point", GRAY, "v", True, 5))
 # (baseline, label, text offset in points, alignment) for the leader labels on the Pro 32k panel
-LEADERS = (("accept-submit", "agent's own stop", (-14, 16), "right"),
+LEADERS = (("accept-submit", "agent's own stop", (-34, 10), "right"),
            ("always-continue", "always-continue", (2, 28), "right"),
            ("stop-on-submit-and-visible-pass", "stop at submit if\nvisible tests pass", (4, -34), "right"))
 POMDPS = (("progress-exact", "progress POMDP", AQUA, "o", 1.5, "-", 3.6),
