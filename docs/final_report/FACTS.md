@@ -323,3 +323,5 @@ STOPGRID data, λ = 10, vs the plain agent; verifier errors independent across c
 | Output cap by run | 4,096: SWE-rebench dev and held-out, Pro 4k. 32,768: Pro 32k, Pro held-out, STOPGRID, DeepSWE (set by `--max-output-tokens`, config files read 4096) | manifests `config.worker.max_output_tokens`; `harness/swepro.py` lines 382–383 |
 | DeepSWE CPUs | 4 | DeepSWE manifests `config.deepswe.cpus`; `harness/config/pilot.toml` line 154 |
 | Continue after a submission ends at the agent's next submission | last-point continue branches ending in a resubmission before step 30: 66 of 72 (SWE-rebench dev), 54 of 72 (Pro 4k), 59 of 72 (Pro 32k) | `runs/*/outcomes.jsonl` continue rows at each task's last decision point (`exit_status`, `steps_taken`) |
+| Reference fix passes and original files fail the hidden tests, every task | true on every task of all three benchmarks (validation step) | `benchmark/swepro/README.md` "Validity"; `benchmark/deepswe/README.md` (oracle.sh); `benchmark/issues.py` validate |
+| SWE-rebench visible-test fallback | first three PASS_TO_PASS test files when the test patch touches no existing test file | `benchmark/issues.py` lines 107–109 |

@@ -1,33 +1,39 @@
 % Timeline of one run: when the controller is consulted and what each action keeps.
+% Mechanics follow the code (harness/run.py base_trajectory and _run_branch,
+% harness/actions.py build, policies/evaluate.py rollout):
+%  - decision points: step 10, step 20, and the agent's first submission or early exit;
+%    the base run stops at that first submission (no later decision points);
+%  - at the last decision point every action is final, continue included;
+%  - continue / reset / restart: up to branch_steps (10) more steps from the decision step;
+%    rollback: files + conversation of the previous decision point, up to 10 steps from there;
+%    restart_full: original repository, runs to the step cap (30).
+% Example drawn: submission at step 14 (unlabelled), previous decision point at step 10.
 % Needs \usepackage{tikz} in the preamble. Used as \input{figures/timeline.tex}.
 \usetikzlibrary{arrows.meta,shapes.geometric}
 \definecolor{tlctrl}{HTML}{4477AA}% Paul Tol blue: controller
 \definecolor{tlrun}{gray}{0.55}%    agent steps
 \begin{tikzpicture}[
-    x=0.19cm, y=0.43cm,
+    x=0.19cm, y=0.4cm,
     font=\footnotesize,
     run/.style={line width=2.2pt, color=tlrun},
     ctrl/.style={color=tlctrl, line width=0.8pt},
     dp/.style={draw=tlctrl, fill=tlctrl, diamond, inner sep=0pt, minimum size=6pt},
+    dpo/.style={draw=tlctrl!70, fill=white, diamond, inner sep=0pt, minimum size=6pt, line width=0.6pt},
     lab/.style={anchor=east, inner sep=0pt},
     cell/.style={anchor=west, inner sep=0pt},
   ]
-  % submission step used for the fan (unlabelled, between 10 and 20)
-  \def\s{14}
-  % columns for "what is kept"
-  \def\cf{32.4}  \def\cc{39.0}
+  \def\s{14}% submission step (not labelled)
+  \def\p{10}% previous decision point
+  \def\cf{31.4}  \def\cc{37.3}% columns for what is kept
+  \def\ya{-7.65}% step axis
 
   % ---- top row: legend, submit label, column heads
-  \def\y{0}
-  \node[dp] at (0.4,\y) {};
-  \node[cell] at (1.3,\y) {decision point};
-  \node[cell, text=tlctrl] at (\s+1.8,\y) {submit (\textit{continue} rejects it)};
-  \node[cell] at (\cf,\y) {files};
-  \node[cell] at (\cc,\y) {conversation};
+  \node[lab, text=tlctrl] at (\s-0.5,0) {submit (\textit{continue} rejects it)};
+  \node[cell] at (\cf,0) {files};
+  \node[cell] at (\cc,0) {conversation};
 
   % ---- step axis (bottom) and faint guides at 10/20/30
-  \def\ya{-6.65}
-  \node[lab] at (-1.2,\ya-0.45) {step};
+  \node[lab] at (-1.0,\ya-0.5) {step};
   \draw[gray] (0,\ya) -- (30,\ya);
   \foreach \t in {0,10,20,30} {
     \draw[gray] (\t,\ya) -- (\t,\ya-0.2);
@@ -36,61 +42,63 @@
   \foreach \t in {10,20,30}
     \draw[gray!35, densely dotted] (\t,-1) -- (\t,\ya);
 
-  % ---- row 1: continue = the ordinary run
+  % ---- base run: stops at the first submission
   \def\y{-1}
-  \node[lab] at (-1.2,\y) {\textit{continue}};
-  \draw[run] (0,\y) -- (30,\y);
-  \node[dp] at (10,\y) {};
-  \node[dp] at (20,\y) {};
+  \node[lab] at (-1.0,\y) {agent run};
+  % without a submission it would go on to a decision point at 20 (faint)
+  \draw[tlrun!45, line width=1pt, densely dotted] (\s,\y) -- (30,\y);
+  \node[dpo] at (20,\y) {};
+  \draw[run] (0,\y) -- (\s,\y);
+  \node[dp] at (\p,\y) {};
+  % fan of final actions from the submission (drawn before the bars)
+  \draw[ctrl] (\s,\y) -- (\s,-7);
   % submission flag
   \draw[ctrl] (\s,\y) -- (\s,\y+0.95);
   \fill[tlctrl] (\s,\y+0.95) -- (\s+1.5,\y+0.79) -- (\s,\y+0.63) -- cycle;
+
+  % continue
+  \def\y{-2}
+  \node[lab] at (-1.0,\y) {\textit{continue}};
+  \draw[run] (\s+0.6,\y) -- (\s+10,\y);
   \node[cell] at (\cf,\y) {current};
   \node[cell] at (\cc,\y) {current};
 
-  % ---- fan of final actions from the submission
-  \draw[ctrl] (\s,\y) -- (\s,-6);
-
   % stop
-  \def\y{-2}
-  \node[lab] at (-1.2,\y) {\textit{stop}};
+  \def\y{-3}
+  \node[lab] at (-1.0,\y) {\textit{stop}};
   \fill[tlctrl] (\s-0.35,\y-0.18) rectangle (\s+0.35,\y+0.18);
   \node[anchor=west, text=tlrun, fill=white, inner sep=1pt] at (\s+0.6,\y) {run ends};
   \node[cell] at (\cf,\y) {graded};
   \node[cell] at (\cc,\y) {--};
 
   % reset
-  \def\y{-3}
-  \node[lab] at (-1.2,\y) {\textit{reset}};
-  \draw[ctrl] (\s,\y) -- (\s+0.6,\y);
+  \def\y{-4}
+  \node[lab] at (-1.0,\y) {\textit{reset}};
   \draw[run] (\s+0.6,\y) -- (\s+10,\y);
   \node[cell] at (\cf,\y) {current};
-  \node[cell] at (\cc,\y) {new: task, diff, last test output};
+  \node[cell] at (\cc,\y) {new: task, diff, visible-test output};
 
-  % rollback
-  \def\y{-4}
-  \node[lab] at (-1.2,\y) {\textit{rollback}};
+  % rollback: back to the previous decision point, then up to 10 steps from there
+  \def\y{-5}
+  \node[lab] at (-1.0,\y) {\textit{rollback}};
   \draw[ctrl, densely dashed, -{Stealth[length=4pt]}]
-    (\s,\y) to[out=160, in=20] (\s-9.6,\y);
-  \draw[tlctrl, line width=0.8pt, fill=white] (\s-10,\y) circle (2.2pt);
-  \node[anchor=north, text=tlctrl, inner sep=1pt] at (\s-5.2,\y+0.15) {restore};
-  \draw[ctrl] (\s,\y) -- (\s+0.6,\y);
-  \draw[run] (\s+0.6,\y) -- (\s+10,\y);
+    (\s,\y+0.05) to[out=150, in=30] (\p+0.35,\y+0.3);
+  \draw[run] (\p,\y) -- (\p+10,\y);
+  \node[dp] at (\p,\y) {};
+  \node[lab, text=tlctrl] at (\p-1.1,\y) {restore};
   \node[cell] at (\cf,\y) {earlier};
   \node[cell] at (\cc,\y) {earlier};
 
   % restart
-  \def\y{-5}
-  \node[lab] at (-1.2,\y) {\textit{restart}};
-  \draw[ctrl] (\s,\y) -- (\s+0.6,\y);
+  \def\y{-6}
+  \node[lab] at (-1.0,\y) {\textit{restart}};
   \draw[run] (\s+0.6,\y) -- (\s+10,\y);
   \node[cell] at (\cf,\y) {original};
   \node[cell] at (\cc,\y) {new};
 
   % restart_full
-  \def\y{-6}
-  \node[lab] at (-1.2,\y) {\textit{restart\_full}};
-  \draw[ctrl] (\s,\y) -- (\s+0.6,\y);
+  \def\y{-7}
+  \node[lab] at (-1.0,\y) {\textit{restart\_full}};
   \draw[run] (\s+0.6,\y) -- (30,\y);
   \node[cell] at (\cf,\y) {original};
   \node[cell] at (\cc,\y) {new};
@@ -98,7 +106,11 @@
   % rule under the column heads (drawn last so it spans the widest cell)
   \draw[gray!60] (\cf,-0.47) -- (current bounding box.east |- 0,-0.47);
 
-  % ---- hidden state
+  % ---- notes under the axis
+  \node[dp] at (0.4,\ya-1.55) {};
+  \node[cell] at (1.3,\ya-1.55) {decision point};
+  \node[dpo] at (12.4,\ya-1.55) {};
+  \node[cell, text=tlrun] at (13.3,\ya-1.55) {if the agent never submits};
   \node[anchor=north west, inner sep=0pt, text=tlrun, align=left] at (\cf,\ya-0.05)
     {hidden from the controller:\\ do the hidden tests pass?};
 \end{tikzpicture}
