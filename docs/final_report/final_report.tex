@@ -52,7 +52,7 @@ Mohammed Uddin\\ \texttt{msuddin@stanford.edu}
 \maketitle
 
 \begin{abstract}
-A controller supervising a coding agent can let it continue, reset its conversation, roll back its code, restart, or stop it. It cannot see the hidden tests that grade the agent. We model this choice as a partially observable Markov decision process (POMDP) whose hidden state is the agent's progress toward passing those tests. For one agent on three software-engineering benchmarks, we ran every action three times from each saved decision point and graded every branch. This lets us value perfect knowledge of progress for two decisions. For recovery, it did not help detectably. A state-informed policy is told the true progress. Neither it nor the fitted POMDPs raised success over always-continue. For stopping, it helps once compute is priced. When one more expected solve is worth \$0.10, the state-informed policy gains 0.031 to 0.048 in reward per task on the development sets, from saved compute. But the controller's observations do not reliably reveal when the task is solved. When we graded 24 tasks after every step, 38\% of the spend on solved tasks came after they were solved, yet no stopping rule we tested beat the agent's own stop at that price. Our samples are small.
+A controller supervising a coding agent can let it continue, reset its conversation, roll back its code, restart, or stop it. It cannot see the hidden tests that grade the agent. We model this choice as a partially observable Markov decision process (POMDP) whose hidden state is the agent's progress toward passing those tests. For one agent on three software-engineering benchmarks, we ran every action three times from each saved decision point and graded every branch. We measure what perfect knowledge of progress is worth by telling a state-informed policy the true progress. For recovery, this knowledge did not help detectably: neither the state-informed policy nor the fitted POMDPs raised success over always-continue. For stopping, the knowledge helps once compute is priced. When one more expected solve is worth \$0.10, the state-informed policy gains 0.031 to 0.048 in reward per task on the development sets, from saved compute. But the controller's observations do not reliably reveal when the task is solved. When we graded 24 tasks after every step, 38\% of the spend on solved tasks came after they were solved, yet no stopping rule we tested beat the agent's own stop at that price. Our samples are small.
 \end{abstract}
 
 \section{Introduction}
@@ -78,7 +78,7 @@ The answer differs between two decisions (Table~\ref{tab:glance}). \emph{Recover
 
 \begin{table}[t]
 \centering
-\caption{The main policies we compare. Only the first three can be run by a controller.}
+\caption{The main policies we compare. Only always-continue, the agent's own stop and the fitted POMDP can be run by a controller.}
 \label{tab:policies}
 \small
 \begin{tabular}{@{}L{\pcolA}L{\pcolB}L{\pcolC}@{}}
@@ -114,9 +114,10 @@ Table~\ref{tab:policies} lists the policies we compare. Two are baselines, and t
 
 \begin{table}[t]
 \centering
-\caption{Reward gain per task over always-continue on each development set. At $\lambda = 0$ no runnable policy beat always-continue on any development set. Stopping gains come from saved compute, because stopping cannot raise success. On every set, the 95\% interval of the state-informed gain includes 0 for recovery and lies above 0 for stopping (Appendix~\ref{app:status} for recovery, Table~\ref{tab:voi} for stopping). The best runnable policy is chosen in sample, so it may look better than it is. Section~\ref{sec:stepwise} tests rules chosen out of sample. DeepSWE is in Table~\ref{tab:main}.}
+\caption{Gain per task over always-continue on each development set, with 95\% intervals for the state-informed gain. Stopping gains come from saved compute. At $\lambda = 0$ no runnable policy beat always-continue. Best runnable is the best of about 20 policies a controller could run, chosen and scored on the same tasks, so it may look better than it is. Section~\ref{sec:stepwise} tests rules chosen out of sample. DeepSWE is in Table~\ref{tab:main}.}
 \label{tab:glance}
 \small
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
  & Recovery, $\lambda = 0$ & \multicolumn{3}{c}{Stopping, $\lambda = 10$} \\
@@ -124,9 +125,9 @@ Table~\ref{tab:policies} lists the policies we compare. Two are baselines, and t
 \cmidrule(lr){2-2}\cmidrule(l){3-5}
 Development set & State-informed & State-informed & Best runnable & Agent's own stop \\
 \midrule
-SWE-rebench & $-0.014$ & $+0.033$ & $+0.010$ & $+0.010$ \\
-Pro 4k      & $-0.028$ & $+0.031$ & $+0.017$ & $-0.031$ \\
-Pro 32k     & $-0.028$ & $+0.048$ & $+0.020$ & $+0.013$ \\
+SWE-rebench & $-0.014$ $[-0.042, +0.000]$ & $+0.033$ $[+0.019, +0.050]$ & $+0.010$ & $+0.010$ \\
+Pro 4k      & $-0.028$ $[-0.111, +0.028]$ & $+0.031$ $[+0.016, +0.047]$ & $+0.017$ & $-0.031$ \\
+Pro 32k     & $-0.028$ $[-0.083, +0.000]$ & $+0.048$ $[+0.031, +0.065]$ & $+0.020$ & $+0.013$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -142,7 +143,7 @@ Changing the Pro setup mattered more than any oracle gain. On the same 24 tasks,
 \begin{figure}[!htb]
 \centering
 \includegraphics[width=\fignarrow]{figures/state_action_simple.pdf}
-\caption{Success of each action from each progress state on the SWE-bench Pro 32k development set, where $n$ is the number of decision points. In every state with at least 5 points, \act{continue} scores highest within each budget group. Hatched cells have fewer than 5 points, and their rates are not shown. \act{Stop} uses all 46 points and the ``to step 30'' columns the 18 whose base run reached step 20. \act{Rollback} has no none or broken data, because those are all first points, where it equals \act{restart}.}
+\caption{Success of each action from each progress state on the SWE-bench Pro 32k development set, where $n$ is the number of decision points. \act{Stop} scores 1 at done points and 0 elsewhere by definition. In every state with at least 5 points, \act{continue} scores highest within each budget group. Hatched cells have fewer than 5 points, and their rates are not shown. \act{Stop} uses all 46 points and the ``to step 30'' columns the 18 whose base run reached step 20. \act{Rollback} has no none or broken data, because those are all first points, where it equals \act{restart}.}
 \label{fig:state}
 \end{figure}
 
@@ -161,13 +162,25 @@ In our estimates, seeing the true progress state did not help recovery. The stat
 \label{sec:stopping}
 
 
-At $\lambda = 10$, the state-informed policy gains 0.031 to 0.048 in reward per task over always-continue. Every interval lies above zero (Table~\ref{tab:voi} in Appendix~\ref{app:status}, and Figure~\ref{fig:frontier} for the trade between success and cost). When chosen in sample, the best policy a controller can run reaches 31\% to 55\% of the gain. It is the agent's own stop on SWE-rebench and a two-state (done or not done) stopping model on both Pro sets. It is well ahead of the agent's own stop only on Pro 4k, where the agent's own stop accepts four early exits and falls to $-0.031$ (Table~\ref{tab:glance}).
+At $\lambda = 10$, the state-informed policy gains 0.031 to 0.048 in reward per task over always-continue. Every interval lies above zero (Table~\ref{tab:voi} in Appendix~\ref{app:status}, and Figure~\ref{fig:frontier} for the trade between success and cost). When chosen in sample, the best policy a controller can run reaches 31\% to 55\% of the gain. It is the agent's own stop on SWE-rebench and a two-state (done or not done) stopping model on both Pro sets. It is well ahead of the agent's own stop only on Pro 4k, where four runs ended early. The agent's own stop accepts those exits, while continuing from them solves more (0.597 against 0.542 success).
 
 A simple threshold shows why weak signals capture little of this gain. Let $p$ be the belief that the task is done at a point where the agent has not submitted, $s_D$ and $s_N$ the success rates of continuing from done and not-done points, and $\bar c$ the mean remaining cost, pooled over states. Stopping earns $p$ and continuing earns $p s_D + (1-p) s_N - \lambda \bar c$, so stopping does at least as well when
 \begin{equation*}
 p \ge p^* = \frac{s_N - \lambda \bar c}{1 - s_D + s_N}.
 \end{equation*}
-Since $s_D = 1.00$, $p^* = 1.00$ at $\lambda = 0$. At $\lambda = 10$ the threshold is above the base rate of done points on every set: 0.66 against 0.61 on SWE-rebench ($s_N = 0.22$, $\bar c = \$0.0075$), 0.77 against 0.40 on Pro 4k ($s_N = 0.43$, $\bar c = \$0.0099$), and 0.76 against 0.52 on Pro 32k ($s_N = 0.80$, $\bar c = \$0.0190$). Continuing also keeps the option to stop later, so the true threshold is at least $p^*$.
+Since $s_D = 1.00$, $p^* = 1.00$ at $\lambda = 0$, so with free compute the controller should stop only when it is sure. At $\lambda = 10$ the threshold is above the base rate of done points on every set:
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Development set & $s_N$ & $\bar c$ & $p^*$ at $\lambda = 10$ & Base rate of done \\
+\midrule
+SWE-rebench & 0.22 & \$0.0075 & 0.66 & 0.61 \\
+Pro 4k & 0.43 & \$0.0099 & 0.77 & 0.40 \\
+Pro 32k & 0.80 & \$0.0190 & 0.76 & 0.52 \\
+\bottomrule
+\end{tabular}
+\end{center} Continuing also keeps the option to stop later, so the true threshold is at least $p^*$.
 
 Stopping therefore pays only when the signals raise the belief that high. Two of the behavior cues barely vary: the agent was never repeating itself at a decision point, and every SWE-rebench point was editing (Appendix~\ref{app:repro}). The AUC of all the observations is the chance that a done point scores above a not-done point, so 0.5 is chance. The signals do not reliably separate done from not-done points on SWE-rebench (0.44 $[0.21, 0.71]$) or Pro 4k (0.58 $[0.32, 0.82]$), and they do only moderately well on Pro 32k (0.72 $[0.53, 0.88]$). Visible tests alone score 0.36 to 0.43, so a passing visible test did not indicate a solved task. One reason may be that on SWE-bench Pro the reference fix fails the visible tests in 11 of the 18 tasks that have them.
 
@@ -176,7 +189,7 @@ Stopping therefore pays only when the signals raise the belief that high. Two of
 
 In a separate run graded after every step, 38\% of the spend on solved tasks came after the task was first solved. Decision points ten steps apart cannot show when a task is first solved. So we reran the 24 Pro development tasks in the Pro 32k setup and graded the files after every step. In this new run the agent alone solved 17 tasks (0.708), against 22 in the checkpoint runs. All five tasks that differ failed only in the new run (two-sided sign test $p \approx 0.06$). The grades are computed afterwards on copies of the agent's files, and the agent never sees them. So the gap most likely reflects run-to-run variation at temperature 1. We compare rules within this run only.
 
-We fixed the candidate rules, the selection method and the bar for a useful rule in advance. Seventeen tasks were solved at some step and none was later broken. Stopping each at its first solved step would keep success at 0.708 and cut the mean cost per task from \$0.0223 to \$0.0161. At $\lambda = 10$ no runnable rule beat the agent's own stop in reward (Table~\ref{tab:stopgrid} in Appendix~\ref{app:stopgrid}). We chose among 9 fixed rules leave-one-task-out, and a rule could lose at most 0.042 in success. On the 23 training tasks of a fold, losing one task is already a drop of 0.043, so the agent's own stop was chosen in 23 of 24 folds. Over all 24 tasks the chosen rules lost one task (0.042 in success) and captured 8\% of the saving, below the pre-registered bar of 25\%. Rules that saved more lost more success, including a two-state stopping POMDP fitted on this run. At $\lambda = 30$ and $\lambda = 100$ the stopping POMDP and several fixed rules beat the agent's own stop in reward. They still lost success.
+We fixed the candidate rules, the selection method and the bar for a useful rule in advance. Seventeen tasks were solved at some step and none was later broken. Stopping each at its first solved step would keep success at 0.708 and cut the mean cost per task from \$0.0223 to \$0.0161. At $\lambda = 10$ no runnable rule beat the agent's own stop in reward (Table~\ref{tab:stopgrid} in Appendix~\ref{app:stopgrid}). We chose among 9 fixed rules leave-one-task-out, and a rule could lose at most 0.042 in success. On the 23 training tasks of a fold, losing one task is already a drop of 0.043, so the selection was nearly forced to the agent's own stop, which it chose in 23 of 24 folds. Over all 24 tasks the chosen rules lost one task (0.042 in success) and captured 8\% of the saving, below the pre-registered bar of 25\%. Rules that saved more lost more success, including a two-state stopping POMDP fitted on this run. At $\lambda = 30$ and $\lambda = 100$ the stopping POMDP and several fixed rules beat the agent's own stop in reward. They still lost success.
 
 \section{Discussion and conclusion}
 
