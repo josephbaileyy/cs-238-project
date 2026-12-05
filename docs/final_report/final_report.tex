@@ -59,7 +59,7 @@ Knowing whether a coding agent has already solved its task would let a controlle
 
 Coding agents fix software issues by reading files, editing code and running tests in a loop. A controller that supervises such an agent must decide when to let it keep working, when to intervene and when to stop it. It cannot tell whether the code is correct. Success is judged by hidden tests that neither the agent nor the controller can see. The agent can run visible tests, but they need not agree with the hidden ones. The agent may stall. It also often keeps working after its fix is already correct. We model the controller's problem as a POMDP~\citep{kaelbling1998planning,kochenderfer2022algorithms}.
 
-We ask whether knowing the agent's progress would improve the controller's decisions. At every decision point we ran every action three times from the same saved checkpoint and graded each branch on the hidden tests. The \emph{state-informed gain} is the reward of a \emph{state-informed policy}, which is told the true progress, minus the reward of \emph{always-continue}, which never stops the agent. It resembles the expected value of perfect information (EVPI), but its baseline differs and it can be negative (Section~\ref{sec:measure}).
+We ask whether knowing the agent's progress would improve the controller's decisions. At every decision point we ran every action three times from the same saved checkpoint and graded each branch on the hidden tests. The \emph{state-informed gain} is the reward of a \emph{state-informed policy}, which is told the true progress, minus the reward of \emph{always-continue}, which never stops the agent. It resembles the expected value of perfect information (EVPI), but its baseline differs and it can be negative (Appendix~\ref{app:status}).
 
 The answer differs between two decisions (Table~\ref{tab:glance}). \emph{Recovery} is whether and how to intervene when the agent is struggling. Every intervention we tested discards some of the agent's work. Knowing the progress state did not raise success detectably. \emph{Stopping} is when to end a run. Knowing that the task is solved saves compute once compute is priced. But the controller's observations do not reliably reveal when the task is solved.
 
@@ -114,7 +114,7 @@ Table~\ref{tab:policies} lists the policies we compare. Two are baselines, and t
 
 \begin{table}[h]
 \centering
-\caption{Reward gain per task over always-continue on each development set. At $\lambda = 0$ no runnable policy beat always-continue on any set. Stopping gains come from saved compute, because stopping cannot raise success. On every set, the 95\% interval of the state-informed gain includes 0 for recovery and lies above 0 for stopping (Tables~\ref{tab:main} and~\ref{tab:voi}). The best runnable policy is chosen in sample, so it may look better than it is. Section~\ref{sec:stepwise} tests rules chosen out of sample.}
+\caption{Reward gain per task over always-continue on each development set. At $\lambda = 0$ no runnable policy beat always-continue on any development set. Stopping gains come from saved compute, because stopping cannot raise success. On every set, the 95\% interval of the state-informed gain includes 0 for recovery and lies above 0 for stopping (Appendix~\ref{app:status} for recovery, Table~\ref{tab:voi} for stopping). The best runnable policy is chosen in sample, so it may look better than it is. Section~\ref{sec:stepwise} tests rules chosen out of sample.}
 \label{tab:glance}
 \small
 \begin{tabular}{@{}lcccc@{}}
@@ -147,7 +147,7 @@ Changing the Pro setup mattered more than any oracle gain. On the same 24 tasks,
 
 From the same checkpoint and at the same step budget, actions that discard more of the agent's work succeed less often (Table~\ref{tab:struct} in Appendix~\ref{app:status}). \act{Reset} falls between \act{continue} and \act{restart}. Continuing beats restarting by $+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $[+0.088, +0.320]$ at not-done points. The gap is largest at done points. There, restarts failed to solve the task again in 101 of 264 branches, while \act{continue} never failed. These comparisons are consistent with lost work limiting recovery. They do not isolate it, because the actions also change what the agent sees (Appendix~\ref{app:status}).
 
-In our estimates, seeing the true progress state did not help recovery. The state-informed gain at $\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$ on DeepSWE. Every interval includes zero. Knowing the state helps only if it changes the best action. On Pro 32k, continuing scored highest from every progress state among actions with the same step budget (Figure~\ref{fig:state}).
+In our estimates, seeing the true progress state did not help recovery. The state-informed gain at $\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$ on DeepSWE. Every interval includes zero. Knowing the state helps only if it changes the best action. On Pro 32k, continuing scored highest from every progress state with at least 5 points among actions with the same step budget (Figure~\ref{fig:state}).
 
 \begin{figure}[t]
 \centering
@@ -160,7 +160,7 @@ In our estimates, seeing the true progress state did not help recovery. The stat
 \label{sec:stopping}
 
 
-At $\lambda = 10$, the state-informed policy gains 0.031 to 0.048 in reward per task over always-continue. Every interval lies above zero (Table~\ref{tab:voi} in Appendix~\ref{app:status}, and Figure~\ref{fig:frontier} for the trade between success and cost). When chosen in sample, the best policy a controller can run reaches 31\% to 55\% of the gain. It is the agent's own stop on SWE-rebench and is well ahead of it only on Pro 4k, where four early exits cost the agent's own stop (Table~\ref{tab:glance}).
+At $\lambda = 10$, the state-informed policy gains 0.031 to 0.048 in reward per task over always-continue. Every interval lies above zero (Table~\ref{tab:voi} in Appendix~\ref{app:status}, and Figure~\ref{fig:frontier} for the trade between success and cost). When chosen in sample, the best policy a controller can run reaches 31\% to 55\% of the gain. It is the agent's own stop on SWE-rebench and a two-state (done or not done) stopping model on both Pro sets. It is well ahead of the agent's own stop only on Pro 4k, where four early exits cost the agent's own stop (Table~\ref{tab:glance}).
 
 A simple threshold shows why weak signals capture little of this gain. Let $p$ be the belief that the task is done at a point where the agent has not submitted, $s_D$ and $s_N$ the success rates of continuing from done and not-done points, and $\bar c$ the mean remaining cost, pooled over states. Stopping earns $p$ and continuing earns $p s_D + (1-p) s_N - \lambda \bar c$, so stopping does at least as well when
 \begin{equation*}
@@ -179,7 +179,7 @@ We fixed the candidate rules, the selection method and the bar for a useful rule
 
 \section{Discussion and conclusion}
 
-In our data, knowing the agent's progress did not detectably help recovery, where every action discards some of the agent's work. Knowing when the task is solved would help stopping once compute is priced, but the controller cannot see it reliably, and at $\lambda = 10$ no rule we tested beat the agent's own stop.
+In our data, knowing the agent's progress did not detectably help recovery, where every recovery action discards some of the agent's work. Knowing when the task is solved would help stopping once compute is priced, but the controller cannot see it reliably. Runnable rules chosen in sample beat the agent's own stop clearly only on Pro 4k, and in the step-by-step run no rule chosen out of sample beat it.
 
 If it is cheap, a better signal of when the task is done may be worth more than a better stopping policy. A false stop forfeits a whole solve, while a correct stop saves cents. The most direct next step is a priced \emph{verify} action that checks completion without editing the code. In an exploratory simulation that was not pre-registered, even a free verifier called every step beats the agent's own stop at $\lambda = 10$ only if its false-positive rate per call is below about 1\% (Appendix~\ref{app:verifier}). For recovery, the action to test next is a restart that can keep the interrupted run's edits, which helped in \citet{wang2026}.
 
