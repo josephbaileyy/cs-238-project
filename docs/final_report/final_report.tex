@@ -55,7 +55,7 @@ We ask whether knowledge of the agent's progress would improve the controller's 
 
 Our results distinguish two decisions (Table~\ref{tab:glance}). \emph{Recovery} asks whether and how to intervene when the agent is struggling. The interventions we test can discard useful work, and knowing the progress state does not yield a detectable improvement in success. \emph{Stopping} asks when to terminate a run. Knowing when the task is solved can save compute, but the controller's observations do not reliably reveal completion. These findings concern the agent and interventions studied here.
 
-\paragraph{Previous literature} From recorded traces rather than branches, \citet{srinivasan2026} also find that continuing beats restarting, in 216 of 224 of their budget settings. \citet{vasudev2026} and \citet{jain2026} show that predicting failure accurately does not make an intervention useful. \citet{wang2026} find that a restart triggered by a learned failure monitor helps on SWE-bench Verified when it may reuse the interrupted run's edits (66.6\% to 71.8\%), while a cold restart reaches 66.8\%. \citet{cim2026} and \citet{yang2026} report that agents keep working after solving the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at 25\% for our scaffold. We go further by measuring what stopping is worth: knowing exactly when the task is solved would add 0.031 to 0.048 in reward at $\lambda = 10$, but the policies a controller can run capture only part of it.
+\paragraph{Previous literature} From recorded traces rather than branches, \citet{srinivasan2026} also find that continuing beats restarting, in 216 of 224 of their budget settings. \citet{vasudev2026} and \citet{jain2026} show that predicting failure accurately does not make an intervention useful. \citet{wang2026} find that a restart triggered by a learned failure monitor helps on SWE-bench Verified when it may reuse the interrupted run's edits (66.6\% to 71.8\% at a 25\% target false-positive rate), while a cold restart reaches 66.8\%. \citet{cim2026} and \citet{yang2026} report that agents keep working after solving the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at 25\% for our scaffold. We go further by measuring what stopping is worth: knowing exactly when the task is solved would add 0.031 to 0.048 in reward at $\lambda = 10$, but the policies a controller can run capture only part of it.
 
 \section{Problem}
 \label{sec:problem}
@@ -103,7 +103,7 @@ At $\lambda = 0$, neither the fitted POMDPs nor a cross-fitted oracle beats alwa
 
 \subsection{Recovery: success falls as actions discard more state}
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\fignarrow]{figures/state_action_simple.pdf}
 \caption{Success of each action from each progress state, SWE-bench Pro 32k development set. $n$ is the number of decision points.}
@@ -117,15 +117,15 @@ In our estimates, seeing the true progress state did not help recovery, with a s
 
 \subsection{Stopping: worth something once compute is priced, but completion is hard to detect}
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\figwide]{figures/frontier_simple.pdf}
-\caption{Success against cost per task on two development sets. Each POMDP line varies $\lambda$. The oracle chooses using hidden-test outcomes and is not a runnable policy.}
+\caption{Success against cost per task on two development sets. Each POMDP line varies $\lambda$. The oracle chooses using hidden-test outcomes and is not a runnable policy. On Pro 32k the agent's own stop and always-continue nearly coincide (success 0.917, \$0.0263 and \$0.0275 per task).}
 \label{fig:frontier}
 \end{figure}
 
 
-At $\lambda = 10$, acting on the true progress state gains 0.031 to 0.048 in reward over always-continue, with every interval above zero (Table~\ref{tab:voi} in Appendix~\ref{app:status}). The best runnable stopping policy, chosen in sample, captures 31\% to 55\% of this gain and ties or is close to the agent's own stop except on Pro 4k, where the agent's own stop has a reward gain of $-0.031$ over always-continue, with four early exits.
+At $\lambda = 10$, acting on the true progress state gains 0.031 to 0.048 in reward over always-continue, with every interval above zero (Table~\ref{tab:voi} in Appendix~\ref{app:status}). Figure~\ref{fig:frontier} shows the trade between success and cost behind this gain. The best runnable stopping policy, chosen in sample, captures 31\% to 55\% of this gain and ties or is close to the agent's own stop except on Pro 4k, where the agent's own stop has a reward gain of $-0.031$ over always-continue, with four early exits.
 
 A simplified comparison with continuing to the step limit illustrates why completion detection is difficult. Let $p$ be the belief that the task is done at a point where the agent has not submitted, $s_D$ and $s_N$ the estimated success probabilities of continuing from done and not-done points, and $\bar c$ the pooled mean remaining cost. Approximating this cost as independent of the progress state, stopping has at least as much expected reward as continuing to the limit if
 \begin{equation*}
@@ -142,7 +142,7 @@ No rule a controller could run captured this saving without losing success, and 
 
 \section{Discussion and conclusion}
 
-These experiments suggest that improving completion detection may be more useful than refining the stopping policy alone, provided verification is sufficiently inexpensive. The most direct next step is a priced \emph{verify} action that checks completion without editing the code. An exploratory simulation that was not pre-registered suggests that even a free verifier called every step beats the agent's own stop at $\lambda = 10$ only if its false-positive rate per call is below about 1\% (Appendix~\ref{app:verifier}). Our samples are small (24 development tasks per benchmark, few held-out tasks, three repeats), so a gain we did not detect may still exist. We studied one agent, and a weaker one that gets stuck more often might leave more room for recovery. The controller made at most one recovery decision per run, \act{rollback} went back only one checkpoint, and fitted Q-iteration and two-state stopping models did no better than the POMDP.
+These experiments suggest that improving completion detection may be more useful than refining the stopping policy alone, provided verification is sufficiently inexpensive. The most direct next step is a priced \emph{verify} action that checks completion without editing the code. An exploratory simulation that was not pre-registered suggests that even a free verifier called every step beats the agent's own stop at $\lambda = 10$ only if its false-positive rate per call is below about 1\% (Appendix~\ref{app:verifier}). \citet{wang2026} suggest the recovery action to test next, a restart that may keep the interrupted run's edits. Our samples are small (24 development tasks per benchmark, few held-out tasks, three repeats), so a gain we did not detect may still exist. We studied one agent, and a weaker one that gets stuck more often might leave more room for recovery. The controller made at most one recovery decision per run, \act{rollback} went back only one checkpoint, and fitted Q-iteration and two-state stopping models did no better than the POMDP.
 
 \section*{Contributions}
 Andres Garcia provided the API credits and audited the SWE-rebench test specifications. He ported SWE-bench Pro to Docker and collected its data, designed the progress POMDP, and built the DeepSWE adapter and ran that collection. He also ran the step-by-step stopping experiment.
