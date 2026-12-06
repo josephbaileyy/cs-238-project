@@ -91,13 +91,13 @@ perfect information (EVPI), which would instead subtract the reward of the best 
 does not see the state. Because the action values are estimates, the gain can be negative
 (Appendix~\ref{app:status}).
 
-The controller makes two kinds of decision, and knowing the progress state matters for only
-one of them (Section~\ref{sec:results}). \emph{Recovery} is whether to intervene when the
-agent is struggling, by resetting its conversation, rolling back its code, or restarting it.
-Each of these discards some of the agent's work, and knowing the progress state did not raise
-success: the gain was zero or slightly negative on every dataset. \emph{Stopping} is whether
-to end a run. Knowing that the task is solved saves compute once we consider the token cost,
-but the controller's observations do not reliably reveal this.
+The controller makes two kinds of decision, and knowing the progress state matters for only one
+of them (Section~\ref{sec:results}). \emph{Recovery} is whether to intervene when the agent is
+struggling, by resetting its conversation, rolling back its code, or restarting it. Each of
+these discards some of the agent's work, and knowing the progress state did not raise success:
+no gain was detectable on any dataset. \emph{Stopping} is whether to end a run. Knowing that
+the task is solved saves compute once we consider the token cost, but the controller's
+observations do not reliably reveal this.
 
 \paragraph{Related work.}
 On recovery, \citet{srinivasan2026} find in recorded traces that continuing beats restarting
@@ -147,11 +147,11 @@ API cost of the run in dollars, so one solve is worth $\$1/\lambda$ of compute (
 $\lambda = 10$). We test $\lambda \in \{0, 10, 30, 100, 300\}$. Continuing from a done state
 never failed in our data, so stopping can only help when compute has a cost. We therefore score
 recovery at $\lambda = 0$, where reward is success, and stopping at $\lambda = 10$
-(Section~\ref{sec:stopping} shows other values). At $\lambda = 10$ compute matters: an
-always-continue run costs 0.12 to 0.28 of a solve, depending on the dataset. From $\lambda =
-100$ a run costs more than a solve, and always stopping at the first decision point is the best
-baseline on every dataset. The state-informed policy and the oracles (Table~\ref{tab:policies})
-see hidden-test results for free, so their gains are upper bounds.
+(Sections~\ref{sec:stopping} and~\ref{sec:stepwise} show other values). At $\lambda = 10$
+compute matters: an always-continue run costs 0.12 to 0.28 of a solve, depending on the
+dataset. From $\lambda = 100$ a run costs more than a solve, and always stopping at the first
+decision point is the best baseline on every dataset. The state-informed policy and the oracles
+(Table~\ref{tab:policies}) see hidden-test results for free.
 
 \paragraph{Hidden state and observations.} The hidden state is the agent's progress on the
 hidden tests. A decision point is \emph{done} when every hidden test passes. Otherwise it is
@@ -174,12 +174,11 @@ recovery policies must beat \emph{always-continue}, and stopping rules must beat
 \emph{agent's own stop}, which grades the agent's first submission or early exit. The
 \act{stop} action lets the controller end the run earlier, at a decision point. We compute the
 \emph{state-informed gain} twice, once letting the policy choose between continuing and the
-recovery actions and once between continuing and stopping. To bound what any recovery policy
-could gain, we also use two \emph{oracles} that see the hidden-test outcome of every action and
-pick, for each task, the best decision point and action. The \emph{in-sample oracle} picks on
-the same three repeats it is scored on, so it can profit from a lucky repeat. The
-\emph{cross-fit oracle} picks on two repeats and is scored on the third, which removes the luck
-but uses less data.
+recovery actions and once between continuing and stopping. We also use two \emph{oracles} that
+see the hidden-test outcome of every action and pick, for each task, the best decision point
+and action. The \emph{in-sample oracle} picks on the same three repeats it is scored on, so it
+can profit from a lucky repeat. The \emph{cross-fit oracle} picks on two repeats and is scored
+on the third, which removes the luck but uses less data.
 
 \begin{table}[h!]
 \centering
@@ -281,13 +280,13 @@ beats restarting by $+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $
 +0.320]$ at not-done points. At done points, restarts failed to solve the task again in 101
 of 264 branches, while \act{continue} never failed.
 
-Knowing the true progress state did not help recovery: the state-informed gain at $\lambda = 0$
-is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$ on DeepSWE. The
-gains are negative either because the policy's action values are estimated from few tasks, so
-it sometimes chose worse than continuing, or because the sample was noisy. Knowing the state
-can only help if it changes the best action, and on Pro 32k it rarely would: among actions with
-the same step budget, continuing scored highest from every progress state with at least 5
-points (Figure~\ref{fig:state}).
+Knowing the true progress state did not detectably help recovery: the state-informed gain at
+$\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$
+on DeepSWE. The gains are negative either because the policy's action values are estimated from
+few tasks, so it sometimes chose worse than continuing, or because the sample was noisy.
+Knowing the state can only help if it changes the best action, and on Pro 32k it rarely would:
+among actions with the same step budget, continuing scored highest from every progress state
+with at least 5 points (Figure~\ref{fig:state}).
 
 \subsection{Stopping: worth something once compute has a cost, but completion is hard to
 detect}
@@ -298,9 +297,9 @@ At $\lambda = 10$, where an always-continue run costs 0.12 to 0.28 of a solve
 per task over always-continue, and every interval lies above zero (Table~\ref{tab:voi} in
 Appendix~\ref{app:status}, Figure~\ref{fig:frontier}). The best policy a controller can
 actually run captures 31\% to 55\% of that, even when it is chosen on the same tasks it is
-scored on. On SWE-rebench that policy is simply the agent's own stop, and on the Pro sets it
-is a two-state (done or not done) stopping model. It clearly beats the agent's own stop only
-on Pro 4k, where four runs ended early and continuing them raised success from 0.542 to
+scored on. On SWE-rebench that policy is simply the agent's own stop, and on the Pro sets it is
+a two-state (done or not done) stopping model. It beats the agent's own stop by a wide margin
+only on Pro 4k, where four runs ended early and continuing them raised success from 0.542 to
 0.597.
 
 \begin{figure}[h!]
@@ -373,9 +372,9 @@ of them beat the agent's own stop in reward despite those losses.
 
 Knowing the agent's progress did not detectably help recovery with actions that each discard
 some of the agent's work. Knowing when the task is solved would help stopping once compute has
-a cost, but the controller cannot see it reliably: runnable rules chosen in sample clearly beat
-the agent's own stop only on Pro 4k, and in the step-by-step run no rule chosen out of sample
-beat it.
+a cost, but the controller cannot see it reliably: runnable rules chosen in sample beat the
+agent's own stop by a wide margin only on Pro 4k, and in the step-by-step run no rule chosen
+out of sample beat it.
 
 A better signal of when the task is done may be worth more than a better stopping policy, if
 it is cheap. A false stop forfeits a whole solve, while a correct stop saves cents, so a
