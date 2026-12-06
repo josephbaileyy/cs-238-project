@@ -291,7 +291,7 @@ STOPGRID data, λ = 10, vs the plain agent; verifier errors independent across c
 | Perfect verifier: break-even price per call, in mean agent steps | 0.42 (every step); 1.33 (every 5 steps) | grid, break-even column |
 | Perfect verifier every 5 steps, each call priced at one mean agent step: reward gain | +0.010 | grid, last column |
 | Mean agent cost per step | $0.00115 | header |
-| Per-step false-positive rate of the current signals | visible tests pass 0.595; last check passed 0.233; both 0.128 | "current signals" table |
+| Per-step false-positive rate of the current signals | visible tests pass 0.595; last check passed 0.233; both 0.128 (13% to 60%, rounded) | "current signals" table |
 
 ## Added Dec 3 (NeurIPS restructure)
 
