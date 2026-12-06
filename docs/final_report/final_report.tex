@@ -291,17 +291,18 @@ Knowing the state can only help if it changes the best action, and on Pro 32k it
 would: among actions with the same step budget, continuing scored highest from every progress
 state with at least 5 points (Figure~\ref{fig:state}).
 
-\subsection{Stopping: worth something once compute is priced, but completion is hard to detect}
+\subsection{Stopping: worth something once compute has a cost, but completion is hard to detect}
 \label{sec:stopping}
 
-At $\lambda = 10$, the state-informed policy gains 0.031 to 0.048 in reward per task over
-always-continue. Every interval lies above zero (Table~\ref{tab:voi} in
-Appendix~\ref{app:status}, and Figure~\ref{fig:frontier} for the trade between success and
-cost). When chosen in sample, the best policy a controller can run reaches 31\% to 55\% of
-the gain. This best policy is the agent's own stop on SWE-rebench and a two-state (done or not done)
-stopping model on both Pro sets. It is well ahead of the agent's own stop only on Pro 4k,
-where four runs ended early. The agent's own stop accepts those exits, while continuing from
-them solves more (0.597 against 0.542 success).
+At $\lambda = 10$, where an always-continue run costs 0.12 to 0.28 of a solve
+(Section~\ref{sec:reward}), knowing the true progress state is worth 0.031 to 0.048 in reward
+per task over always-continue, and every interval lies above zero (Table~\ref{tab:voi} in
+Appendix~\ref{app:status}, Figure~\ref{fig:frontier}). The best policy a controller can
+actually run captures 31\% to 55\% of that, even when it is chosen on the same tasks it is
+scored on. On SWE-rebench that policy is simply the agent's own stop, and on the Pro sets it
+is a two-state (done or not done) stopping model. It clearly beats the agent's own stop only
+on Pro 4k, where four runs ended early and continuing them raised success from 0.542 to
+0.597.
 
 \begin{figure}[h!]
 \centering
@@ -312,16 +313,16 @@ effect of varying $\lambda$.}
 \end{figure}
 
 A simple threshold shows why weak signals capture little of this gain. Let $p$ be the belief
-that the task is done at a point where the agent has not submitted, $s_D$ and $s_N$ the
-success rates of continuing from done and not-done points, and $\bar c$ the mean remaining
-cost, pooled over states. Stopping earns $p$ and continuing earns $p s_D + (1-p) s_N -
-\lambda \bar c$, so stopping does at least as well when
+that the task is done at a point where the agent has not submitted, $s_N$ the success rate of
+continuing from a not-done point, and $\bar c$ the mean remaining cost. If the task is already
+done, continuing cannot help, because a solved task always stayed solved in our data. If it is
+not done, continuing succeeds with probability $s_N$. So continuing gains $(1-p) s_N$ in
+expectation and costs $\lambda \bar c$, and stopping does at least as well when
 \begin{equation*}
-p \ge p^* = \frac{s_N - \lambda \bar c}{1 - s_D + s_N}.
+p \ge p^* = 1 - \frac{\lambda \bar c}{s_N}.
 \end{equation*}
-Since $s_D = 1.00$, $p^* = 1.00$ at $\lambda = 0$, so with free compute the controller
-should stop only when it is sure. At $\lambda = 10$ the threshold is above the base rate of
-done points on every set:
+At $\lambda = 0$ this means stopping only when the controller is sure the task is done. At
+$\lambda = 10$ the threshold is above the base rate of done points on every set:
 \begin{center}
 \small
 \begin{tabular}{@{}lcccc@{}}
@@ -336,48 +337,45 @@ Pro 32k & 0.80 & \$0.0190 & 0.76 & 0.52 \\
 \end{center} Continuing also keeps the option to stop later, so the true threshold is at
 least $p^*$.
 
-Stopping therefore pays only when the signals raise the belief that high. Two of the
-behavior cues barely vary: the agent was never repeating itself at a decision point, and
-every SWE-rebench point was editing (Appendix~\ref{app:repro}). The AUC of all the
-observations is the chance that a done point scores above a not-done point, so 0.5 is
-chance. The signals do not reliably separate done from not-done points on SWE-rebench (0.44
-$[0.21, 0.71]$) or Pro 4k (0.58 $[0.32, 0.82]$), and they do only moderately well on Pro 32k
-(0.72 $[0.53, 0.88]$). Visible tests alone score 0.36 to 0.43, so a passing visible test did
-not indicate a solved task. One reason may be that on SWE-bench Pro the reference fix fails
-the visible tests in 11 of the 18 tasks that have them.
+So a controller that knows only the base rate should never stop early. To stop, it needs
+observations that lift its belief above $p^*$, and ours rarely do. Two of the behavior cues
+barely vary: the agent was never repeating itself at a decision point, and on SWE-rebench it
+was always editing (Appendix~\ref{app:repro}). We measure how well all the observations
+together separate done from not-done points by their AUC, the probability that a random done
+point scores higher than a random not-done point (0.5 is no better than guessing). The AUC is
+0.44 $[0.21, 0.71]$ on SWE-rebench and 0.58 $[0.32, 0.82]$ on Pro 4k, and only 0.72 $[0.53,
+0.88]$ on Pro 32k. Visible tests alone are no better than guessing (AUC 0.36 to 0.43),
+possibly because on SWE-bench Pro the reference fix fails the visible tests in 11 of the 18
+tasks that have them.
 
 \subsection{Step-by-step grading: at $\lambda = 10$, no tested rule beats the agent's own stop}
 \label{sec:stepwise}
 
-In a separate run graded after every step, 38\% of the spend on solved tasks came after the
-task was first solved. Decision points ten steps apart cannot show when a task is first
-solved, so we reran the 24 Pro development tasks in the Pro 32k setup and graded the files
-after every step. In this new run, the agent alone solved 17 tasks (0.708), against 22 in the
-checkpoint runs. All five tasks that differ failed only in the new run (two-sided sign test
-$p \approx 0.06$). The grades are computed afterwards on copies of the agent's files, and
-the agent never sees them. So the gap most likely reflects run-to-run variation at
-temperature 1. We compare rules within this run only.
+Decision points ten steps apart cannot show when a task is first solved, so we reran the 24
+Pro development tasks in the Pro 32k setup and graded the files after every step. In this
+run, 38\% of the spend on tasks that ended solved came after the task was first solved. Left
+to stop on its own, the agent solved 17 tasks (0.708), against 22 in the checkpoint runs, and
+all five tasks that differ failed only in the new run (two-sided sign test $p \approx 0.06$).
+The grading cannot have caused this drop, because it ran afterwards on copies of the files
+that the agent never saw, so the gap most likely reflects run-to-run variation at temperature
+1. We therefore compare rules within this run only.
 
-We fixed the candidate rules, the selection method, and the bar for a useful rule in advance.
-Seventeen tasks were solved at some step and none was later broken. Stopping each at its
-first solved step would keep success at 0.708 and cut the mean cost per task from \$0.0223
-to \$0.0161. At $\lambda = 10$ no runnable rule beat the agent's own stop in reward
-(Table~\ref{tab:stopgrid} in Appendix~\ref{app:stopgrid}). We chose among 9 fixed rules
-leave-one-task-out, and a rule could lose at most 0.042 in success. On the 23 training tasks
-of a fold, losing one task is already a drop of 0.043, so the selection was nearly forced to
-the agent's own stop, which it chose in 23 of 24 folds. Over all 24 tasks the chosen rules
-lost one task (0.042 in success) and captured 8\% of the saving, below the pre-registered
-bar of 25\%. Rules that saved more lost more success, including a two-state stopping POMDP
-fitted on this run. At $\lambda = 30$ and $\lambda = 100$ the stopping POMDP and several
-fixed rules beat the agent's own stop in reward. They still lost success.
+Seventeen tasks were solved at some step and none was later broken, so stopping each at its
+first solved step would have kept success at 0.708 and cut the mean cost per task from
+\$0.0223 to \$0.0161. No rule a controller could run got that saving without losing solves.
+The rules we selected in a test fixed in advance (Appendix~\ref{app:repro}) captured 8\% of
+the saving and lost one task, and at $\lambda = 10$ none beat the agent's own stop in reward
+(Table~\ref{tab:stopgrid} in Appendix~\ref{app:stopgrid}). Rules that saved more, such as a
+stopping POMDP fitted on this run, lost more solves. At $\lambda = 30$ and $\lambda = 100$
+some of them beat the agent's own stop in reward despite those losses.
 
 \section{Discussion and conclusion}
 
-In our data, we found that knowing the agent's progress did not detectably help recovery,
-where every recovery action discards some of the agent's work. Knowing when the task is
-solved would help stopping once compute is priced, but the controller cannot see it
-reliably. Runnable rules chosen in sample beat the agent's own stop clearly only on Pro 4k,
-and in the step-by-step run no rule chosen out of sample beat it.
+Knowing the agent's progress did not detectably help recovery with actions that each discard
+some of the agent's work. Knowing when the task is solved would help stopping once compute has
+a cost, but the controller cannot see it reliably: runnable rules chosen in sample clearly beat
+the agent's own stop only on Pro 4k, and in the step-by-step run no rule chosen out of sample
+beat it.
 
 If it is cheap, a better signal of when the task is done may be worth more than a better
 stopping policy. A false stop forfeits a whole solve, while a correct stop saves cents. The
@@ -561,8 +559,8 @@ otherwise. The test result is \emph{failed} if the agent's last test or build co
 as \texttt{pytest} or \texttt{go test}, exited non-zero or printed a failure, \emph{passed}
 if it did not, and \emph{none} if the agent ran no such command. Together with whether the
 agent has submitted, this gives 18 observations, which the model treats as independent given
-the state. Repeating never occurred at a decision point, and every SWE-rebench point was
-editing.
+the state. Repeating never occurred at a decision point, and on SWE-rebench the agent was
+always editing.
 
 \paragraph{Agent settings.}
 We used mini-SWE-agent 2.4.6 with Claude Haiku~5.5 at temperature 1, its default
