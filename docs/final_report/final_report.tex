@@ -85,8 +85,7 @@ POMDP~\citep{kaelbling1998planning,kochenderfer2022algorithms}.
 We ask whether knowing the agent's progress would improve the controller's decisions. At
 every decision point we ran every action three times from the same saved checkpoint and
 graded each branch on the hidden tests. The \emph{state-informed policy} is told the true
-progress state and acts on action values estimated from the development tasks;
-\emph{always-continue} lets the agent keep working at every decision point. The
+progress state and acts on action values estimated from the development tasks. \emph{Always-continue} lets the agent keep working at every decision point. The
 \emph{state-informed gain} is the state-informed policy's reward minus always-continue's. It
 resembles the expected value of perfect information (EVPI), which would instead subtract the
 reward of the best policy that does not see the state. Because the action values are
@@ -98,13 +97,13 @@ agent is struggling, by resetting its conversation, rolling back its code, or re
 Each of these discards some of the agent's work, and knowing the progress state did not raise
 success: the gain was zero or slightly negative on every dataset. \emph{Stopping} is whether
 to end a run. Knowing that the task is solved saves compute once we consider the token cost,
-but the controller's observations do not reliably reveal when that has happened.
+but the controller's observations do not reliably reveal this.
 
 \paragraph{Related work.}
 On recovery, \citet{srinivasan2026} find in recorded traces that continuing beats restarting
 in almost every budget setting they test, and \citet{vasudev2026} and \citet{jain2026} show
 that predicting failure accurately does not make an intervention useful. \citet{wang2026}
-trigger restarts with a learned failure monitor on SWE-bench Verified; the restart helps when
+trigger restarts with a learned failure monitor on SWE-bench Verified. The restart helps when
 the new run can reuse the interrupted run's edits, and a cold restart barely helps. On
 stopping, \citet{cim2026} and \citet{yang2026} report that agents keep working after solving
 the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at
@@ -164,10 +163,9 @@ idle, or repeating itself, the result of its last test command, and whether it h
 (Appendix~\ref{app:repro}). We fit this \emph{progress POMDP} by counting transitions and
 observations on the development tasks and solve it exactly by backward induction
 (Appendix~\ref{app:status}). The held-out runs evaluate an earlier \emph{status POMDP},
-frozen before any held-out set was collected; we designed the progress POMDP after the
+frozen before any held-out set was collected. We designed the progress POMDP after the
 SWE-rebench held-out run. The status POMDP reaches the same success as the progress POMDP at
-$\lambda = 0$ on every dataset, but its states are labeled from the outcomes we score (which
-actions succeeded; Appendix~\ref{app:status}), so we do not use it for the state-informed
+$\lambda = 0$ on every dataset, but its states are labeled from the outcomes we score (which actions succeeded, Appendix~\ref{app:status}), so we do not use it for the state-informed
 gain.
 
 \paragraph{What we measure.}
@@ -177,7 +175,11 @@ recovery policies must beat \emph{always-continue}, and stopping rules must beat
 \emph{agent's own stop}, which grades the agent's first submission or early exit. The
 \act{stop} action, by contrast, lets the controller end the run earlier, at a decision point.
 We compute the \emph{state-informed gain} twice, once letting the policy choose between
-continuing and the recovery actions and once between continuing and stopping.
+continuing and the recovery actions and once between continuing and stopping. To bound what
+any recovery policy could gain, we also use two \emph{oracles} that see the hidden-test
+outcome of every action and pick, for each task, the best decision point and action. The
+\emph{in-sample oracle} picks on the same three repeats it is scored on, so it can profit from a lucky repeat. The \emph{cross-fit oracle} picks on two repeats and is scored on the third,
+which removes the luck but uses less data.
 
 \begin{table}[h!]
 \centering
@@ -189,18 +191,16 @@ the fitted POMDP can be run.}
 \toprule
 Policy & What it sees & Role \\
 \midrule
-Always-continue & Nothing & Baseline for recovery and for the state-informed gain. Never
-  stops the agent. Rejects a submission once (Section~\ref{sec:problem}). \\
+Always-continue & Nothing & Baseline for recovery and for the state-informed gain. Always
+  lets the agent keep working. Rejects a submission once (Section~\ref{sec:problem}). \\
 Agent's own stop & Whether the agent submitted or its run ended early & The bar a runnable
   stopping rule must beat. \\
 Fitted POMDP & A belief built from its observations & The policy a controller could deploy. \\
 State-informed policy & The true progress state & Its reward minus always-continue's is
   the state-informed gain. \\
-In-sample oracle & Hidden-test outcomes & Best decision point and action per task, scored
-  on the repeats it chose from. An optimistic ceiling~\citep{zhang2026}. \\
-Cross-fit oracle & Hidden-test outcomes & Chooses on two repeats and is scored on the
-  third, a variant of the cross-repeat oracle of~\citet{jin2026}. Holds out repeats, not
-  tasks. \\
+In-sample oracle & Hidden-test outcomes & Optimistic ceiling on recovery~\citep{zhang2026}. \\
+Cross-fit oracle & Hidden-test outcomes & Variant of the cross-repeat oracle
+  of~\citet{jin2026}, holding out repeats, not tasks. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -251,19 +251,20 @@ Pro 32k     & $-0.028$ $[-0.083, +0.000]$ & $+0.048$ $[+0.031, +0.065]$ & $+0.02
 
 \subsection{At $\lambda = 0$, always continuing is hard to beat}
 
-At $\lambda = 0$, neither the fitted POMDPs nor a cross-fit oracle beats always-continue in
+At $\lambda = 0$, neither the fitted POMDPs nor the cross-fit oracle beats always-continue in
 success by a detectable margin (Table~\ref{tab:main} and Figure~\ref{fig:oracle} in the
-appendix). The in-sample oracle gains 0.014 to 0.083 on the development sets. When the
-oracle is cross-fit, these gains lie between $-0.028$ and $+0.028$, and every interval
-contains zero. This suggests that selection on noisy repeats accounts for much of the
-in-sample advantage. No held-out recovery gain was detectable. On the SWE-rebench held-out
-set, always choosing \act{restart\_full} scored 0.259 against 0.111 for always-continue, a
-gain of $+0.148$ $[+0.000, +0.370]$ that comes from 2 of 9 tasks. The frozen status POMDP
-did not choose this action, because on development tasks it was costly and rarely best.
+appendix). The cross-fit oracle's gains on the development sets lie between $-0.028$ and
+$+0.028$. The in-sample oracle gains 0.014 to 0.083, so much of its advantage likely comes
+from lucky repeats. On the held-out sets, the largest gain came from always choosing
+\act{restart\_full} on SWE-rebench: 0.259 against 0.111 for always-continue, a gain of
+$+0.148$ whose interval $[+0.000, +0.370]$ reaches zero and which comes from 2 of 9 tasks.
+The frozen status POMDP did not choose this action because it was rarely the best action on
+the development tasks.
 
 Changing the Pro setup mattered more than any oracle gain. On the same 24 tasks,
-always-continue rose from 0.597 in Pro 4k to 0.917 in Pro 32k ($+0.319$ $[+0.139, +0.500]$).
-But the output limit, the CPU count, and the code version all changed at once.
+always-continue rose from 0.597 in Pro 4k to 0.917 in Pro 32k ($+0.319$ $[+0.139, +0.500]$),
+but the output limit, the CPU count, and the code version all changed at once, so we cannot
+say which change mattered.
 
 \subsection{Recovery: success falls as actions discard more of the agent's work}
 
@@ -277,21 +278,18 @@ fewer than five points.}
 
 From the same checkpoint and at the same step budget, actions that discard more of the
 agent's work succeed less often (Table~\ref{tab:struct} in Appendix~\ref{app:status}).
-\act{Reset} falls between \act{continue} and \act{restart}. Continuing beats restarting by
-$+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $[+0.088, +0.320]$ at not-done
-points. The gap is largest at done points. There, restarts failed to solve the task again in
-101 of 264 branches, while \act{continue} never failed. These comparisons are consistent
-with lost work limiting recovery. They do not isolate it, because the actions also change
-what the agent sees (Appendix~\ref{app:status}).
+\act{Reset}, which keeps the files, falls between \act{continue} and \act{restart}. Continuing
+beats restarting by $+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $[+0.088,
++0.320]$ at not-done points. At done points, restarts failed to solve the task again in 101
+of 264 branches, while \act{continue} never failed.
 
-In our estimates, seeing the true progress state did not help recovery. The state-informed
-gain at $\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217,
-+0.000]$ on DeepSWE. Every interval includes zero. Because the policy's action values are
-estimated from few tasks, these negative gains mean that it sometimes chose worse than
-continuing or that the sample was noisy; knowing the state itself cannot hurt. Knowing the
-state helps only if it
-changes the best action. On Pro 32k, continuing scored highest from every progress state
-with at least 5 points among actions with the same step budget (Figure~\ref{fig:state}).
+Knowing the true progress state did not help recovery: the state-informed gain at
+$\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217,
++0.000]$ on DeepSWE. The gains are negative because the policy's action values are estimated
+from few tasks, so it sometimes chose worse than continuing, or because the sample was noisy.
+Knowing the state can only help if it changes the best action, and on Pro 32k it rarely
+would: among actions with the same step budget, continuing scored highest from every progress
+state with at least 5 points (Figure~\ref{fig:state}).
 
 \subsection{Stopping: worth something once compute is priced, but completion is hard to detect}
 \label{sec:stopping}
@@ -394,7 +392,8 @@ in \citet{wang2026}.
 held-out tasks, and three repeats, so a gain we did not detect may still exist. We studied only
 one agent, and a weaker agent that gets stuck more often might leave more room for recovery.
 The controller also made at most one recovery decision per run, and \act{rollback} went back
-only one checkpoint.
+only one checkpoint. Besides discarding work, the recovery actions change what the agent sees, so
+lost work need not be the only reason they succeed less often (Appendix~\ref{app:status}).
 
 \section*{Contributions}
 Andres Garcia provided the API credits and audited the SWE-rebench test specifications. He
