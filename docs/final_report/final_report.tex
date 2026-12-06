@@ -57,58 +57,61 @@ Mohammed Uddin\\ \texttt{msuddin@stanford.edu}
 \maketitle
 
 \begin{abstract}
-A controller supervising a coding agent can let it continue, reset its conversation, roll
-back its code, restart, or stop it. It cannot see the hidden tests that grade the agent. We
-model this choice as a partially observable Markov decision process (POMDP) whose hidden
-state is a progress label (done, partial, none, or broken) for those tests. For one agent on
-three software-engineering benchmarks, we ran every action three times from each saved
-decision point and graded every branch. To value knowing that label, we give a
-state-informed policy the true label. For recovery, the state-informed policy did not raise
-success detectably over always-continue, and neither did the fitted POMDPs. For stopping,
-knowing the label helps once compute is priced. But the controller's observations do not
-reliably reveal when the task is solved. When we graded 24 tasks after every step, 38\% of the
-spend on solved tasks came after they were solved, yet no stopping rule we tested beat the
-agent's own stop at that price.
+A controller supervises a coding agent with the ability to let it continue, reset its
+conversation, roll back its code, restart it, or stop it---all without access to the tests
+the agent's code is graded on. We model the controller's choice as a partially observable
+Markov decision process (POMDP) whose hidden state is the code's progress (done, partial,
+none, or broken). For one agent on three software-engineering benchmarks, we ran and graded
+every action from each saved decision point. To measure the value of the hidden state, we
+compare against a policy that is told the true progress state. For recovering a failing run, knowing
+the progress state did not measurably raise success over always letting the agent continue, and
+neither did the POMDPs we fit. For stopping, knowing the progress state helps once we consider the
+token cost, but the controller's observations do not reliably reveal when the task is
+solved. In a separate experiment on 24 tasks, 38\% of the spend on solved tasks came after
+they were already solved, yet at our token cost no stopping rule we tested beat letting the
+agent stop on its own.
 \end{abstract}
 
 \section{Introduction}
 
 Coding agents fix software issues by reading files, editing code, and running tests in a
-loop. A controller that supervises such an agent must decide when to let it keep working,
-when to intervene, and when to stop it. It cannot tell whether the code is correct. Success
-is judged by hidden tests that neither the agent nor the controller can see. The agent can
-run visible tests, but they need not agree with the hidden ones. The agent may stall. It
-also often keeps working after its fix is already correct. We model the controller's problem
-as a POMDP~\citep{kaelbling1998planning,kochenderfer2022algorithms}.
+loop. Success is judged by the benchmark's hidden tests, which the agent cannot see. The
+agent can run visible tests, but they need not agree with the hidden ones. The agent may also
+stall or keep working after its fix is already correct. A controller that supervises such an
+agent cannot see the hidden tests either, but must decide when to let it keep working, when
+to intervene, and when to stop it. We model the controller's problem as a
+POMDP~\citep{kaelbling1998planning,kochenderfer2022algorithms}.
 
 We ask whether knowing the agent's progress would improve the controller's decisions. At
 every decision point we ran every action three times from the same saved checkpoint and
-graded each branch on the hidden tests. A \emph{state-informed policy} is told the true
-progress state. \emph{Always-continue} never stops the agent. The \emph{state-informed gain}
-is the reward of the state-informed policy minus the reward of always-continue. It resembles
-the expected value of perfect information (EVPI), but it is measured against always-continue
-with a $Q$ fitted from few tasks, so it can be negative (Appendix~\ref{app:status}).
+graded each branch on the hidden tests. The \emph{state-informed policy} is told the true
+progress state and acts on action values estimated from the development tasks;
+\emph{always-continue} lets the agent keep working at every decision point. The
+\emph{state-informed gain} is the state-informed policy's reward minus always-continue's. It
+resembles the expected value of perfect information (EVPI), which would instead subtract the
+reward of the best policy that does not see the state. Because the action values are
+estimates, the gain can be negative (Appendix~\ref{app:status}).
 
-We find that the answer differs between two decisions (Section~\ref{sec:results}).
-\emph{Recovery} is
-whether and how to intervene when the agent is struggling. Every intervention we tested
-discards some of the agent's work. Knowing the progress state did not raise success
-detectably: every 95\% interval included zero. \emph{Stopping} is when to end a run. Knowing
-that the task is solved saves compute once compute is priced. But the controller's
-observations do not reliably reveal when the task is solved.
+The controller makes two kinds of decision, and knowing the progress state matters for only
+one of them (Section~\ref{sec:results}). \emph{Recovery} is whether to intervene when the
+agent is struggling, by resetting its conversation, rolling back its code, or restarting it.
+Each of these discards some of the agent's work, and knowing the progress state did not raise
+success: the gain was zero or slightly negative on every dataset. \emph{Stopping} is whether
+to end a run. Knowing that the task is solved saves compute once we consider the token cost,
+but the controller's observations do not reliably reveal when that has happened.
 
-\paragraph{Previous literature.}
-\citet{srinivasan2026} find in recorded traces that continuing beats restarting in almost
-every budget setting they test. \citet{vasudev2026} and \citet{jain2026} show that
-predicting failure accurately does not make an intervention useful. \citet{wang2026} trigger
-restarts with a learned failure monitor on SWE-bench Verified. The restart helps when the
-restarted agent can reuse the interrupted run's edits, and a cold restart barely helps.
-\citet{cim2026} and \citet{yang2026} report that agents keep working after solving the task.
-\citet{yang2026} bound the saving from stopping at a passing self-test at 25\% in
-mini-SWE-agent, the scaffold we use. Like \citet{zhang2026}, who branch every alternative
-from the same prefix with small agents on non-coding tasks, we run every action from the
-same checkpoints. This lets us price perfect knowledge of progress separately for recovery
-and for stopping in a coding agent.
+\paragraph{Related work.}
+On recovery, \citet{srinivasan2026} find in recorded traces that continuing beats restarting
+in almost every budget setting they test, and \citet{vasudev2026} and \citet{jain2026} show
+that predicting failure accurately does not make an intervention useful. \citet{wang2026}
+trigger restarts with a learned failure monitor on SWE-bench Verified; the restart helps when
+the new run can reuse the interrupted run's edits, and a cold restart barely helps. On
+stopping, \citet{cim2026} and \citet{yang2026} report that agents keep working after solving
+the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at
+25\% in mini-SWE-agent, the scaffold we use. Like \citet{zhang2026}, who branch every
+alternative from the same prefix with small agents on non-coding tasks, we run every action
+from the same checkpoints. Doing this in a coding agent lets us measure what perfect
+knowledge of progress is worth for recovery and for stopping separately.
 
 \section{Problem and approach}
 \label{sec:problem}
@@ -122,57 +125,59 @@ work each action keeps.}
 \end{figure}
 
 \paragraph{Decisions and actions.} A run lasts at most 30 steps, where a step is one model
-call. The controller is consulted at steps 10 and 20 and at the agent's first submission or
-early exit, which ends the agent's own run (Figure~\ref{fig:timeline}). \act{Continue} keeps
-the files and the conversation and runs to the next decision point. Every other action is
-final, and so is \act{continue} at the last decision point. If the agent has submitted
-there, \act{continue} rejects the submission once with a neutral message, and the agent
-works for up to 10 more steps or until it submits again. Otherwise the agent works until it
-submits or reaches step 30. \act{Stop} grades the current files. \act{Reset} keeps the files
-but starts a new conversation with the task, the diff, and the output of the visible tests.
-\act{Rollback} restores the files and the conversation from the previous decision point, at
-most 10 steps earlier. \act{Restart} starts again from the original repository, so at the
-first decision point \act{rollback} equals \act{restart}. Each of these three then runs for
-up to 10 more steps. \act{Restart\_full} also starts from the original repository but runs
-until step 30. We call these four the \emph{recovery actions}. Each discards part of the
-agent's work (Figure~\ref{fig:timeline}, right).
+call. The controller acts at steps 10 and 20 and when the agent first submits or exits early,
+which would otherwise end its run (Figure~\ref{fig:timeline}). At each of these decision
+points it picks one of six actions. \act{Continue} keeps the files and the conversation and
+lets the agent work until the next decision point. \act{Stop} ends the run and grades the
+current files. The four \emph{recovery actions} each discard part of the agent's work
+(Figure~\ref{fig:timeline}, right). \act{Reset} keeps the files but starts a new conversation
+with the task, the diff, and the output of the visible tests. \act{Rollback} restores the
+files and the conversation from the previous decision point, at most 10 steps earlier.
+\act{Restart} starts again from the original repository, so at the first decision point it
+equals \act{rollback}. These three then run for up to 10 more steps, while
+\act{restart\_full} starts from the original repository and runs until step 30. After any
+action other than \act{continue}, the controller is not consulted again, and the same holds
+for \act{continue} at the last decision point. If the agent had submitted before that last
+\act{continue}, the submission is rejected once with a neutral message and the agent works for
+up to 10 more steps or until it submits again.
 
 \paragraph{Reward.}
 \label{sec:reward}
 We measure reward as $R = \mathbf{1}[\text{hidden tests pass}] - \lambda c$, where $c$ is
-the API cost of the run in dollars. A policy that is optimal at price $\lambda$ pays at most
-$\$1/\lambda$ for one more expected solve, which is \$0.10 at $\lambda = 10$. We test
-$\lambda \in \{0, 10, 30, 100, 300\}$. We score recovery at $\lambda = 0$, where reward is
-success, and stopping at $\lambda = 10$ (Section~\ref{sec:stopping} shows other values).
-Continuing from a done state never failed in our data, so stopping cannot raise success. At
-$\lambda = 10$ its value is the compute it saves. The state-informed policy and the oracles
-see hidden-test results for free, so their gains are upper bounds.
+the API cost of the run in dollars, so one solve is worth $\$1/\lambda$ of compute (\$0.10 at
+$\lambda = 10$). We test $\lambda \in \{0, 10, 30, 100, 300\}$. Continuing from a done state
+never failed in our data, so stopping cannot raise success and can only help when compute has
+a cost. We therefore score recovery at $\lambda = 0$, where reward is success, and stopping at
+$\lambda = 10$ (Section~\ref{sec:stopping} shows other values). At $\lambda = 10$ compute
+matters but does not swamp success: an always-continue run costs 0.12 to 0.28 of a solve,
+depending on the dataset. From $\lambda = 100$ a run costs more than a solve, and always
+stopping at the first decision point is the best baseline on every dataset. The
+state-informed policy and the oracles (Table~\ref{tab:policies}) see hidden-test results for
+free, so their gains are upper bounds.
 
 \paragraph{Hidden state and observations.} The hidden state is the agent's progress on the
-hidden tests. A point is \emph{done} when every hidden test passes. Otherwise it is
+hidden tests. A decision point is \emph{done} when every hidden test passes. Otherwise it is
 \emph{broken} if a test that passed before the fix (\texttt{PASS\_TO\_PASS}) now fails,
 \emph{partial} if some of the tests the fix must make pass (\texttt{FAIL\_TO\_PASS}) pass,
 and \emph{none} if none of them do. The controller observes whether the agent is editing,
 idle, or repeating itself, the result of its last test command, and whether it has submitted
-(Appendix~\ref{app:repro}). We fit this \emph{progress POMDP} by counting on development
-tasks and solve it exactly by backward induction (Appendix~\ref{app:status}). We also fit a
-\emph{status POMDP}, whose state at each point is labeled from which actions succeeded there
-(Appendix~\ref{app:status}). Those labels come from the outcomes we score, so we do not use
-the status POMDP for the state-informed gain. It reaches the same success as the progress
-POMDP at $\lambda = 0$ on every dataset, and it was frozen before the held-out sets were
-collected. The progress POMDP, by contrast, was designed after the SWE-rebench held-out run.
+(Appendix~\ref{app:repro}). We fit this \emph{progress POMDP} by counting transitions and
+observations on the development tasks and solve it exactly by backward induction
+(Appendix~\ref{app:status}). The held-out runs evaluate an earlier \emph{status POMDP},
+frozen before any held-out set was collected; we designed the progress POMDP after the
+SWE-rebench held-out run. The status POMDP reaches the same success as the progress POMDP at
+$\lambda = 0$ on every dataset, but its states are labeled from the outcomes we score (which
+actions succeeded; Appendix~\ref{app:status}), so we do not use it for the state-informed
+gain.
 
 \paragraph{What we measure.}
 \label{sec:measure}
-Table~\ref{tab:policies} lists the policies we compare. Two are baselines, and they answer
-different questions. Recovery policies are compared with \emph{always-continue}. A stopping
-rule must beat the \emph{agent's own stop}, which grades the agent's first submission or
-early exit, while \act{stop} lets the controller end the run and grade the files at a
-decision point before that. We compute the \emph{state-informed gain} once with the
-recovery actions and once with \act{stop} as
-the only alternative to continuing. Unlike EVPI (Appendix~\ref{app:status}), it uses a $Q$
-fitted from few tasks, so a negative gain means the fitted policy chose badly or the sample
-was noisy, not that knowing the state hurts.
+Table~\ref{tab:policies} lists the policies we compare. Each decision has its own baseline:
+recovery policies must beat \emph{always-continue}, and stopping rules must beat the
+\emph{agent's own stop}, which grades the agent's first submission or early exit. The
+\act{stop} action, by contrast, lets the controller end the run earlier, at a decision point.
+We compute the \emph{state-informed gain} twice, once letting the policy choose between
+continuing and the recovery actions and once between continuing and stopping.
 
 \begin{table}[h!]
 \centering
@@ -204,12 +209,12 @@ Cross-fit oracle & Hidden-test outcomes & Chooses on two repeats and is scored o
 mini-SWE-agent~\citep{minisweagent}, run without network access. Each task gives the agent a
 repository and an issue to fix. From SWE-rebench~\citep{badertdinov2025swerebench} we use 24
 development and 9 held-out tasks, and from SWE-bench Pro~\citep{deng2025swepro} 24
-development and 5 held-out tasks. We ran the same 24 Pro development tasks twice. \emph{Pro
-4k} used a 4,096-token output limit and 2 CPUs. Because 10\% of its rollouts ended in
-truncated replies, we ran \emph{Pro 32k} with 32,768 tokens and 6 CPUs. We also ran 20
-harder DeepSWE tasks~\mbox{\citep{deepswe}} with every length doubled. These tasks have no
-visible tests. Development results for fitted policies are leave-one-task-out, so each task
-is played by a model fitted on the other tasks. The held-out runs evaluate the status POMDP.
+development and 5 held-out tasks. We ran the 24 Pro development tasks twice: \emph{Pro 4k}
+used a 4,096-token output limit and 2 CPUs, and because 10\% of its rollouts ended in
+truncated replies, \emph{Pro 32k} used 32,768 tokens and 6 CPUs. We also ran 20 harder
+DeepSWE tasks~\mbox{\citep{deepswe}}, which have no visible tests, with the step cap, decision
+points, and branch length all doubled. Development results for fitted policies are
+leave-one-task-out: each task is decided by a model fitted on the other tasks.
 Intervals are 95\% paired bootstrap intervals over tasks~\citep{efron1993bootstrap}, and we
 call a gain detectable only when its interval excludes zero. Appendix~\ref{app:repro} gives
 the main settings and the code that defines them, and notes which task-selection rules were
@@ -281,7 +286,10 @@ what the agent sees (Appendix~\ref{app:status}).
 
 In our estimates, seeing the true progress state did not help recovery. The state-informed
 gain at $\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217,
-+0.000]$ on DeepSWE. Every interval includes zero. Knowing the state helps only if it
++0.000]$ on DeepSWE. Every interval includes zero. Because the policy's action values are
+estimated from few tasks, these negative gains mean that it sometimes chose worse than
+continuing or that the sample was noisy; knowing the state itself cannot hurt. Knowing the
+state helps only if it
 changes the best action. On Pro 32k, continuing scored highest from every progress state
 with at least 5 points among actions with the same step budget (Figure~\ref{fig:state}).
 

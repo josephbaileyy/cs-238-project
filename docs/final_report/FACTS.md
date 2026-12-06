@@ -95,6 +95,7 @@ All-fail decision point: every action fails the held-out tests on every repeat. 
 | Fact | Value | Source |
 |---|---|---|
 | λ grid of the table | 0, 10, 30, 100, 300 | cost_frontier §4 |
+| λ × always-continue cost per task, at λ = 10 / λ = 100 | 0.118 / 0.120 / 0.194 / 0.275 / 0.147 (range 0.12 to 0.28) / 1.18 to 2.75 (all above 1) (nov25-dev / nov25-heldout / swepro-hard / swepro-hard2 / swepro-heldout); fixed-stop = always stop at the first decision point | `results/cost_frontier/REPORT.md` first table ("lambda x that cost"); `policies/cost_frontier.py` line 562 |
 | POMDP intervals vs the best baseline entirely above 0 (5 datasets × 5 λ × 4 variants, exact and QMDP) | 1 of 100: SWE-bench Pro 32k, λ = 10, status-update POMDP (exact) | cost_frontier §4 |
 | SWE-bench Pro 32k, λ = 10: status-update POMDP (exact) vs accept-submit (best baseline) | 0.661 vs 0.654, [+0.001, +0.014] | cost_frontier §4 |
 | SWE-bench Pro 32k, λ = 10: progress POMDP (exact) vs accept-submit | 0.650, [-0.007, -0.001] | cost_frontier §4 |
