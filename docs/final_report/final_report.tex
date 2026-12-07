@@ -65,16 +65,16 @@ agent on three software-engineering benchmarks, we ran and graded every action f
 decision point. To measure the value of the hidden state, we compare against a policy that is
 told the true progress state. For recovering a failing run, knowing the progress state did not
 measurably raise success over always letting the agent continue, and neither did the POMDPs we
-fit. For stopping, knowing the progress state helps once we consider the token cost, but the
+fit. For stopping, knowing the progress state helps once compute has a cost, but the
 controller's observations do not reliably reveal when the task is solved. In a separate
 experiment on 24 tasks, 38\% of the cost of solved tasks came after they were already solved,
-yet at our token cost no stopping rule we tested beat letting the agent stop on its own.
+yet at our main compute price, no stopping rule we tested beat letting the agent stop on its own.
 \end{abstract}
 
 \section{Introduction}
 
 Coding agents fix software issues by reading files, editing code, and running tests in a
-loop. Success is judged by the benchmark's hidden tests, which the agent cannot see. The
+loop. Their success is judged by the benchmark's hidden tests, which the agent cannot see. The
 agent can run visible tests, but they need not agree with the hidden ones. The agent may also
 stall or keep working after its fix is already correct. A controller that supervises such an
 agent cannot see the hidden tests either, but must decide when to let it keep working, when
@@ -91,19 +91,18 @@ perfect information (EVPI), which would instead subtract the reward of the best 
 does not see the state. Because the action values are estimates, the gain can be negative
 (Appendix~\ref{app:status}).
 
-The controller makes two kinds of decision, and knowing the progress state matters for only one
-of them (Section~\ref{sec:results}). \emph{Recovery} is whether to intervene when the agent is
-struggling, by resetting its conversation, rolling back its code, or restarting it. Each of
-these discards some of the agent's work, and knowing the progress state did not raise success:
-no gain was detectable on any dataset. \emph{Stopping} is whether to end a run. Knowing that
-the task is solved saves compute once we consider the token cost, but the controller's
-observations do not reliably reveal this.
+The controller can choose to either recover or stop/ (Section~\ref{sec:results}). \emph{Recovery} is
+whether to intervene when the agent is struggling, by resetting its conversation, rolling back its code,
+or restarting it. Each of these discards some of the agent's work, and knowing the progress state did
+not raise success. \emph{Stopping} is whether to end a run. Knowing that the task is solved is
+worth something once compute has a cost, but the controller's observations do not reliably
+reveal this.
 
 \paragraph{Related work.}
-On recovery, \citet{srinivasan2026} find in recorded traces that continuing beats restarting
-in almost every budget setting they test, and \citet{vasudev2026} and \citet{jain2026} show
+On recovery, \citet{srinivasan2026} find that continuing beats restarting in almost every budget
+setting they test, and \citet{vasudev2026} and \citet{jain2026} show
 that predicting failure accurately does not make an intervention useful. \citet{wang2026}
-trigger restarts with a learned failure monitor on SWE-bench Verified. The restart helps when
+trigger restarts with a learned controller on SWE-bench Verified. The restart helps when
 the new run can reuse the interrupted run's edits, and a cold restart barely helps. On
 stopping, \citet{cim2026} and \citet{yang2026} report that agents keep working after solving
 the task, and \citet{yang2026} bound the saving from stopping at a passing self-test at
@@ -123,8 +122,8 @@ knowledge of progress is worth for recovery and for stopping separately.
 \end{figure}
 
 \paragraph{Decisions and actions.} A run lasts at most 30 steps, where a step is one model
-call. The controller acts at steps 10 and 20 and when the agent first submits or exits early,
-which would otherwise end its run (Figure~\ref{fig:timeline}). At each of these decision
+call. The controller acts at steps 10 and 20 and when the agent first submits or exits early.
+(Figure~\ref{fig:timeline}). At each of these decision
 points it picks one of six actions. \act{Continue} keeps the files and the conversation and
 lets the agent work until the next decision point. \act{Stop} ends the run and grades the
 current files. The four \emph{recovery actions} each discard part of the agent's work
@@ -145,25 +144,25 @@ We measure reward as $R = \mathbf{1}[\text{hidden tests pass}] - \lambda c$, whe
 API cost of the run in dollars, so one solve is worth $\$1/\lambda$ of compute (\$0.10 at
 $\lambda = 10$). We test $\lambda \in \{0, 10, 30, 100, 300\}$. Continuing from a done state
 never failed in our data, so stopping can only help when compute has a cost. We therefore score
-recovery at $\lambda = 0$, where reward is success, and stopping at $\lambda = 10$
-(Sections~\ref{sec:stopping} and~\ref{sec:stepwise} show other values). At $\lambda = 10$
-compute matters: an always-continue run costs 0.12 to 0.28 of a solve, depending on the
+recovery at $\lambda = 0$, where compute is free, and stopping at $\lambda = 10$, our main
+compute price (Sections~\ref{sec:stopping} and~\ref{sec:stepwise} show other values). At this
+price, an always-continue run costs 0.12 to 0.28 of a solve, depending on the
 dataset. From $\lambda = 100$ a run costs more than a solve, and always stopping at the first
 decision point is the best baseline on every dataset. The state-informed policy and the oracles
 (Table~\ref{tab:policies}) see hidden-test results for free.
 
 \paragraph{Hidden state and observations.} The hidden state is the agent's progress on the
 hidden tests. A decision point is \emph{done} when every hidden test passes. Otherwise it is
-\emph{broken} if a test that passed before the fix (\texttt{PASS\_TO\_PASS}) now fails,
-\emph{partial} if some of the tests the fix must make pass (\texttt{FAIL\_TO\_PASS}) pass, and
+\emph{broken} if a test that passed before the fix now fails,
+\emph{partial} if some of the tests the fix must make pass do pass, and
 \emph{none} if none of them do. The controller observes whether the agent is editing, idle, or
 repeating itself, the result of its last test command, and whether it has submitted
 (Appendix~\ref{app:repro}). We fit this \emph{progress POMDP} by counting transitions and
 observations on the development tasks and solve it exactly by backward induction
 (Appendix~\ref{app:status}). The held-out runs evaluate an earlier \emph{status POMDP}, frozen
 before any held-out set was collected. We designed the progress POMDP after the SWE-rebench
-held-out run. The status POMDP reaches the same success as the progress POMDP at $\lambda = 0$
-on every dataset, but its states are labeled from the outcomes we score (which actions
+held-out run. When compute is free, the status POMDP reaches the same success as the progress
+POMDP on every dataset, but its states are labeled from the outcomes we score (which actions
 succeeded, Appendix~\ref{app:status}), so we do not use it for the state-informed gain.
 
 \paragraph{Measurement.}
@@ -189,7 +188,7 @@ third, so a lucky pick is not rewarded, but its picks rest on fewer repeats.
 \toprule
 Policy & What it sees & Role \\
 \midrule
-Always-continue & Nothing & Baseline for recovery. Always lets the agent keep working. \\
+Always-continue & Nothing & Baseline for recovery; always lets the agent keep working. \\
 Agent's own stop & When the agent submits or exits early & Baseline for stopping. \\
 Fitted POMDPs & What the agent did and its test results & Runnable controllers, fitted on the
   development tasks. \\
@@ -211,7 +210,7 @@ because 10\% of its rollouts ended in truncated replies, \emph{Pro 32k} used 32,
 6 CPUs. We also ran 20 harder DeepSWE tasks~\mbox{\citep{deepswe}}, which have no visible
 tests, with the step cap, decision points, and branch length all doubled. Development results
 for fitted policies are leave-one-task-out: each task is decided by a model fitted on the other
-tasks. Intervals are 95\% paired bootstrap intervals over tasks~\citep{efron1993bootstrap}, and
+tasks. Intervals are 95\% paired bootstrap intervals over tasks, and
 we call a gain detectable only when its interval excludes zero. Appendix~\ref{app:repro} gives
 the main settings and notes which task-selection rules were not recorded.
 
@@ -220,14 +219,14 @@ the main settings and notes which task-selection rules were not recorded.
 
 Table~\ref{tab:glance} gives the main gains for both decisions on the three development sets. DeepSWE
 appears only in the recovery results. Its runs are long: an always-continue run costs \$0.227
-per task, more than twice the \$0.10 that a solve is worth at $\lambda = 10$. Continuing then
+per task, more than twice the \$0.10 that a solve is worth at our main price. Continuing then
 costs more than it can gain, so the best stopping rule is to stop at the first decision point
 whatever the progress state, and the comparison cannot test whether the controller can tell
-when a task is solved. Recovery is scored at $\lambda = 0$, where cost does not count.
+when a task is solved. Recovery is scored with free compute, so the cost does not matter there.
 
 \begin{table}[h!]
 \centering
-\caption{Gain per task over always-continue, with 95\% intervals below. Runnable policies do not
+\caption{Gain per task over always-continue, with 95\% intervals in brackets. Runnable policies do not
 see the hidden tests, and the best one was chosen on the tasks it is scored on.}
 \label{tab:glance}
 \small
@@ -248,9 +247,10 @@ reward at $\lambda = 10$ & & \ci{+0.019, +0.050} & \ci{+0.016, +0.047} & \ci{+0.
 \end{tabular}
 \end{table}
 
-\subsection{At $\lambda = 0$, always continuing is hard to beat}
+\subsection{With free compute, always continuing is hard to beat}
 
-At $\lambda = 0$, neither the fitted POMDPs nor the fresh-repeat oracle beats always-continue in
+When compute is free ($\lambda = 0$), neither the fitted POMDPs nor the fresh-repeat oracle
+beats always-continue in
 success by a detectable margin (Table~\ref{tab:main} and Figure~\ref{fig:oracle} in the
 appendix). The fresh-repeat oracle's gains on the development sets lie between $-0.028$ and
 $+0.028$. The hindsight oracle gains 0.014 to 0.083, so much of its advantage likely comes
@@ -283,8 +283,8 @@ beats restarting by $+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $
 +0.320]$ at not-done points. At done points, restarts failed to solve the task again in 101
 of 264 branches, while \act{continue} never failed.
 
-Knowing the true progress state did not detectably help recovery: the state-informed gain at
-$\lambda = 0$ is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$
+Knowing the true progress state did not detectably help recovery: the state-informed gain with
+free compute is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$
 on DeepSWE. The gains are negative either because the policy's action values are estimated from
 few tasks, so it sometimes chose worse than continuing, or because the sample was noisy.
 Knowing the state can only help if it changes the best action, and on Pro 32k it rarely would:
@@ -295,7 +295,8 @@ with at least 5 points (Figure~\ref{fig:state}).
 detect}
 \label{sec:stopping}
 
-At $\lambda = 10$, where an always-continue run costs 0.12 to 0.28 of a solve
+At our main compute price ($\lambda = 10$), where an always-continue run costs 0.12 to 0.28 of
+a solve
 (Section~\ref{sec:reward}), knowing the true progress state is worth 0.031 to 0.048 in reward
 per task over always-continue, and every interval lies above zero (Table~\ref{tab:voi} in
 Appendix~\ref{app:status}, Figure~\ref{fig:frontier}). The best policy a controller can
@@ -308,7 +309,7 @@ only on Pro 4k, where four runs ended early and continuing them raised success f
 \begin{figure}[h!]
 \centering
 \includegraphics[width=\figfull]{figures/frontier_simple.pdf}
-\caption{Success against cost per task on Pro 32k (left) and SWE-rebench (right). Each line follows one policy as the cost weight $\lambda$ grows, from the top right toward the bottom left. The oracles choose by reward at each $\lambda$.}
+\caption{Success against cost per task on Pro 32k (left) and SWE-rebench (right). Each line follows one policy as the compute price $\lambda$ grows, from the top right toward the bottom left. The oracles choose by reward at each $\lambda$.}
 \label{fig:frontier}
 \end{figure}
 
@@ -321,8 +322,8 @@ expectation and costs $\lambda \bar c$, and stopping does at least as well when
 \begin{equation*}
 p \ge p^* = 1 - \frac{\lambda \bar c}{s_N}.
 \end{equation*}
-At $\lambda = 0$ this means stopping only when the controller is sure the task is done. At
-$\lambda = 10$ the threshold is above the base rate of done points on every set:
+When compute is free, this means stopping only when the controller is sure the task is done. At
+our main price, the threshold is above the base rate of done points on every set:
 \begin{center}
 \small
 \begin{tabular}{@{}lcccc@{}}
@@ -365,10 +366,10 @@ Seventeen tasks were solved at some step and none was later broken, so stopping 
 first solved step would have kept success at 0.708 and cut the mean cost per task from \$0.0223
 to \$0.0161. No rule a controller could run got that saving without losing solves. The rules
 chosen by a procedure we fixed before the run (Appendix~\ref{app:repro}) captured 8\% of the
-saving and lost one task, and at $\lambda = 10$ none beat the agent's own stop in reward
+saving and lost one task, and at our main price none beat the agent's own stop in reward
 (Table~\ref{tab:stopgrid} in Appendix~\ref{app:stopgrid}). Rules that saved more, such as a
-stopping POMDP fitted on this run, lost more solves. At $\lambda = 30$ and $\lambda = 100$ some
-of them beat the agent's own stop in reward despite those losses.
+stopping POMDP fitted on this run, lost more solves. At the higher prices $\lambda = 30$ and
+$\lambda = 100$, some of them beat the agent's own stop in reward despite those losses.
 
 \section{Discussion and conclusion}
 
@@ -383,7 +384,7 @@ it is cheap. A false stop forfeits a whole solve, while a correct stop saves cen
 stopping rule must almost never fire on an unsolved task. The most direct next step is a
 priced \emph{verify} action that checks completion without editing the code. In an
 exploratory simulation on the step-by-step run (Appendix~\ref{app:verifier}), such a verifier
-called every step beats the agent's own stop at $\lambda = 10$ only if its false-positive rate
+called every step beats the agent's own stop at our main price only if its false-positive rate
 is below about 1\%, even at no cost per call. The controller's current signals have
 false-positive rates of 13\% to 60\%. For recovery, the action to test next is a restart that
 can keep the interrupted run's edits, which helped in \citet{wang2026}.
@@ -499,7 +500,7 @@ the harder DeepSWE tasks we doubled every length, using a 60-step cap, decision 
 
 \begin{table}[H]
 \centering
-\caption{Success at $\lambda = 0$. The two POMDPs score the same as always-continue or lower.
+\caption{Success with free compute ($\lambda = 0$). The two POMDPs score the same as always-continue or lower.
 The hindsight oracle does better, but its edge shrinks or vanishes when it is scored on a fresh
 repeat. An all-fail point is a decision point where no action ever succeeded.}
 \label{tab:main}
@@ -542,7 +543,7 @@ Recovery action & What it keeps & Steps each & At done points & At not-done poin
 
 \begin{table}[H]
 \centering
-\caption{Stopping at $\lambda = 10$. Knowing the true progress state gains reward on every
+\caption{Stopping at the main compute price ($\lambda = 10$). Knowing the true progress state gains reward on every
 set. The best runnable policy, picked from about 20 on the tasks it is scored on, gets only
 part of that gain. AUC is the chance that a random done point scores above a random not-done
 point (0.5 is guessing). Brackets are 95\% intervals.}
@@ -662,13 +663,15 @@ This simulation asks how accurate a verifier would need to be for early stopping
 did not plan it before the step-by-step run, so we report it as exploratory. The simulated
 verifier is called after a step, makes independent errors, and stops the agent the first
 time it reports that the task is done. Because a false stop forfeits a solve while a correct
-stop saves only cents, the verifier must almost never be wrong on an unsolved task: even
-when free, it beats the agent's own stop at $\lambda = 10$ only if its false-positive rate
+stop saves only cents, the verifier must almost never be wrong on an unsolved task: even if its
+calls cost nothing, it beats the agent's own stop at the main price ($\lambda = 10$) only if
+its false-positive rate
 per call is below about 1\% when called every step, or about 5\% when called every five
 steps. Calling it less often allows a higher error rate because each call is another chance
 to stop falsely. The controller's current signals have false-positive rates of 13\% to
 60\%, far above either bound. Even a perfect verifier called every five steps gains only
-$+0.043$ over the agent's own stop when free, and $+0.010$ when each call costs as much as
+$+0.043$ over the agent's own stop if its calls cost nothing, and $+0.010$ when each call costs
+as much as
 one agent step, so a useful verifier must also be cheap.
 
 \section{Additional figures}
@@ -676,7 +679,7 @@ one agent step, so a useful verifier must also be cheap.
 \begin{figure}[H]
 \centering
 \includegraphics[width=\figapp]{figures/headroom_simple.pdf}
-\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue at $\lambda = 0$, with 95\% intervals. Task counts are in parentheses. DeepSWE is set apart because its step cap, decision points, and branch length were doubled.}
+\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue with free compute ($\lambda = 0$), with 95\% intervals. Task counts are in parentheses. DeepSWE is set apart because its step cap, decision points, and branch length were doubled.}
 \label{fig:oracle}
 \end{figure}
 
