@@ -3,14 +3,16 @@ AI-generated (Claude).
 
     ~/.cache/cs238/venvs/harness/bin/python docs/final_report/make_figures.py
 
-Writes the three figures final_report.tex includes, docs/final_report/figures/
-{state_action,frontier,headroom}_simple.pdf, each exactly as wide as it prints in the paper
+Writes the four figures final_report.tex includes, docs/final_report/figures/
+{state_action,frontier,headroom}_simple.pdf and roc.pdf, each exactly as wide as it prints in the paper
 (\fignarrow, \figfull, \figapp times the 5.5 in text width), so LaTeX includes it at 1:1 scale. Reads:
   results/headroom/results.json                 fig. headroom (five datasets)
   results/deepswe/analysis/results.json         fig. headroom (DeepSWE row; same code, `python -m policies.deepswe`)
   results/cost_frontier/results.json            fig. frontier (hindsight oracle, POMDPs, baselines)
   results/cost_frontier/fresh_frontier.json     fig. frontier (fresh-repeat oracle; `python -m policies.fresh_frontier`)
   results/structure/results.json                fig. state_action (equal step budget; policies/structure.py)
+  results/voi/roc_points.json                   fig. roc (per-point done scores; `python -m policies.voi_roc`, needs runs/)
+  results/voi/results.json                      fig. roc (AUCs and intervals, checked against the points)
 Each figure's numbers are printed to stdout so they can be checked against FACTS.md. After saving, a
 check fails loudly if the PDF would be scaled in the paper or if any text would not print at 7 to 7.5 pt.
 Dec 4: the *_simple figures (first made outside this script, commit 9c37f0f) are now made here.
@@ -50,7 +52,8 @@ def _macro(m: str, default: float | None = None) -> float:
 
 PRINT_IN = {"state_action_simple": _macro("fignarrow") * TEXTWIDTH,
             "frontier_simple": _macro("figfull", 1.0) * TEXTWIDTH,   # side-by-side panels, full text width
-            "headroom_simple": _macro("figapp") * TEXTWIDTH}
+            "headroom_simple": _macro("figapp") * TEXTWIDTH,
+            "roc": _macro("figfull", 1.0) * TEXTWIDTH}                # three panels, full text width
 MIN_PT, MAX_PT = 7.0, 7.5     # every printed text size: 7.5 pt labels, 7 pt ticks, legends, notes
 MAX_SCALE_DEV = 0.01          # the PDF must print within 1% of its own size
 
@@ -378,8 +381,80 @@ def fig_state_action() -> list[Path]:
     return save(fig, "state_action_simple")
 
 
+# --- d. ROC curves for detecting done points -----------------------------------------------
+
+# Section 3.3 / Table A.3: AUC of "done" at unsubmitted decision points, for all observations together
+# (naive Bayes, leave one task out) and for visible tests alone (fixed direction, no fitting).
+ROC_SETS = ("nov25-dev", "swepro-hard", "swepro-hard2")
+ROC_VIS = "visible tests pass"
+ROC_CURVES = (("all_observations", "all observations", {"color": BLUE, "lw": 1.5, "ls": "-", "marker": None}),
+              (ROC_VIS, "visible tests alone", {"color": GRAY, "lw": 1.0, "ls": (0, (3, 1.6)), "marker": "s",
+                                                "ms": 3.0, "mfc": SURFACE, "mec": GRAY, "mew": 0.8}))
+GUESS_STYLE = {"color": INK2, "lw": 0.6, "ls": (0, (1, 1.5))}
+
+
+def _roc(scores: list, done: list) -> tuple[list, list, float]:
+    """ROC vertices (false-positive rate, true-positive rate), one per distinct score from high to low, and the
+    area under the straight lines joining them, which is the AUC with ties counted half (policies/voi.py auc)."""
+    P, N = sum(done), len(done) - sum(done)
+    fpr, tpr, tp, fp = [0.0], [0.0], 0, 0
+    for s in sorted(set(scores), reverse=True):
+        tp += sum(1 for x, y in zip(scores, done) if x == s and y)
+        fp += sum(1 for x, y in zip(scores, done) if x == s and not y)
+        fpr.append(fp / N)
+        tpr.append(tp / P)
+    area = sum((fpr[i] - fpr[i - 1]) * (tpr[i] + tpr[i - 1]) / 2 for i in range(1, len(fpr)))
+    return fpr, tpr, area
+
+
+def fig_roc() -> list[Path]:
+    pts = load("results/voi/roc_points.json")
+    V = load("results/voi/results.json")["datasets"]
+    fig, axes = plt.subplots(1, 3, figsize=(PRINT_IN["roc"], 1.95), sharey=True)
+    print("roc: dataset, points, done; per curve AUC [95% interval] (results.json; recomputed from the points)")
+    for ax, n in zip(axes, ROC_SETS):
+        p, det = pts[n], V[n]["detect"]["done"]
+        assert det["mode"] == "leave-one-task-out", (n, det["mode"])
+        done = p["done"]
+        ref = {"all_observations": det["nb_out_of_sample"], ROC_VIS: det["fixed"][ROC_VIS]}
+        ax.plot([0, 1], [0, 1], zorder=1, **GUESS_STYLE)
+        handles = []
+        for key, lab, st in ROC_CURVES:
+            fpr, tpr, area = _roc(p[key], done)
+            r = ref[key]
+            assert (r["points"], r["positives"]) == (len(done), sum(done)), (n, key)
+            assert abs(area - r["auc"]) < 1e-12, f"{n} {key}: ROC area {area} but results.json AUC {r['auc']}"
+            ax.plot(fpr, tpr, clip_on=False, zorder=3 if key == "all_observations" else 2, solid_joinstyle="miter",
+                    **st)
+            txt = f"AUC {r['auc']:.2f} [{r['ci'][0]:.2f}, {r['ci'][1]:.2f}]"
+            handles.append(Line2D([], [], label=txt, **st))
+            print(f"  {n} {key}: {txt} (area from points {area:.6f}); {len(fpr) - 1} thresholds")
+        ax.set_title(f"{NAMES[n]} ({len(done)} points, {sum(done)} done)", loc="left", color=INK, pad=4)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        for a in (ax.xaxis, ax.yaxis):
+            a.set_major_locator(matplotlib.ticker.MultipleLocator(0.5))
+            a.set_minor_locator(matplotlib.ticker.MultipleLocator(0.25))
+            a.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:g}"))
+        ax.tick_params(which="minor", length=0)
+        ax.grid(which="both", color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.set_xlabel("share of not-done points flagged", labelpad=2)
+        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(-0.02, -0.31), frameon=False, handlelength=2.0,
+                  handletextpad=0.4, labelspacing=0.25, borderpad=0.0, borderaxespad=0.0)
+    axes[0].set_ylabel("share of done points flagged")
+    for ax in axes[1:]:
+        ax.tick_params(axis="y", labelleft=False)
+    keys = [Line2D([], [], label=lab, **st) for _, lab, st in ROC_CURVES] + [Line2D([], [], label="guessing",
+                                                                                 **GUESS_STYLE)]
+    fig.legend(handles=keys, loc="upper center", ncol=3, frameon=False, handlelength=2.0, handletextpad=0.4,
+               columnspacing=1.5, borderaxespad=0.1)
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.81, bottom=0.315, wspace=0.12)
+    return save(fig, "roc")
+
+
 def main() -> None:
-    for f in (fig_state_action, fig_frontier, fig_headroom):
+    for f in (fig_state_action, fig_frontier, fig_headroom, fig_roc):
         for p in f():
             print("wrote", p.relative_to(REPO))
 
