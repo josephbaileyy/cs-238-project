@@ -211,6 +211,12 @@ FRESH_STYLE = {"color": BLUE, "lw": 1.0, "ls": (0, (2.2, 1.2)), "marker": "D", "
                "mec": BLUE, "mew": 0.8}
 
 
+# The lambdas section 2 says we test ("We test $\lambda \in \{0, 10, ...\}$"): the POMDP lines use exactly these.
+_m = re.search(r"We test \$\\lambda \\in \\\{([0-9, ]+)\\\}\$", _TEX)
+assert _m, "final_report.tex no longer says 'We test $\\lambda \\in \\{...\\}$'; update fig_frontier"
+TEXT_LAMS = [float(x) for x in _m.group(1).split(",")]
+
+
 def fig_frontier() -> list[Path]:
     R = load("results/cost_frontier/results.json")
     sets = ("swepro-hard2", "nov25-dev")
@@ -226,7 +232,8 @@ def fig_frontier() -> list[Path]:
         ax.plot([p["cost_usd"] for p in fq], [p["success"] for p in fq], zorder=2.8, **FRESH_STYLE)
         print(f"  fresh-repeat: {len(fq)} points, success {fq[0]['success']:.3f}..{fq[-1]['success']:.3f}")
         for key, _, lw, ls, mk, ms, filled in POMDPS:
-            d = r["fitted"][key]
+            d = {L: v for L, v in r["fitted"][key].items() if float(L) in TEXT_LAMS}
+            assert sorted(float(L) for L in d) == sorted(TEXT_LAMS), (n, key, list(r["fitted"][key]))
             lams = list(d)
             ax.plot([d[L]["cost_usd"] for L in d], [d[L]["success_fixed"] for L in d],
                     zorder=4 if key == "progress-exact" else 3.5, **_pomdp_style(lw, ls, mk, ms, filled))
