@@ -88,8 +88,7 @@ and acts on action values estimated from the development tasks. \emph{Always-con
 agent keep working at every decision point. The \emph{state-informed gain} is the
 state-informed policy's reward minus always-continue's. It resembles the expected value of
 perfect information (EVPI), which would instead subtract the reward of the best policy that
-does not see the state. Because the action values are estimates, the gain can be negative
-(Appendix~\ref{app:methods}).
+does not see the state. Because the action values are estimates, the gain can be negative.
 
 The controller can choose to either recover or stop/ (Section~\ref{sec:results}). \emph{Recovery} is
 whether to intervene when the agent is struggling, by resetting its conversation, rolling back its code,
@@ -278,7 +277,8 @@ agent's work succeed less often (Table~\ref{tab:struct} in Appendix~\ref{app:rec
 \act{Reset}, which keeps the files, falls between \act{continue} and \act{restart}. Continuing
 beats restarting by $+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $[+0.088,
 +0.320]$ at not-done points. At done points, restarts failed to solve the task again in 101
-of 264 branches, while \act{continue} never failed.
+of 264 branches, while \act{continue} never failed. Given more steps, though, \act{restart\_full} roughly
+ties continuing at not-done points (Appendix~\ref{app:recovery}).
 
 Knowing the true progress state did not detectably help recovery: the state-informed gain with
 free compute is $-0.028$ to $-0.014$ on the development sets and $-0.083$ $[-0.217, +0.000]$
@@ -295,8 +295,8 @@ detect}
 At our main compute price ($\lambda = 10$), where an always-continue run costs 0.12 to 0.28 of
 a solve
 (Section~\ref{sec:reward}), knowing the true progress state is worth 0.031 to 0.048 in reward
-per task over always-continue, and every interval lies above zero (Table~\ref{tab:voi} in
-Appendix~\ref{app:stopping}, Figure~\ref{fig:frontier}). The best policy a controller can
+per task over always-continue, and every interval lies above zero (Table~\ref{tab:glance},
+Figure~\ref{fig:frontier}). The best policy a controller can
 actually run captures 31\% to 55\% of that, even when it is chosen on the same tasks it is
 scored on. On SWE-rebench that policy is simply the agent's own stop, and on the Pro sets it is
 a two-state (done or not done) stopping model. It beats the agent's own stop by a wide margin
@@ -429,8 +429,7 @@ which is part of the experiment rather than assistance.
 \section{Methods}
 \label{app:methods}
 
-\paragraph{Progress POMDP.} Its hidden states (Section~\ref{sec:problem}) come from the
-hidden-test results, which the controller never sees. It observes only what the agent did
+\paragraph{Progress POMDP.} It observes only what the agent did
 since the previous decision point, which covers at most its last 10 turns. The agent is
 \emph{repeating itself} if one command or one failing output appears 3 or more times in that
 window, \emph{editing} if it changed any files, and \emph{idle} otherwise. The test result is
@@ -439,18 +438,13 @@ window, \emph{editing} if it changed any files, and \emph{idle} otherwise. The t
 \emph{none} if the agent ran no such command. Together with whether the agent has submitted,
 this gives 18 observations, whose three parts the model treats as independent given the state.
 
-\paragraph{Status POMDP.} Its hidden state $h = (d, q)$ pairs the task's difficulty $d \in
-\{\text{easy}, \text{hard}\}$, fixed during a run, with the status of the current attempt $q
-\in \{\text{solved}, \allowbreak \text{on track}, \allowbreak \text{stuck in its
-conversation}, \allowbreak \text{stuck with bad code}\}$. It observes whether the agent has
-submitted and whether its visible tests pass, with a third value when there are none. Each
-development point is labeled by what worked there: solved if stopping passes the hidden tests,
-and otherwise by the action that succeeded most often, so on track for \act{continue}, stuck in
-its conversation for \act{reset}, and stuck with bad code for \act{rollback} or either restart
-(ties go to the action that discards less work, and a point where every action fails counts as
-stuck with bad code). A task is hard if any of its points is not solved. These labels come from
-the outcomes we score, so a policy told the status would in part be told its own score, which
-is why the state-informed gain uses the progress POMDP.
+\paragraph{Status POMDP.} Its hidden state pairs the task's difficulty (easy or hard) with the
+status of the current attempt: solved, on track, stuck in its conversation, or stuck with bad
+code. It observes whether the agent has submitted and whether its visible tests pass. A
+development point is labeled solved if stopping there passes the hidden tests, and otherwise by
+the action that succeeded most often there (\act{continue} for on track, \act{reset} for stuck
+in its conversation, and the others for stuck with bad code). Because these labels come from
+the outcomes we score, the state-informed gain uses the progress POMDP.
 
 \paragraph{Fitting and solving.} We fit both models by counting on the development tasks:
 the prior over states, the transitions between decision points, the observation
@@ -471,17 +465,6 @@ Q(b, \act{continue}) = \sum_{o'} P(o' \mid b) \max_{a} Q_{\text{last}}(b'_{o'}, 
 \end{equation*}
 where $b'_{o'}$ is the updated belief and $\bar c_{\text{seg}}$ is the mean cost of
 continuing to the next decision point.
-
-\paragraph{Relation to EVPI.} The state-informed gain is modeled on the expected value of
-perfect information,
-\begin{equation*}
-\text{EVPI}(b) = \mathbb{E}_{h \sim b}\big[\max_a Q(h,a)\big]
-  - \max_a \mathbb{E}_{h \sim b}\big[Q(h,a)\big] \ge 0,
-\end{equation*}
-where $Q(h,a)$ is the expected reward of action $a$ in state $h$. EVPI cannot be negative,
-because a policy that knows the state can always copy the best policy that does not. Our gain
-is measured against always-continue instead and uses a $Q$ fitted from few tasks, so errors in
-that $Q$, and on a finite sample noise in the scored repeats, can make it negative.
 
 \paragraph{Tasks.}
 We drew SWE-rebench tasks from its 2026\_02 and 2026\_03 releases, keeping Python tasks that
@@ -576,26 +559,6 @@ redo it.
 \section{Stopping}
 \label{app:stopping}
 
-\begin{table}[H]
-\centering
-\caption{Reward gain over always-continue at our main compute price ($\lambda = 10$). The best
-runnable policy was picked from about 20 on the tasks it is scored on. Brackets are 95\%
-intervals.}
-\label{tab:voi}
-\small
-\begin{tabular}{@{}lccc@{}}
-\toprule
- & \multicolumn{3}{c}{Reward gain over always-continue} \\
-\cmidrule(l){2-4}
-Development set & State-informed & Best runnable & Agent's own stop \\
-\midrule
-SWE-rebench & $+0.033$ $[+0.019, +0.050]$ & $+0.010$ $[+0.007, +0.013]$ & $+0.010$ \\
-Pro 4k      & $+0.031$ $[+0.016, +0.047]$ & $+0.017$ $[+0.008, +0.028]$ & $-0.031$ \\
-Pro 32k     & $+0.048$ $[+0.031, +0.065]$ & $+0.020$ $[+0.010, +0.031]$ & $+0.013$ \\
-\bottomrule
-\end{tabular}
-\end{table}
-
 \begin{figure}[H]
 \centering
 \includegraphics[width=\figfull]{figures/roc.pdf}
@@ -610,10 +573,8 @@ before not-done ones, and the diagonal is random. Each AUC (Section~\ref{sec:sto
 \label{app:stopgrid}
 
 Left to stop on its own, the agent solved 17 of the 24 tasks in this run, against 22 in the
-checkpoint runs, and all five tasks that differ failed only in the new run (two-sided sign test
-$p \approx 0.06$). Grading ran afterwards on copies of the files that the agent never saw, so
-it cannot have caused this drop, which most likely reflects run-to-run variation at
-temperature 1.
+checkpoint runs (two-sided sign test $p \approx 0.06$). Grading used copies of the files that
+the agent never saw, so the drop most likely reflects run-to-run variation at temperature 1.
 
 \paragraph{Stopping rules.} Each fixed rule stops once one of three signals has held for $k+1$
 steps in a row, with $k \in \{0, 2, 5\}$, which gives 9 rules. The signals are that the visible
@@ -638,7 +599,8 @@ tests, saves cost without losing solves.}
 \begin{table}[H]
 \centering
 \caption{Stopping rules in the step-by-step run. Success change and saving are relative to the
-agent's own stop (0.708 success at \$0.0223 per task). Brackets are 95\% intervals.}
+agent's own stop (0.708 success at \$0.0223 per task). A share can exceed 1 because a rule,
+unlike the oracle, can also stop runs that are not yet solved. Brackets are 95\% intervals.}
 \label{tab:stopgrid}
 \small
 \setlength{\tabcolsep}{4pt}
@@ -656,15 +618,11 @@ Stop when visible tests pass & $-0.458$ $[-0.667, -0.250]$ & 0.0159 & 2.54 & 0.1
 \end{tabular}
 \end{table}
 
-A share above 1 is possible because a rule, unlike the oracle, can also stop runs that are not
-yet solved, which cost the visible-tests rule many solves.
-
 \subsection{Simulated verifier}
 \label{app:verifier}
 
-This exploratory simulation, not planned before the step-by-step run, asks how accurate a
-verifier must be for early stopping to pay (the Discussion gives the reasoning). The simulated
-verifier is called after a step, makes independent errors, and stops the agent the first time
+This exploratory simulation, planned after the step-by-step run, asks how accurate a verifier
+must be for early stopping to pay. The simulated verifier is called after a step, makes independent errors, and stops the agent the first time
 it reports that the task is done. Even if its calls cost nothing, it beats the agent's own stop
 at our main price ($\lambda = 10$) only if its false-positive rate per call is below about 1\%
 when called every step, or about 5\% when called every five steps, since each call is another
