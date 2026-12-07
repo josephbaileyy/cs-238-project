@@ -59,6 +59,7 @@ Cross-fit oracle = choose on 2 of 3 repeats, score on the third. It is slightly 
 |---|---|---|
 | λ units | at λ a policy pays at most $1/λ per extra expected solve | cost_frontier "Units of lambda" |
 | SWE-bench Pro 32k: always-continue vs stop/continue-only oracle at equal success | 0.917 / $0.0275 vs 0.917 / $0.0221 | cost_frontier §1 |
+| Fresh-repeat (cross-fit) oracle cost frontier, Figure 3 (added Dec 6) | same plans and reward as the hindsight frontier, chosen on 2 repeats and scored on the 3rd; lambda = 0 end 0.889 (Pro 32k) / 0.792 (SWE-rebench), equal to the headroom cross-fit values; never above the hindsight frontier; 20 / 8 distinct points | `results/cost_frontier/fresh_frontier.json`; `python -m policies.fresh_frontier` (asserts the hindsight frontier reproduces `results/cost_frontier/results.json`) |
 | Tasks done at the first decision point | 17 of 24 (rebench dev), 8 of 24 (Pro 4k), 13 of 24 (Pro 32k) | cost_frontier §2 |
 | Share of always-continue spend after the first done point | 28% (rebench dev), 16% (Pro 4k), 18% (Pro 32k) | cost_frontier §2 |
 | Continue samples from a done point that ended unsolved | 0 in every dataset | cost_frontier §2 |

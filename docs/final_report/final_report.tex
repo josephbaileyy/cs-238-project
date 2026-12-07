@@ -118,8 +118,7 @@ knowledge of progress is worth for recovery and for stopping separately.
 \begin{figure}[b]
 \centering
 \input{figures/timeline.tex}
-\caption{When the controller acts during a run, and how much of the agent's work each action
-keeps.}
+\caption{When the controller acts during a run, and what each action does. Here the agent submits at step 14, its last decision point.}
 \label{fig:timeline}
 \end{figure}
 
@@ -174,11 +173,12 @@ recovery policies must beat \emph{always-continue}, and stopping rules must beat
 \emph{agent's own stop}, which grades the agent's first submission or early exit. The
 \act{stop} action lets the controller end the run earlier, at a decision point. We compute the
 \emph{state-informed gain} twice, once letting the policy choose between continuing and the
-recovery actions and once between continuing and stopping. We also use two \emph{oracles} that
-see the hidden-test outcome of every action and pick, for each task, the best decision point
-and action. The \emph{in-sample oracle} picks on the same three repeats it is scored on, so it
-can profit from a lucky repeat. The \emph{cross-fit oracle} picks on two repeats and is scored
-on the third, which removes the luck but uses less data.
+recovery actions and once between continuing and stopping. We also use two \emph{oracles} to measure how much room there is for any recovery policy to
+improve. Both see the hidden-test result of every action and pick, for each task, the decision
+point and action that succeeded most often. The \emph{hindsight oracle} picks using all three
+repeats and is scored on those same repeats. It is an upper bound, but part of its gain can
+come from luck. The \emph{fresh-repeat oracle} picks using two repeats and is scored on the
+third, so a lucky pick is not rewarded, but its picks rest on fewer repeats.
 
 \begin{table}[h!]
 \centering
@@ -197,8 +197,8 @@ Agent's own stop & Whether the agent submitted or its run ended early & The bar 
 Fitted POMDP & A belief built from its observations & The policy a controller could deploy. \\
 State-informed policy & The true progress state & Its reward minus always-continue's is
   the state-informed gain. \\
-In-sample oracle & Hidden-test outcomes & Optimistic ceiling on recovery~\citep{zhang2026}. \\
-Cross-fit oracle & Hidden-test outcomes & Variant of the cross-repeat oracle
+Hindsight oracle & Hidden-test outcomes & Optimistic ceiling on recovery~\citep{zhang2026}. \\
+Fresh-repeat oracle & Hidden-test outcomes & Variant of the cross-repeat oracle
   of~\citet{jin2026}, holding out repeats. \\
 \bottomrule
 \end{tabular}
@@ -220,7 +220,12 @@ the main settings and notes which task-selection rules were not recorded.
 \section{Results}
 \label{sec:results}
 
-Table~\ref{tab:glance} gives the main gains for both decisions on the three development sets.
+Table~\ref{tab:glance} gives the main gains for both decisions on the three development sets. DeepSWE
+appears only in the recovery results. Its runs are long: an always-continue run costs \$0.227
+per task, more than twice the \$0.10 that a solve is worth at $\lambda = 10$. Continuing then
+costs more than it can gain, so the best stopping rule is to stop at the first decision point
+whatever the progress state, and the comparison cannot test whether the controller can tell
+when a task is solved. Recovery is scored at $\lambda = 0$, where cost does not count.
 
 \begin{table}[h!]
 \centering
@@ -248,11 +253,13 @@ Pro 32k     & $-0.028$ $[-0.083, +0.000]$ & $+0.048$ $[+0.031, +0.065]$ & $+0.02
 
 \subsection{At $\lambda = 0$, always continuing is hard to beat}
 
-At $\lambda = 0$, neither the fitted POMDPs nor the cross-fit oracle beats always-continue in
+At $\lambda = 0$, neither the fitted POMDPs nor the fresh-repeat oracle beats always-continue in
 success by a detectable margin (Table~\ref{tab:main} and Figure~\ref{fig:oracle} in the
-appendix). The cross-fit oracle's gains on the development sets lie between $-0.028$ and
-$+0.028$. The in-sample oracle gains 0.014 to 0.083, so much of its advantage likely comes
-from lucky repeats. On the held-out sets, the largest gain came from always choosing
+appendix). The fresh-repeat oracle's gains on the development sets lie between $-0.028$ and
+$+0.028$. The hindsight oracle gains 0.014 to 0.083, so much of its advantage likely comes
+from lucky repeats. Removing that luck does not remove its ability to save compute, though:
+once compute has a cost, the fresh-repeat oracle still reaches much higher success than the
+POMDPs at the same cost (Figure~\ref{fig:frontier}). On the held-out sets, the largest gain came from always choosing
 \act{restart\_full} on SWE-rebench: 0.259 against 0.111 for always-continue, a gain of
 $+0.148$ whose interval $[+0.000, +0.370]$ reaches zero and which comes from 2 of 9 tasks.
 The frozen status POMDP did not choose this action because it was rarely the best action on
@@ -268,8 +275,7 @@ say which change mattered.
 \begin{figure}[!htb]
 \centering
 \includegraphics[width=\fignarrow]{figures/state_action_simple.pdf}
-\caption{How often each action succeeded from each progress state on Pro 32k. Hatched cells
-have fewer than 5 points.}
+\caption{Success rate of each action from each progress state on Pro 32k, where $n$ is the number of decision points. Within each step budget, \act{continue} (outlined) is highest from every state with at least 5 points.}
 \label{fig:state}
 \end{figure}
 
@@ -305,8 +311,7 @@ only on Pro 4k, where four runs ended early and continuing them raised success f
 \begin{figure}[h!]
 \centering
 \includegraphics[width=\figfull]{figures/frontier_simple.pdf}
-\caption{Success against cost per task on Pro 32k (left) and SWE-rebench (right). Each POMDP
-line follows the policy as $\lambda$ changes.}
+\caption{Success against cost per task on Pro 32k (left) and SWE-rebench (right). Each line follows one policy as the cost weight $\lambda$ grows, from the top right toward the bottom left. The oracles choose by reward at each $\lambda$.}
 \label{fig:frontier}
 \end{figure}
 
@@ -505,7 +510,7 @@ no action ever succeeded.}
 \toprule
  & & Always- & Both & \multicolumn{2}{c}{Oracle} & All-fail \\
 \cmidrule(lr){5-6}
-Dataset & Tasks & continue & POMDPs & in-sample & cross-fit & points \\
+Dataset & Tasks & continue & POMDPs & hindsight & fresh-repeat & points \\
 \midrule
 SWE-rebench dev        & 24 & 0.792 & 0.778 & 0.819 & 0.792 & 9 of 42 \\
 SWE-rebench held-out   & 9  & 0.111 & 0.111 & 0.259 & 0.222 & 13 of 17 \\
@@ -666,8 +671,7 @@ one agent step, so a useful verifier must also be cheap.
 \begin{figure}[H]
 \centering
 \includegraphics[width=\figapp]{figures/headroom_simple.pdf}
-\caption{Gain in success of the in-sample and cross-fit oracles over always-continue at
-$\lambda = 0$, with 95\% intervals.}
+\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue at $\lambda = 0$, with 95\% intervals. Task counts are in parentheses. DeepSWE is set apart because its step cap, decision points, and branch length were doubled.}
 \label{fig:oracle}
 \end{figure}
 
