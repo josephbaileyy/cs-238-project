@@ -182,24 +182,22 @@ third, so a lucky pick is not rewarded, but its picks rest on fewer repeats.
 
 \begin{table}[h!]
 \centering
-\caption{The policies we compare. Of these, only always-continue, the agent's own stop, and
-the fitted POMDP can run without hidden-test results.}
+\caption{The policies we compare. Only the first three can run without hidden-test results.}
 \label{tab:policies}
 \small
 \begin{tabular}{@{}L{\pcolA}L{\pcolB}L{\pcolC}@{}}
 \toprule
 Policy & What it sees & Role \\
 \midrule
-Always-continue & Nothing & Baseline for recovery and for the state-informed gain. Always
-  lets the agent keep working. Rejects a submission once (Section~\ref{sec:problem}). \\
-Agent's own stop & Whether the agent submitted or its run ended early & The bar a runnable
-  stopping rule must beat. \\
-Fitted POMDP & A belief built from its observations & The policy a controller could deploy. \\
+Always-continue & Nothing & Baseline for recovery. Always lets the agent keep working. \\
+Agent's own stop & When the agent submits or exits early & Baseline for stopping. \\
+Fitted POMDPs & What the agent did and its test results & Runnable controllers, fitted on the
+  development tasks. \\
 State-informed policy & The true progress state & Its reward minus always-continue's is
   the state-informed gain. \\
 Hindsight oracle & Hidden-test outcomes & Optimistic ceiling on recovery~\citep{zhang2026}. \\
-Fresh-repeat oracle & Hidden-test outcomes & Variant of the cross-repeat oracle
-  of~\citet{jin2026}, holding out repeats. \\
+Fresh-repeat oracle & Hidden-test outcomes & Estimate without lucky repeats. Adapts the oracle
+  of~\citet{jin2026} by holding out a repeat. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -229,24 +227,23 @@ when a task is solved. Recovery is scored at $\lambda = 0$, where cost does not 
 
 \begin{table}[h!]
 \centering
-\caption{Gain per task over always-continue. The best runnable policy was chosen on the same
-tasks it is scored on.}
+\caption{Gain per task over always-continue, with 95\% intervals below. Runnable policies do not
+see the hidden tests, and the best one was chosen on the tasks it is scored on.}
 \label{tab:glance}
 \small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lcccc@{}}
+\setlength{\tabcolsep}{5pt}
+\newcommand{\ci}[1]{{\scriptsize $[#1]$}}
+\begin{tabular}{@{}llccc@{}}
 \toprule
- & Recovery, $\lambda = 0$ & \multicolumn{3}{c}{Stopping, $\lambda = 10$} \\
- & (change in success) & \multicolumn{3}{c}{(change in reward)} \\
-\cmidrule(lr){2-2}\cmidrule(l){3-5}
-Development set & State-informed & State-informed & Best runnable & Agent's own stop \\
+Decision & Policy & SWE-rebench & Pro 4k & Pro 32k \\
 \midrule
-SWE-rebench & $-0.014$ $[-0.042, +0.000]$ & $+0.033$ $[+0.019, +0.050]$ & $+0.010$ &
-  $+0.010$ \\
-Pro 4k      & $-0.028$ $[-0.111, +0.028]$ & $+0.031$ $[+0.016, +0.047]$ & $+0.017$ &
-  $-0.031$ \\
-Pro 32k     & $-0.028$ $[-0.083, +0.000]$ & $+0.048$ $[+0.031, +0.065]$ & $+0.020$ &
-  $+0.013$ \\
+Recovery: change in & State-informed & $-0.014$ & $-0.028$ & $-0.028$ \\
+success at $\lambda = 0$ & & \ci{-0.042, +0.000} & \ci{-0.111, +0.028} & \ci{-0.083, +0.000} \\
+\midrule
+Stopping: change in & State-informed & $+0.033$ & $+0.031$ & $+0.048$ \\
+reward at $\lambda = 10$ & & \ci{+0.019, +0.050} & \ci{+0.016, +0.047} & \ci{+0.031, +0.065} \\
+ & Best runnable & $+0.010$ & $+0.017$ & $+0.020$ \\
+ & Agent's own stop & $+0.010$ & $-0.031$ & $+0.013$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -330,7 +327,7 @@ $\lambda = 10$ the threshold is above the base rate of done points on every set:
 \small
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Development set & $s_N$ & $\bar c$ & $p^*$ at $\lambda = 10$ & Base rate of done \\
+Development set & Success if continued, $s_N$ & Cost left, $\bar c$ & Threshold $p^*$ & Base rate of done \\
 \midrule
 SWE-rebench & 0.22 & \$0.0075 & 0.66 & 0.61 \\
 Pro 4k & 0.43 & \$0.0099 & 0.77 & 0.40 \\
@@ -502,39 +499,42 @@ the harder DeepSWE tasks we doubled every length, using a 60-step cap, decision 
 
 \begin{table}[H]
 \centering
-\caption{Success at $\lambda = 0$ on every dataset. All-fail points are decision points where
-no action ever succeeded.}
+\caption{Success at $\lambda = 0$. The two POMDPs score the same as always-continue or lower.
+The hindsight oracle does better, but its edge shrinks or vanishes when it is scored on a fresh
+repeat. An all-fail point is a decision point where no action ever succeeded.}
 \label{tab:main}
 \small
 \begin{tabular}{@{}lrccccc@{}}
 \toprule
- & & Always- & Both & \multicolumn{2}{c}{Oracle} & All-fail \\
+ & & & & \multicolumn{2}{c}{Oracle} & \\
 \cmidrule(lr){5-6}
-Dataset & Tasks & continue & POMDPs & hindsight & fresh-repeat & points \\
+Dataset & Tasks & Always-continue & POMDPs & Hindsight & Fresh-repeat & All-fail points \\
 \midrule
-SWE-rebench dev        & 24 & 0.792 & 0.778 & 0.819 & 0.792 & 9 of 42 \\
-SWE-rebench held-out   & 9  & 0.111 & 0.111 & 0.259 & 0.222 & 13 of 17 \\
-SWE-bench Pro dev, 4k  & 24 & 0.597 & 0.597 & 0.681 & 0.625 & 14 of 45 \\
-SWE-bench Pro dev, 32k & 24 & 0.917 & 0.917 & 0.931 & 0.889 & 4 of 46 \\
-SWE-bench Pro held-out & 5  & 0.800 & 0.800 & 0.800 & 0.800 & 1 of 9 \\
-DeepSWE                & 20 & 0.433 & 0.433 & 0.567 & 0.433 & -- \\
+SWE-rebench          & 24 & 0.792 & 0.778 & 0.819 & 0.792 & 9 of 42 \\
+SWE-rebench held-out & 9  & 0.111 & 0.111 & 0.259 & 0.222 & 13 of 17 \\
+Pro 4k               & 24 & 0.597 & 0.597 & 0.681 & 0.625 & 14 of 45 \\
+Pro 32k              & 24 & 0.917 & 0.917 & 0.931 & 0.889 & 4 of 46 \\
+Pro held-out         & 5  & 0.800 & 0.800 & 0.800 & 0.800 & 1 of 9 \\
+DeepSWE              & 20 & 0.433 & 0.433 & 0.567 & 0.433 & 16 of 39 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{table}[H]
 \centering
-\caption{How much more often continuing succeeds than each recovery action from the same
-decision points, excluding DeepSWE.}
+\caption{How much more often continuing succeeds than each recovery action, from the same
+decision points and with the same steps for both. Continuing does better in every cell, and
+by least against \act{reset}, which keeps the files. Brackets are 95\% intervals. DeepSWE is
+excluded.}
 \label{tab:struct}
 \small
-\begin{tabular}{@{}llcc@{}}
+\begin{tabular}{@{}lllcc@{}}
 \toprule
-Comparison & Steps & Done points & Not-done points \\
+Recovery action & What it keeps & Steps each & At done points & At not-done points \\
 \midrule
-continue $-$ reset    & 10 each & $+0.015$ $[+0.000, +0.034]$ & $+0.085$ $[+0.019, +0.150]$ \\
-continue $-$ restart  & 10 each & $+0.383$ $[+0.282, +0.491]$ & $+0.202$ $[+0.088, +0.320]$ \\
-continue to end $-$ restart\_full & equal & $+0.583$ $[+0.472, +0.719]$ & $+0.344$
+\act{reset}         & The files & 10 & $+0.015$ $[+0.000, +0.034]$ & $+0.085$ $[+0.019, +0.150]$ \\
+\act{restart}       & Nothing   & 10 & $+0.383$ $[+0.282, +0.491]$ & $+0.202$ $[+0.088, +0.320]$ \\
+\act{restart\_full} & Nothing   & To step 30 & $+0.583$ $[+0.472, +0.719]$ & $+0.344$
   $[+0.106, +0.570]$ \\
 \bottomrule
 \end{tabular}
@@ -542,15 +542,19 @@ continue to end $-$ restart\_full & equal & $+0.583$ $[+0.472, +0.719]$ & $+0.34
 
 \begin{table}[H]
 \centering
-\caption{Gain from stopping over always-continue at $\lambda = 10$, and how well the
-controller's signals detect a solved task.}
+\caption{Stopping at $\lambda = 10$. Knowing the true progress state gains reward on every
+set. The best runnable policy, picked from about 20 on the tasks it is scored on, gets only
+part of that gain. AUC is the chance that a random done point scores above a random not-done
+point (0.5 is guessing). Brackets are 95\% intervals.}
 \label{tab:voi}
 \small
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
- & State- & Best runnable & Agent's & AUC, all & AUC, visible \\
- & informed & (in sample) & own stop & signals & tests \\
+ & \multicolumn{3}{c}{Reward gain over always-continue} & \multicolumn{2}{c}{AUC for done points} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+Development & State- & Best & Agent's & All & Visible \\
+set & informed & runnable & own stop & signals & tests \\
 \midrule
 SWE-rebench & $+0.033$ $[+0.019, +0.050]$ & $+0.010$ $[+0.007, +0.013]$ & $+0.010$ & 0.44
   & 0.43 \\
@@ -628,19 +632,20 @@ with seed 238.
 
 \begin{table}[H]
 \centering
-\caption{Stopping rules on the step-by-step run, where the agent's own stop had 0.708 success
-at \$0.0223 per task.}
+\caption{Stopping rules on the step-by-step run of the 24 Pro development tasks. Success change
+and saving are relative to the agent's own stop (0.708 success at \$0.0223 per task). Every runnable rule loses
+solves, and none beats the agent's own stop in reward. Brackets are 95\% intervals.}
 \label{tab:stopgrid}
 \small
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
 & Success & Saving & Share of & Reward \\
-Policy & change & (\$/task) & oracle's saving & at $\lambda = 10$ \\
+Policy & change & (\$ per task) & oracle's saving & at $\lambda = 10$ \\
 \midrule
 Agent's own stop & -- & -- & -- & 0.485 \\
-Oracle (stop at first solved step) & $+0.000$ & 0.0062 & 1.00 & 0.548 \\
-Best rule, chosen leave-one-task-out & $-0.042$ $[-0.125, +0.000]$ & 0.0005 & 0.08 & 0.449 \\
+Oracle: stop at first solved step & $+0.000$ & 0.0062 & 1.00 & 0.548 \\
+Rule chosen on the other 23 tasks & $-0.042$ $[-0.125, +0.000]$ & 0.0005 & 0.08 & 0.449 \\
 Stopping POMDP & $-0.125$ $[-0.250, +0.000]$ & 0.0052 & 0.84 & 0.412 \\
 Stop when visible tests pass & $-0.458$ $[-0.667, -0.250]$ & 0.0159 & 2.54 & 0.185 \\
 \bottomrule

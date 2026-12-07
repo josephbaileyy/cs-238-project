@@ -86,6 +86,7 @@ All-fail decision point: every action fails the held-out tests on every repeat. 
 | Fact | Value | Source |
 |---|---|---|
 | SWE-rebench dev: all-fail decision points / tasks | 9 of 42 (0.214) / 4 of 24 (0.167) | headroom §5 |
+| DeepSWE: all-fail decision points / tasks (added Dec 6) | 16 of 39 / 6 of 20 | `results/deepswe/analysis/results.json` `all_fail` |
 | SWE-rebench held-out: same | 13 of 17 (0.765) / 6 of 9 (0.667) | headroom §5 |
 | SWE-bench Pro 4k: same | 14 of 45 (0.311) / 6 of 24 (0.250) | headroom §5 |
 | SWE-bench Pro 32k: same | 4 of 46 (0.087) / 1 of 24 (0.042) | headroom §5 |
