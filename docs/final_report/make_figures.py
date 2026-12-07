@@ -3,8 +3,8 @@ AI-generated (Claude).
 
     ~/.cache/cs238/venvs/harness/bin/python docs/final_report/make_figures.py
 
-Writes the four figures final_report.tex includes, docs/final_report/figures/
-{state_action,frontier,headroom}_simple.pdf and roc.pdf, each exactly as wide as it prints in the paper
+Writes the five figures final_report.tex includes, docs/final_report/figures/
+{state_action,frontier,headroom}_simple.pdf, roc.pdf and stopgrid.pdf, each exactly as wide as it prints in the paper
 (\fignarrow, \figfull, \figapp times the 5.5 in text width), so LaTeX includes it at 1:1 scale. Reads:
   results/headroom/results.json                 fig. headroom (five datasets)
   results/deepswe/analysis/results.json         fig. headroom (DeepSWE row; same code, `python -m policies.deepswe`)
@@ -13,6 +13,8 @@ Writes the four figures final_report.tex includes, docs/final_report/figures/
   results/structure/results.json                fig. state_action (equal step budget; policies/structure.py)
   results/voi/roc_points.json                   fig. roc (per-point done scores; `python -m policies.voi_roc`, needs runs/)
   results/voi/results.json                      fig. roc (AUCs and intervals, checked against the points)
+  results/stopgrid/results.json                 fig. stopgrid (step-by-step stopping rules; `python -m policies.stopgrid`,
+                                                checked against Table C.1)
 Each figure's numbers are printed to stdout so they can be checked against FACTS.md. After saving, a
 check fails loudly if the PDF would be scaled in the paper or if any text would not print at 7 to 7.5 pt.
 Dec 4: the *_simple figures (first made outside this script, commit 9c37f0f) are now made here.
@@ -23,6 +25,7 @@ the paper's names: hindsight / fresh-repeat oracle, Pro 4k / Pro 32k, italic act
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -53,7 +56,8 @@ def _macro(m: str, default: float | None = None) -> float:
 PRINT_IN = {"state_action_simple": _macro("fignarrow") * TEXTWIDTH,
             "frontier_simple": _macro("figfull", 1.0) * TEXTWIDTH,   # side-by-side panels, full text width
             "headroom_simple": _macro("figapp") * TEXTWIDTH,
-            "roc": _macro("figfull", 1.0) * TEXTWIDTH}                # three panels, full text width
+            "roc": _macro("figfull", 1.0) * TEXTWIDTH,                # three panels, full text width
+            "stopgrid": _macro("figapp") * TEXTWIDTH}
 MIN_PT, MAX_PT = 7.0, 7.5     # every printed text size: 7.5 pt labels, 7 pt ticks, legends, notes
 MAX_SCALE_DEV = 0.01          # the PDF must print within 1% of its own size
 
@@ -453,8 +457,131 @@ def fig_roc() -> list[Path]:
     return save(fig, "roc")
 
 
+# --- e. step-by-step stopping rules (Appendix C) ----------------------------------------------
+
+# Success against cost per task on the STOPGRID run (policies/stopgrid.py), with the line of equal reward at
+# lambda = 10 through the agent's own stop. Every point is checked against Table C.1 (tab:stopgrid) as printed.
+STOP_LAM = 10.0
+STOP_FIXED = {"marker": "o", "ms": 3.6, "color": GRAY, "mfc": "none", "mec": GRAY, "mew": 0.8}
+# (results key, label, marker, size, colour, filled, zorder)
+STOP_POINTS = (("plain_agent", "agent's own stop", "^", 5.5, INK, False, 6),
+               ("oracle_stop", "oracle: stop at first solved step", "o", 5.0, BLUE, True, 7),
+               ("primary_loto_rule", "rule chosen on the other 23 tasks", "s", 4.2, INK, True, 6),
+               ("pomdp_at_lam_main", "stopping POMDP", "o", 5.0, GREEN, True, 6))
+# Table C.1 row label -> results key; the agent's own stop has only a reward in the table
+STOP_TABLE = {"Agent's own stop": "plain_agent", "Oracle: stop at first solved step": "oracle_stop",
+              "Rule chosen on the other 23 tasks": "primary_loto_rule", "Stopping POMDP": "pomdp_at_lam_main",
+              "Stop when visible tests pass": "visible-pass (k=0)"}
+
+
+def _table_rows(label: str) -> dict[str, list[str]]:
+    """Cells of the tabular in the table with this label, keyed by the first cell, as printed in the .tex."""
+    m = re.search(r"\\label\{%s\}.*?\\midrule(.*?)\\bottomrule" % re.escape(label), _TEX, re.S)
+    assert m, f"final_report.tex has no table {label}"
+    rows = {}
+    for line in m.group(1).split(r"\\"):
+        cells = [c.strip() for c in line.split("&")]
+        if len(cells) > 1:
+            rows[cells[0]] = cells[1:]
+    return rows
+
+
+def _num(cell: str) -> float:
+    return float(re.match(r"\$?([+-]?[\d.]+)", cell).group(1))
+
+
+def fig_stopgrid() -> list[Path]:
+    R = load("results/stopgrid/results.json")
+    sweep = R["lambda_sweep"][f"{STOP_LAM:.1f}"]
+    base = R["plain_agent"]
+    s0, c0 = base["success"], base["cost_usd"]
+    # (success, cost per task, reward at lambda) for every policy; success change and saving are against the
+    # agent's own stop, as in results.json and the table
+    pt = {"plain_agent": (s0, c0), "oracle_stop": (R["oracle_stop"]["success"], R["oracle_stop"]["cost_usd"])}
+    for k in ("primary_loto_rule", "pomdp_at_lam_main"):
+        pt[k] = (s0 + R[k]["success_diff"][0], c0 - R[k]["saving_usd"])
+    for k, r in R["rules"].items():
+        pt[k] = (s0 + r["success_diff"][0], c0 - r["saving_usd"])
+    sweep_name = {"plain_agent": "plain agent", "oracle_stop": "oracle stop (first solved)",
+                  "primary_loto_rule": "rule chosen leave-one-task-out",
+                  "pomdp_at_lam_main": "stopping POMDP (leave-one-task-out)", **{k: f"rule {k}" for k in R["rules"]}}
+    reward = {}
+    for k, (s, c) in pt.items():
+        reward[k] = s - STOP_LAM * c
+        assert abs(reward[k] - sweep[sweep_name[k]]) < 1e-9, (k, reward[k], sweep[sweep_name[k]])
+    assert len(R["rules"]) == 9 and R["describe"]["n"] == R["n_tasks"] == 24
+    assert abs(R["oracle_saving_usd"] - (c0 - pt["oracle_stop"][1])) < 1e-12
+
+    # Table C.1 as printed: caption baseline, then success change, saving, share of the oracle's saving, reward
+    cap = re.search(r"\\caption\{([^}]*)\}\s*\\label\{tab:stopgrid\}", _TEX)
+    assert cap and f"{s0:.3f} success at \\${c0:.4f} per task" in cap.group(1), "Table C.1 caption baseline"
+    rows = _table_rows("tab:stopgrid")
+    assert set(rows) == set(STOP_TABLE), sorted(rows)
+    osave = c0 - pt["oracle_stop"][1]
+    for lab, k in STOP_TABLE.items():
+        dsucc, saving, share, rew = rows[lab]
+        assert rew == f"{reward[k]:.3f}", (lab, rew, reward[k])
+        if k == "plain_agent":
+            assert dsucc == saving == share == "--", lab
+            continue
+        s, c = pt[k]
+        assert abs(_num(dsucc) - (s - s0)) < 5e-4, (lab, dsucc, s - s0)
+        assert saving == f"{c0 - c:.4f}", (lab, saving, c0 - c)
+        assert share == f"{(c0 - c) / osave:.2f}", (lab, share, (c0 - c) / osave)
+        if k in R["rules"] or k in ("primary_loto_rule", "pomdp_at_lam_main"):
+            src = R["rules"][k] if k in R["rules"] else R[k]
+            lo, hi = src["success_diff"][1:]
+            assert f"[{lo:+.3f}, {hi:+.3f}]" in dsucc, (lab, dsucc, lo, hi)
+            assert abs(src["capture"] - (c0 - c) / osave) < 1e-9, (lab, src["capture"])
+    # the caption's claims: the oracle loses nothing; every runnable policy loses solves; above the line = beats
+    assert pt["oracle_stop"][0] == s0 and pt["oracle_stop"][1] < c0
+    assert all(pt[k][0] < s0 for k in pt if k not in ("plain_agent", "oracle_stop")), "a runnable rule lost nothing"
+    above = sorted(k for k in pt if k != "plain_agent" and reward[k] > reward["plain_agent"])
+    assert above == ["oracle_stop"], above
+
+    print(f"stopgrid: lambda {STOP_LAM:g}, policy: success, cost per task, reward "
+          f"(line of equal reward: success = {reward['plain_agent']:.3f} + {STOP_LAM:g} x cost)")
+    for k, (s, c) in pt.items():
+        print(f"  {k}: {s:.3f}, ${c:.4f}, {reward[k]:.3f}")
+
+    fig, ax = plt.subplots(figsize=(PRINT_IN["stopgrid"], 2.15))
+    fig.subplots_adjust(left=0.135, right=0.985, top=0.975, bottom=0.165)
+    xlim, ylim = (0.004, 0.024), (0.2, 0.75)
+    ax.set_xlim(*xlim)
+    ax.set_ylim(*ylim)
+    line = lambda x: reward["plain_agent"] + STOP_LAM * x   # noqa: E731
+    ax.plot(xlim, [line(x) for x in xlim], color=INK2, lw=0.8, ls=(0, (4, 2)), zorder=2)
+    # the label sits on the line, rotated to its printed slope (axes limits and figure size are fixed above)
+    (x0, y0), (x1, y1) = ax.transData.transform([(xlim[0], line(xlim[0])), (xlim[1], line(xlim[1]))])
+    ax.text(0.0072, line(0.0072), r"equal reward at $\lambda = %g$" % STOP_LAM, rotation=math.degrees(
+        math.atan2(y1 - y0, x1 - x0)), rotation_mode="anchor", ha="left", va="bottom", fontsize=7, color=INK2,
+        transform=offset_copy(ax.transData, fig=fig, y=1.5, units="points"))
+    for k in R["rules"]:
+        ax.plot(pt[k][1], pt[k][0], ls="", zorder=4, **STOP_FIXED)
+    for k, _, mk, ms, col, filled, z in STOP_POINTS:
+        ax.plot(pt[k][1], pt[k][0], mk, ms=ms, zorder=z, **_mark(col, filled))
+    # the two visible-pass rules (k = 0 is Table C.1's last row, k = 2 waits two more steps) share a label
+    vp = [pt[f"visible-pass (k={k})"] for k in (0, 2)]
+    assert vp[0][0] == vp[1][0]
+    ax.annotate("stop when visible\ntests pass", ((vp[0][1] + vp[1][1]) / 2, vp[0][0]), xytext=(0, 5),
+                textcoords="offset points", ha="center", va="bottom", fontsize=7, color=INK2, linespacing=1.0)
+    ax.xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.005))
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:g}"))
+    ax.yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.1))
+    ax.set_xlabel("cost per task (USD)", labelpad=2)
+    ax.set_ylabel("success rate (hidden tests)")
+    grid(ax)
+    handles = [Line2D([], [], marker=mk, ls="", ms=ms, label=lab, **_mark(col, f))
+               for _, lab, mk, ms, col, f, _ in STOP_POINTS]
+    handles.append(Line2D([], [], ls="", label="fixed rules (9)", **STOP_FIXED))
+    ax.legend(handles=handles, loc="lower right", frameon=True, framealpha=1.0, edgecolor="none",
+              facecolor=SURFACE, handlelength=1.0, handletextpad=0.4, labelspacing=0.3, borderpad=0.2,
+              borderaxespad=0.3)
+    return save(fig, "stopgrid")
+
+
 def main() -> None:
-    for f in (fig_state_action, fig_frontier, fig_headroom, fig_roc):
+    for f in (fig_state_action, fig_frontier, fig_headroom, fig_roc, fig_stopgrid):
         for p in f():
             print("wrote", p.relative_to(REPO))
 

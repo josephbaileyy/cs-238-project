@@ -245,7 +245,7 @@ Pre-registered in `docs/STOPGRID_PLAN.md` (analysis code committed Nov 30, befor
 | Success change of every runnable stopping policy vs the plain agent | all lose: 9 fixed rules -0.042 to -0.458; leave-one-task-out rule -0.042; stopping POMDP -0.125 (so none gets the oracle's saving without losing success) | `results/stopgrid/results.json` `rules`, `primary_loto_rule`, `pomdp_at_lam_main` (checked Dec 3) |
 | Which stopping policies beat the plain agent's reward, by λ (excluding oracle, perfect verifier, hindsight) | none at λ = 0, 1, 3, 10; at λ = 30 the stopping POMDP and 6 of 9 fixed rules; at λ = 100 all 9 fixed rules, the leave-one-task-out rule and the POMDP | `results/stopgrid/results.json` `lambda_sweep` (checked Dec 3) |
 | Oracle stop saving vs plain agent | $0.0062 per task (0.0223 − 0.0161); capture 1.00 by definition | "Stopping rules vs plain agent" |
-| Stopping POMDP (leave-one-task-out), λ = 10: saving | $0.0052 per task; capture 0.835 (report: 0.84, 84%) | "Stopping rules vs plain agent" table |
+| Stopping POMDP (leave-one-task-out), λ = 10: saving | $0.0052 per task; capture 0.835 (0.8348 in results.json, so report 0.83, 83%; Dec 7: was printed 0.84 by rounding 0.835) | "Stopping rules vs plain agent" table, `results/stopgrid/results.json` `pomdp_at_lam_main.capture` |
 | Stop when visible tests pass, k = 0 | success -0.458 [-0.667, -0.250]; saving $0.0159 per task; capture 2.536 (report: 2.54) | "Stopping rules vs plain agent" table |
 | Reward at λ = 10: rule chosen leave-one-task-out / oracle stop (first solved) | 0.449 / 0.548 | "Reward by λ" |
 
