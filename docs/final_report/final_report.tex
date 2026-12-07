@@ -429,53 +429,42 @@ which is part of the experiment rather than assistance.
 \section{Methods}
 \label{app:methods}
 
-\paragraph{Progress labels.} Section~\ref{sec:problem} defines the four labels. We compute them
-from the hidden-test results at each decision point, so the controller never sees them.
+\paragraph{Progress POMDP.} Its hidden states (Section~\ref{sec:problem}) come from the
+hidden-test results, which the controller never sees. It observes only what the agent did
+since the previous decision point, which covers at most its last 10 turns. The agent is
+\emph{repeating itself} if one command or one failing output appears 3 or more times in that
+window, \emph{editing} if it changed any files, and \emph{idle} otherwise. The test result is
+\emph{failed} if the agent's last test or build command, such as \texttt{pytest} or
+\texttt{go test}, exited non-zero or printed a failure, \emph{passed} if it did not, and
+\emph{none} if the agent ran no such command. Together with whether the agent has submitted,
+this gives 18 observations, whose three parts the model treats as independent given the state.
 
-\paragraph{Observations.}
-The progress POMDP sees only what the agent did since the previous decision point, which covers
-at most its last 10 turns. We call the agent \emph{repeating itself} if one command or one
-failing output appears 3 or more times in that window, \emph{editing} if it changed any files,
-and \emph{idle} otherwise. The test result is \emph{failed} if the agent's last test or build
-command, such as \texttt{pytest} or \texttt{go test}, exited non-zero or printed a failure,
-\emph{passed} if it did not, and \emph{none} if the agent ran no such command. Together with
-whether the agent has submitted, this gives 18 observations, whose three parts the model treats
-as independent given the state. Repeating never occurred at a decision point, and on
-SWE-rebench the agent was always editing.
-
-\paragraph{Status POMDP.} The status POMDP is the model we froze before collecting the
-held-out sets. Its hidden state $h = (d, q)$ pairs the task's difficulty $d \in
-\{\text{easy}, \text{hard}\}$, which stays fixed during a run, with the status of the
-current attempt $q \in \{\text{solved}, \allowbreak \text{on track}, \allowbreak \text{stuck
-in its conversation}, \allowbreak \text{stuck with bad code}\}$. It observes only whether the
-agent has submitted and whether its visible tests pass, with a third value for tasks that
-have no visible tests. Because we ran every action from every training point, we could label
-each point by what actually worked there. A point is solved if stopping there passes the
-hidden tests. Otherwise it is named after the action that succeeded most often, so it is on
-track if that action is \act{continue}, stuck in its conversation if it is \act{reset}, and
-stuck with bad code if it is \act{rollback}, \act{restart}, or \act{restart\_full}. When
-actions tie, the label goes to the one that discards less work, and a point where every
-action fails counts as stuck with bad code. A task is hard if any of its decision points is
-not solved. Because these labels are built from the same outcomes the policies are scored on,
-a policy told the status would in part be told its own score, so we use the progress POMDP
-for the state-informed gain.
+\paragraph{Status POMDP.} Its hidden state $h = (d, q)$ pairs the task's difficulty $d \in
+\{\text{easy}, \text{hard}\}$, fixed during a run, with the status of the current attempt $q
+\in \{\text{solved}, \allowbreak \text{on track}, \allowbreak \text{stuck in its
+conversation}, \allowbreak \text{stuck with bad code}\}$. It observes whether the agent has
+submitted and whether its visible tests pass, with a third value when there are none. Each
+development point is labeled by what worked there: solved if stopping passes the hidden tests,
+and otherwise by the action that succeeded most often, so on track for \act{continue}, stuck in
+its conversation for \act{reset}, and stuck with bad code for \act{rollback} or either restart
+(ties go to the action that discards less work, and a point where every action fails counts as
+stuck with bad code). A task is hard if any of its points is not solved. These labels come from
+the outcomes we score, so a policy told the status would in part be told its own score, which
+is why the state-informed gain uses the progress POMDP.
 
 \paragraph{Fitting and solving.} We fit both models by counting on the development tasks:
 the prior over states, the transitions between decision points, the observation
-probabilities, and the success rate of each action from each state. With so few tasks many
-counts are small, so we add $\alpha$ to every count ($\alpha = 1.0$ for the status POMDP
-and $0.5$ for the progress POMDP) and shrink sparse estimates toward a pooled value. In the
-status POMDP, cells for one difficulty level are shrunk toward their value over both
-levels, and in the progress POMDP, success rates at the first and later decision points are
-shrunk toward the state's overall rate. Let $T(h' \mid h)$ be the probability of reaching
-state $h'$ at the next decision point after \act{continue}, $O(o \mid h)$ the probability of
-observing $o$ in state $h$, and $\bar c_a$ the mean cost of action $a$. Every action other
-than \act{continue} ends the controller's role, so its value under belief $b$ is its
-expected success minus its expected cost, $Q_{\text{last}}(b, a) = \sum_h b(h)\,
-P(\text{pass} \mid h, a) - \lambda \bar c_a$. After \act{continue}, the controller updates
-its belief by Bayes' rule, $b'(h') \propto O(o' \mid h') \sum_h T(h' \mid h)\, b(h)$.
-Because at most one decision point remains after the first, backward induction needs to look
-just two levels deep and is exact:
+probabilities, and the success rate of each action from each state. Because many counts are
+small, we add $\alpha$ to every count ($\alpha = 1.0$ for the status POMDP and $0.5$ for the
+progress POMDP) and shrink sparse estimates toward a pooled value, over both difficulty levels
+in the status POMDP and over decision points in the progress POMDP. Let $T(h' \mid h)$ be the
+probability of reaching state $h'$ at the next decision point after \act{continue}, $O(o \mid
+h)$ the probability of observing $o$ in state $h$, and $\bar c_a$ the mean cost of action $a$.
+Every action other than \act{continue} is final, so its value under belief $b$ is
+$Q_{\text{last}}(b, a) = \sum_h b(h)\, P(\text{pass} \mid h, a) - \lambda \bar c_a$. After
+\act{continue}, the belief updates by Bayes' rule, $b'(h') \propto O(o' \mid h') \sum_h T(h'
+\mid h)\, b(h)$. At most one decision point remains after the first, so backward induction two
+levels deep is exact:
 \begin{equation*}
 Q(b, \act{continue}) = \sum_{o'} P(o' \mid b) \max_{a} Q_{\text{last}}(b'_{o'}, a)
   - \lambda \bar c_{\text{seg}},
@@ -484,18 +473,15 @@ where $b'_{o'}$ is the updated belief and $\bar c_{\text{seg}}$ is the mean cost
 continuing to the next decision point.
 
 \paragraph{Relation to EVPI.} The state-informed gain is modeled on the expected value of
-perfect information. For a terminal choice under belief $b$ over hidden states $h$,
+perfect information,
 \begin{equation*}
 \text{EVPI}(b) = \mathbb{E}_{h \sim b}\big[\max_a Q(h,a)\big]
   - \max_a \mathbb{E}_{h \sim b}\big[Q(h,a)\big] \ge 0,
 \end{equation*}
 where $Q(h,a)$ is the expected reward of action $a$ in state $h$. EVPI cannot be negative,
-because a policy that knows the state can always copy the best policy that does not. The
-state-informed gain differs in two ways: its baseline is always-continue, and its $Q$ is fitted
-from few tasks. The change of baseline alone cannot make the gain negative, since an informed
-policy with the true $Q$ could always copy always-continue. In expectation, then, only errors
-in the fitted $Q$ make it negative, although on a finite sample, noise in the scored repeats
-can do so as well.
+because a policy that knows the state can always copy the best policy that does not. Our gain
+is measured against always-continue instead and uses a $Q$ fitted from few tasks, so errors in
+that $Q$, and on a finite sample noise in the scored repeats, can make it negative.
 
 \paragraph{Tasks.}
 We drew SWE-rebench tasks from its 2026\_02 and 2026\_03 releases, keeping Python tasks that
@@ -515,32 +501,28 @@ and split, or how the DeepSWE tasks were screened.
 We used mini-SWE-agent 2.4.6 with Claude Haiku~5.5 at temperature 1, its default
 \texttt{mini.yaml} prompts, and a short note describing the environment. Each command had a
 120-second time limit. Output was limited to 4,096 tokens on SWE-rebench and Pro 4k and to 32,768
-tokens in the later runs, and the DeepSWE runs had 4 CPUs. Each run's \texttt{manifest.json}
-records its settings.
+tokens in the later runs. The DeepSWE runs had 4 CPUs, a 60-step cap, decision points at steps
+20 and 40, and 20-step branches. Each run's \texttt{manifest.json} records its settings.
+Collecting all the data took 33,337 model calls and cost \$60.52.
 
 \paragraph{Grading.}
-A task counts as solved when all of its hidden tests pass, both those the fix must make pass
-and those that passed before it. We grade a copy of the files that the agent never sees, so
-grading cannot affect the run. On SWE-rebench we first restore the upstream test files, so the
-agent cannot pass by editing the tests, and on SWE-bench Pro and DeepSWE we run each task's own
-\texttt{tests/test.sh}. The visible tests are the ones the agent can run: on SWE-rebench, the
-existing test files that the upstream test patch touches, and on SWE-bench Pro, the tests
-chosen by the benchmark's authors that already exist in the original repository. They count as
-passing when at least one test ran and none failed. Bootstrap intervals use 2,000 resamples
-with seed 238.
-
-\paragraph{Data details.} Collecting all the data took 33,337 model calls and cost \$60.52. For
-the harder DeepSWE tasks we doubled every length, using a 60-step cap, decision points at steps
-20 and 40, and 20-step branches.
+The hidden tests are those the fix must make pass and those that passed before it. We run them
+on a copy of the files that the agent never sees, after restoring the upstream test files on
+SWE-rebench so that editing the tests cannot pass them, and with each task's own
+\texttt{tests/test.sh} on SWE-bench Pro and DeepSWE. The visible tests, which the agent can
+run, are the existing test files that the upstream test patch touches on SWE-rebench, and the
+tests chosen by the benchmark's authors that already exist in the original repository on
+SWE-bench Pro. They count as passing when at least one test ran and none failed. Bootstrap
+intervals use 2,000 resamples with seed 238.
 
 \section{Recovery}
 \label{app:recovery}
 
 \begin{table}[H]
 \centering
-\caption{Success with free compute ($\lambda = 0$). The two POMDPs score the same as always-continue or lower.
-The hindsight oracle does better, but its edge shrinks or vanishes when it is scored on a fresh
-repeat. An all-fail point is a decision point where no action ever succeeded.}
+\caption{Success with free compute ($\lambda = 0$). The two POMDPs score the same on every
+set. The hindsight oracle's edge shrinks or vanishes when it is scored on a fresh repeat. An
+all-fail point is a decision point where no action ever succeeded.}
 \label{tab:main}
 \small
 \setlength{\tabcolsep}{4pt}
@@ -563,16 +545,15 @@ DeepSWE              & 20 & 0.433 & 0.433 & 0.567 & 0.433 & 16 of 39 \\
 \begin{figure}[H]
 \centering
 \includegraphics[width=\figapp]{figures/headroom_simple.pdf}
-\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue with free compute ($\lambda = 0$), with 95\% intervals. Task counts are in parentheses. DeepSWE is set apart because its step cap, decision points, and branch length were doubled.}
+\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue with free compute ($\lambda = 0$), with 95\% intervals and task counts in parentheses. DeepSWE is set apart because its run lengths were doubled.}
 \label{fig:oracle}
 \end{figure}
 
 \begin{table}[H]
 \centering
-\caption{How much more often continuing succeeds than each recovery action, from the same
-decision points and with the same steps for both. Continuing does better in every cell, and
-by least against \act{reset}, which keeps the files. Brackets are 95\% intervals. DeepSWE is
-excluded.}
+\caption{How much more often continuing succeeds than each recovery action from the same
+decision points, with the same steps for both. DeepSWE is excluded. Brackets are 95\%
+intervals.}
 \label{tab:struct}
 \small
 \begin{tabular}{@{}lllcc@{}}
@@ -587,19 +568,19 @@ Recovery action & What it keeps & Steps each & At done points & At not-done poin
 \end{tabular}
 \end{table}
 
-\paragraph{Lost work.} Discarded work matters less when there is time to redo it: given more
-steps than \act{continue}, \act{restart\_full} roughly ties continuing at not-done points
-(continue minus \act{restart\_full}: $-0.065$ $[-0.167, +0.022]$) even though it discards all
-of the agent's work.
+\paragraph{Lost work.} Given more steps than \act{continue}, \act{restart\_full} roughly ties
+it at not-done points (continue minus \act{restart\_full}: $-0.065$ $[-0.167, +0.022]$) even
+though it discards all of the agent's work, so lost work matters less when there is time to
+redo it.
 
 \section{Stopping}
 \label{app:stopping}
 
 \begin{table}[H]
 \centering
-\caption{Stopping at the main compute price ($\lambda = 10$). Knowing the true progress state gains reward on every
-set. The best runnable policy, picked from about 20 on the tasks it is scored on, gets only
-part of that gain. Brackets are 95\% intervals.}
+\caption{Reward gain over always-continue at our main compute price ($\lambda = 10$). The best
+runnable policy was picked from about 20 on the tasks it is scored on. Brackets are 95\%
+intervals.}
 \label{tab:voi}
 \small
 \begin{tabular}{@{}lccc@{}}
@@ -619,9 +600,9 @@ Pro 32k     & $+0.048$ $[+0.031, +0.065]$ & $+0.020$ $[+0.010, +0.031]$ & $+0.01
 \centering
 \includegraphics[width=\figfull]{figures/roc.pdf}
 \caption{How well the controller's observations separate done from not-done decision points
-where the agent has not submitted (Section~\ref{sec:stopping}). A curve that rises steeply on the
-left flags done points before not-done ones, and the diagonal is a coin flip. The AUC is the area
-under each curve, with 95\% intervals over tasks.}
+where the agent has not submitted. A curve that rises steeply on the left flags done points
+before not-done ones, and the diagonal is random. Each AUC (Section~\ref{sec:stopping}) has a
+95\% interval over tasks.}
 \label{fig:roc}
 \end{figure}
 
@@ -630,23 +611,20 @@ under each curve, with 95\% intervals over tasks.}
 
 Left to stop on its own, the agent solved 17 of the 24 tasks in this run, against 22 in the
 checkpoint runs, and all five tasks that differ failed only in the new run (two-sided sign test
-$p \approx 0.06$). The grading cannot have caused this drop, because it ran afterwards on copies
-of the files that the agent never saw, so the gap most likely reflects run-to-run variation at
+$p \approx 0.06$). Grading ran afterwards on copies of the files that the agent never saw, so
+it cannot have caused this drop, which most likely reflects run-to-run variation at
 temperature 1.
 
-\paragraph{Stopping rules.}
-In the step-by-step run, each fixed rule waits for one of three signals: the visible tests
-pass, the agent's latest test command passed, or both. So that a brief pass does not trigger
-a stop, a rule can also wait until its signal has held for $k+1$ steps in a row, with $k \in
-\{0, 2, 5\}$, which gives 9 rules. We chose a rule for each task using only the other 23
-tasks: among the rules that lost at most 0.042 in mean success, we took the one that saved
-the most, and if none qualified we used the agent's own stop. Losing even one of 23 tasks
-already costs more than 0.042, so this procedure picked the agent's own stop for 23 of the
-24 tasks. Before the run, we fixed the bar a rule had to clear: the 95\% interval of its
-success change had to stay above $-0.042$, and it had to save at least 25\% of what the
-oracle that stops at the first solved step saves. The two-state stopping POMDP observes both
-signals and whether the agent has submitted, uses add-0.5 smoothing, and is solved by
-backward induction on a grid of 201 belief values.
+\paragraph{Stopping rules.} Each fixed rule stops once one of three signals has held for $k+1$
+steps in a row, with $k \in \{0, 2, 5\}$, which gives 9 rules. The signals are that the visible
+tests pass, that the agent's latest test command passed, or both. For each task, using only the
+other 23 tasks, we took the rule that saved the most among those that lost at most 0.042 in
+mean success, or the agent's own stop if none qualified. Losing even one of 23 tasks costs more
+than 0.042, so this picked the agent's own stop for 23 of the 24 tasks. Before the run, we
+required a rule's 95\% interval of success change to stay above $-0.042$ and its saving to be
+at least 25\% of the saving of the oracle that stops at the first solved step. The two-state
+stopping POMDP observes both signals and whether the agent has submitted, uses add-0.5
+smoothing, and is solved by backward induction on a grid of 201 belief values.
 
 \begin{figure}[H]
 \centering
@@ -659,9 +637,8 @@ tests, saves cost without losing solves.}
 
 \begin{table}[H]
 \centering
-\caption{Stopping rules on the step-by-step run of the 24 Pro development tasks. Success change
-and saving are relative to the agent's own stop (0.708 success at \$0.0223 per task). Brackets are
-95\% intervals.}
+\caption{Stopping rules in the step-by-step run. Success change and saving are relative to the
+agent's own stop (0.708 success at \$0.0223 per task). Brackets are 95\% intervals.}
 \label{tab:stopgrid}
 \small
 \setlength{\tabcolsep}{4pt}
@@ -679,25 +656,20 @@ Stop when visible tests pass & $-0.458$ $[-0.667, -0.250]$ & 0.0159 & 2.54 & 0.1
 \end{tabular}
 \end{table}
 
-A share above 1 is possible because the oracle stops a run only once it is solved, while a rule
-can also stop runs that are not yet solved, which for the visible-tests rule cost many solves.
+A share above 1 is possible because a rule, unlike the oracle, can also stop runs that are not
+yet solved, which cost the visible-tests rule many solves.
 
 \subsection{Simulated verifier}
 \label{app:verifier}
 
-This simulation asks how accurate a verifier would need to be for early stopping to pay. We
-did not plan it before the step-by-step run, so we report it as exploratory. The simulated
-verifier is called after a step, makes independent errors, and stops the agent the first
-time it reports that the task is done. Because a false stop forfeits a solve while a correct
-stop saves only cents, the verifier must almost never be wrong on an unsolved task: even if its
-calls cost nothing, it beats the agent's own stop at the main price ($\lambda = 10$) only if
-its false-positive rate
-per call is below about 1\% when called every step, or about 5\% when called every five
-steps. Calling it less often allows a higher error rate because each call is another chance
-to stop falsely. The controller's current signals have false-positive rates of 13\% to
-60\%, far above either bound. Even a perfect verifier called every five steps gains only
-$+0.043$ over the agent's own stop if its calls cost nothing, and $+0.010$ when each call costs
-as much as
-one agent step, so a useful verifier must also be cheap.
+This exploratory simulation, not planned before the step-by-step run, asks how accurate a
+verifier must be for early stopping to pay (the Discussion gives the reasoning). The simulated
+verifier is called after a step, makes independent errors, and stops the agent the first time
+it reports that the task is done. Even if its calls cost nothing, it beats the agent's own stop
+at our main price ($\lambda = 10$) only if its false-positive rate per call is below about 1\%
+when called every step, or about 5\% when called every five steps, since each call is another
+chance to stop falsely. Even a perfect verifier called every five steps gains only $+0.043$
+over the agent's own stop with free calls, and $+0.010$ when each call costs as much as one
+agent step.
 
 \end{document}
