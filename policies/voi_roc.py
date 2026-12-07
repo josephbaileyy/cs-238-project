@@ -1,4 +1,4 @@
-"""Per-point scores behind the done-detection AUCs (Section 3.3, Figure E.2). Offline, no model calls;
+"""Per-point scores behind the done-detection AUCs (Section 3.3, ROC figure fig:roc). Offline, no model calls;
 needs the run data (runs/). AI-generated (Claude), Dec 7.
 
     ~/.cache/cs238/venvs/harness/bin/python -m policies.voi_roc [OUT_JSON]
@@ -15,7 +15,7 @@ from policies import voi
 REPO = Path(voi.REPO)
 R = json.loads((REPO / "results/voi/results.json").read_text())["datasets"]
 PUB = {"nov25-dev": (0.44, (0.21, 0.71)), "swepro-hard": (0.58, (0.32, 0.82)), "swepro-hard2": (0.72, (0.53, 0.88))}
-PUB_VIS = {"nov25-dev": 0.43, "swepro-hard": 0.36, "swepro-hard2": 0.42}   # Figure E.2; text says 0.36 to 0.43
+PUB_VIS = {"nov25-dev": 0.43, "swepro-hard": 0.36, "swepro-hard2": 0.42}   # fig:roc; text says 0.36 to 0.43
 VIS = "visible tests pass"
 out, VAUC = {}, {}
 for n in PUB:

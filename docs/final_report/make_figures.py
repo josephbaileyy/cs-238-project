@@ -14,7 +14,7 @@ Writes the five figures final_report.tex includes, docs/final_report/figures/
   results/voi/roc_points.json                   fig. roc (per-point done scores; `python -m policies.voi_roc`, needs runs/)
   results/voi/results.json                      fig. roc (AUCs and intervals, checked against the points)
   results/stopgrid/results.json                 fig. stopgrid (step-by-step stopping rules; `python -m policies.stopgrid`,
-                                                checked against Table C.1)
+                                                checked against tab:stopgrid)
 Each figure's numbers are printed to stdout so they can be checked against FACTS.md. After saving, a
 check fails loudly if the PDF would be scaled in the paper or if any text would not print at 7 to 7.5 pt.
 Dec 4: the *_simple figures (first made outside this script, commit 9c37f0f) are now made here.
@@ -212,7 +212,7 @@ def _pomdp_style(lw, ls, mk, ms, filled):
             "mec": SURFACE if filled else GREEN, "mew": 0.6 if filled else 0.9}
 
 
-# Fresh-repeat oracle frontier (policies/fresh_frontier.py): blue, dashed, hollow diamonds as in Figure E.1.
+# Fresh-repeat oracle frontier (policies/fresh_frontier.py): blue, dashed, hollow diamonds as in the oracle-gains figure (fig:oracle).
 FRESH_PTS = load("results/cost_frontier/fresh_frontier.json")
 FRESH_STYLE = {"color": BLUE, "lw": 1.0, "ls": (0, (2.2, 1.2)), "marker": "D", "ms": 2.6, "mfc": SURFACE,
                "mec": BLUE, "mew": 0.8}
@@ -387,7 +387,7 @@ def fig_state_action() -> list[Path]:
 
 # --- d. ROC curves for detecting done points -----------------------------------------------
 
-# Section 3.3 / Table A.3: AUC of "done" at unsubmitted decision points, for all observations together
+# Section 3.3 / fig:roc: AUC of "done" at unsubmitted decision points, for all observations together
 # (naive Bayes, leave one task out) and for visible tests alone (fixed direction, no fitting).
 ROC_SETS = ("nov25-dev", "swepro-hard", "swepro-hard2")
 ROC_VIS = "visible tests pass"
@@ -460,7 +460,7 @@ def fig_roc() -> list[Path]:
 # --- e. step-by-step stopping rules (Appendix C) ----------------------------------------------
 
 # Success against cost per task on the STOPGRID run (policies/stopgrid.py), with the line of equal reward at
-# lambda = 10 through the agent's own stop. Every point is checked against Table C.1 (tab:stopgrid) as printed.
+# lambda = 10 through the agent's own stop. Every point is checked against tab:stopgrid as printed.
 STOP_LAM = 10.0
 STOP_FIXED = {"marker": "o", "ms": 3.6, "color": GRAY, "mfc": "none", "mec": GRAY, "mew": 0.8}
 # (results key, label, marker, size, colour, filled, zorder)
@@ -468,7 +468,7 @@ STOP_POINTS = (("plain_agent", "agent's own stop", "^", 5.5, INK, False, 6),
                ("oracle_stop", "oracle: stop at first solved step", "o", 5.0, BLUE, True, 7),
                ("primary_loto_rule", "rule chosen on the other 23 tasks", "s", 4.2, INK, True, 6),
                ("pomdp_at_lam_main", "stopping POMDP", "o", 5.0, GREEN, True, 6))
-# Table C.1 row label -> results key; the agent's own stop has only a reward in the table
+# tab:stopgrid row label -> results key; the agent's own stop has only a reward in the table
 STOP_TABLE = {"Agent's own stop": "plain_agent", "Oracle: stop at first solved step": "oracle_stop",
               "Rule chosen on the other 23 tasks": "primary_loto_rule", "Stopping POMDP": "pomdp_at_lam_main",
               "Stop when visible tests pass": "visible-pass (k=0)"}
@@ -512,9 +512,9 @@ def fig_stopgrid() -> list[Path]:
     assert len(R["rules"]) == 9 and R["describe"]["n"] == R["n_tasks"] == 24
     assert abs(R["oracle_saving_usd"] - (c0 - pt["oracle_stop"][1])) < 1e-12
 
-    # Table C.1 as printed: caption baseline, then success change, saving, share of the oracle's saving, reward
+    # tab:stopgrid as printed: caption baseline, then success change, saving, share of the oracle's saving, reward
     cap = re.search(r"\\caption\{([^}]*)\}\s*\\label\{tab:stopgrid\}", _TEX)
-    assert cap and f"{s0:.3f} success at \\${c0:.4f} per task" in cap.group(1), "Table C.1 caption baseline"
+    assert cap and f"{s0:.3f} success at \\${c0:.4f} per task" in cap.group(1), "tab:stopgrid caption baseline"
     rows = _table_rows("tab:stopgrid")
     assert set(rows) == set(STOP_TABLE), sorted(rows)
     osave = c0 - pt["oracle_stop"][1]
@@ -560,7 +560,7 @@ def fig_stopgrid() -> list[Path]:
         ax.plot(pt[k][1], pt[k][0], ls="", zorder=4, **STOP_FIXED)
     for k, _, mk, ms, col, filled, z in STOP_POINTS:
         ax.plot(pt[k][1], pt[k][0], mk, ms=ms, zorder=z, **_mark(col, filled))
-    # the two visible-pass rules (k = 0 is Table C.1's last row, k = 2 waits two more steps) share a label
+    # the two visible-pass rules (k = 0 is tab:stopgrid's last row, k = 2 waits two more steps) share a label
     vp = [pt[f"visible-pass (k={k})"] for k in (0, 2)]
     assert vp[0][0] == vp[1][0]
     ax.annotate("stop when visible\ntests pass", ((vp[0][1] + vp[1][1]) / 2, vp[0][0]), xytext=(0, 5),

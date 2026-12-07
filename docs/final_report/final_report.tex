@@ -89,7 +89,7 @@ agent keep working at every decision point. The \emph{state-informed gain} is th
 state-informed policy's reward minus always-continue's. It resembles the expected value of
 perfect information (EVPI), which would instead subtract the reward of the best policy that
 does not see the state. Because the action values are estimates, the gain can be negative
-(Appendix~\ref{app:status}).
+(Appendix~\ref{app:methods}).
 
 The controller can choose to either recover or stop/ (Section~\ref{sec:results}). \emph{Recovery} is
 whether to intervene when the agent is struggling, by resetting its conversation, rolling back its code,
@@ -157,13 +157,13 @@ hidden tests. A decision point is \emph{done} when every hidden test passes. Oth
 \emph{partial} if some of the tests the fix must make pass do pass, and
 \emph{none} if none of them do. The controller observes whether the agent is editing, idle, or
 repeating itself, the result of its last test command, and whether it has submitted
-(Appendix~\ref{app:repro}). We fit this \emph{progress POMDP} by counting transitions and
+(Appendix~\ref{app:methods}). We fit this \emph{progress POMDP} by counting transitions and
 observations on the development tasks and solve it exactly by backward induction
-(Appendix~\ref{app:status}). The held-out runs evaluate an earlier \emph{status POMDP}, frozen
+(Appendix~\ref{app:methods}). The held-out runs evaluate an earlier \emph{status POMDP}, frozen
 before any held-out set was collected. We designed the progress POMDP after the SWE-rebench
 held-out run. When compute is free, the status POMDP reaches the same success as the progress
 POMDP on every dataset, but its states are labeled from the outcomes we score (which actions
-succeeded, Appendix~\ref{app:status}), so we do not use it for the state-informed gain.
+succeeded, Appendix~\ref{app:methods}), so we do not use it for the state-informed gain.
 
 \paragraph{Measurement.}
 \label{sec:measure}
@@ -211,7 +211,7 @@ because 10\% of its rollouts ended in truncated replies, \emph{Pro 32k} used 32,
 tests, with the step cap, decision points, and branch length all doubled. Development results
 for fitted policies are leave-one-task-out: each task is decided by a model fitted on the other
 tasks. Intervals are 95\% paired bootstrap intervals over tasks, and
-we call a gain detectable only when its interval excludes zero. Appendix~\ref{app:repro} gives
+we call a gain detectable only when its interval excludes zero. Appendix~\ref{app:methods} gives
 the main settings and notes which task-selection rules were not recorded.
 
 \section{Results}
@@ -274,7 +274,7 @@ say which change mattered.
 \end{figure}
 
 From the same checkpoint and at the same step budget, actions that discard more of the
-agent's work succeed less often (Table~\ref{tab:struct} in Appendix~\ref{app:status}).
+agent's work succeed less often (Table~\ref{tab:struct} in Appendix~\ref{app:recovery}).
 \act{Reset}, which keeps the files, falls between \act{continue} and \act{restart}. Continuing
 beats restarting by $+0.383$ $[+0.282, +0.491]$ at done points and by $+0.202$ $[+0.088,
 +0.320]$ at not-done points. At done points, restarts failed to solve the task again in 101
@@ -296,7 +296,7 @@ At our main compute price ($\lambda = 10$), where an always-continue run costs 0
 a solve
 (Section~\ref{sec:reward}), knowing the true progress state is worth 0.031 to 0.048 in reward
 per task over always-continue, and every interval lies above zero (Table~\ref{tab:voi} in
-Appendix~\ref{app:status}, Figure~\ref{fig:frontier}). The best policy a controller can
+Appendix~\ref{app:stopping}, Figure~\ref{fig:frontier}). The best policy a controller can
 actually run captures 31\% to 55\% of that, even when it is chosen on the same tasks it is
 scored on. On SWE-rebench that policy is simply the agent's own stop, and on the Pro sets it is
 a two-state (done or not done) stopping model. It beats the agent's own stop by a wide margin
@@ -339,7 +339,7 @@ least $p^*$.
 So a controller that knows only the base rate should never stop early. It needs observations
 that raise its belief that the task is done above $p^*$, and ours rarely do. Two of the behavior
 cues barely vary: the agent never repeated itself at a decision point, and on SWE-rebench it was
-always editing (Appendix~\ref{app:repro}). Together, the observations barely tell done points
+always editing (Appendix~\ref{app:methods}). Together, the observations barely tell done points
 from not-done ones. Their AUC, which is 1 if they rank every done point above every not-done
 point and 0.5 for a coin flip, is 0.44 on SWE-rebench, 0.58 on Pro 4k and 0.72 on Pro 32k
 (Figure~\ref{fig:roc}). Visible tests alone do no better than a coin flip (AUC 0.36 to 0.43),
@@ -357,7 +357,7 @@ stopping each at its first solved step would have kept success at 0.708 and cut 
 task from \$0.0223 to \$0.0161.
 
 No rule a controller could run got that saving without losing solves
-(Figure~\ref{fig:stopgrid}). The rules chosen by a procedure we fixed in advance (Appendix~\ref{app:repro}) saved only
+(Figure~\ref{fig:stopgrid}). The rules chosen by a procedure we fixed in advance (Appendix~\ref{app:stopgrid}) saved only
 8\% of it and lost one task, and a stopping POMDP fitted on this run saved most of it but lost
 three. At our main price none beat the agent's own stop in reward, and at the higher prices
 $\lambda = 30$ and 100 some did despite their losses. The agent solved fewer tasks in this run
@@ -426,11 +426,22 @@ which is part of the experiment rather than assistance.
 \counterwithin{figure}{section}
 \raggedbottom
 
-\section{Model details, data, and per-dataset numbers}
-\label{app:status}
+\section{Methods}
+\label{app:methods}
 
 \paragraph{Progress labels.} Section~\ref{sec:problem} defines the four labels. We compute them
 from the hidden-test results at each decision point, so the controller never sees them.
+
+\paragraph{Observations.}
+The progress POMDP sees only what the agent did since the previous decision point, which covers
+at most its last 10 turns. We call the agent \emph{repeating itself} if one command or one
+failing output appears 3 or more times in that window, \emph{editing} if it changed any files,
+and \emph{idle} otherwise. The test result is \emph{failed} if the agent's last test or build
+command, such as \texttt{pytest} or \texttt{go test}, exited non-zero or printed a failure,
+\emph{passed} if it did not, and \emph{none} if the agent ran no such command. Together with
+whether the agent has submitted, this gives 18 observations, whose three parts the model treats
+as independent given the state. Repeating never occurred at a decision point, and on
+SWE-rebench the agent was always editing.
 
 \paragraph{Status POMDP.} The status POMDP is the model we froze before collecting the
 held-out sets. Its hidden state $h = (d, q)$ pairs the task's difficulty $d \in
@@ -486,14 +497,44 @@ policy with the true $Q$ could always copy always-continue. In expectation, then
 in the fitted $Q$ make it negative, although on a finite sample, noise in the scored repeats
 can do so as well.
 
-\paragraph{Lost work.} Discarded work matters less when there is time to redo it: given more
-steps than \act{continue}, \act{restart\_full} roughly ties continuing at not-done points
-(continue minus \act{restart\_full}: $-0.065$ $[-0.167, +0.022]$) even though it discards all
-of the agent's work.
+\paragraph{Tasks.}
+We drew SWE-rebench tasks from its 2026\_02 and 2026\_03 releases, keeping Python tasks that
+install with pip alone, have light dependencies and at most 40 tests the fix must make pass, and whose
+reference fix changes at least 2 files and 20 to 250 lines. Of the 58 tasks that passed these
+filters, 23 failed validation and 2 had hidden tests that the issue does not justify, which
+left 24 development and 9 held-out tasks. The Pro tasks are 29 of the 51 in the Hard split of
+SWE-bench Pro V2. We checked that on every task the reference fix passes the hidden tests and
+the original files fail them. For 44 of the 58 SWE-rebench tasks, a hash of the task id set the
+split, but our records do not say how the other 14 were split, how the Pro tasks were picked
+and split, or how the DeepSWE tasks were screened.
+% TODO: the repo does not record how the first 14 tasks' splits were drawn.
+% TODO(Andres): how the 30 Pro tasks were picked from the 51 and how the 24/5 split was drawn.
+% TODO(Andres): the DeepSWE screening rule ("median-sized") is not defined in the repo.
+
+\paragraph{Agent settings.}
+We used mini-SWE-agent 2.4.6 with Claude Haiku~5.5 at temperature 1, its default
+\texttt{mini.yaml} prompts, and a short note describing the environment. Each command had a
+120~s time limit. Output was limited to 4,096 tokens on SWE-rebench and Pro 4k and to 32,768
+tokens in the later runs, and the DeepSWE runs had 4 CPUs. Each run's \texttt{manifest.json}
+records its settings.
+
+\paragraph{Grading.}
+A task counts as solved when all of its hidden tests pass, both those the fix must make pass
+and those that passed before it. We grade a copy of the files that the agent never sees, so
+grading cannot affect the run. On SWE-rebench we first restore the upstream test files, so the
+agent cannot pass by editing the tests, and on SWE-bench Pro and DeepSWE we run each task's own
+\texttt{tests/test.sh}. The visible tests are the ones the agent can run: on SWE-rebench, the
+existing test files that the upstream test patch touches, and on SWE-bench Pro, the tests
+chosen by the benchmark's authors that already exist in the original repository. They count as
+passing when at least one test ran and none failed. Bootstrap intervals use 2,000 resamples
+with seed 238.
 
 \paragraph{Data details.} Collecting all the data took 33,337 model calls and cost \$60.52. For
 the harder DeepSWE tasks we doubled every length, using a 60-step cap, decision points at steps
 20 and 40, and 20-step branches.
+
+\section{Recovery}
+\label{app:recovery}
 
 \begin{table}[H]
 \centering
@@ -519,6 +560,13 @@ DeepSWE              & 20 & 0.433 & 0.433 & 0.567 & 0.433 & 16 of 39 \\
 \end{tabular}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figapp]{figures/headroom_simple.pdf}
+\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue with free compute ($\lambda = 0$), with 95\% intervals. Task counts are in parentheses. DeepSWE is set apart because its step cap, decision points, and branch length were doubled.}
+\label{fig:oracle}
+\end{figure}
+
 \begin{table}[H]
 \centering
 \caption{How much more often continuing succeeds than each recovery action, from the same
@@ -538,6 +586,14 @@ Recovery action & What it keeps & Steps each & At done points & At not-done poin
 \bottomrule
 \end{tabular}
 \end{table}
+
+\paragraph{Lost work.} Discarded work matters less when there is time to redo it: given more
+steps than \act{continue}, \act{restart\_full} roughly ties continuing at not-done points
+(continue minus \act{restart\_full}: $-0.065$ $[-0.167, +0.022]$) even though it discards all
+of the agent's work.
+
+\section{Stopping}
+\label{app:stopping}
 
 \begin{table}[H]
 \centering
@@ -559,40 +615,24 @@ Pro 32k     & $+0.048$ $[+0.031, +0.065]$ & $+0.020$ $[+0.010, +0.031]$ & $+0.01
 \end{tabular}
 \end{table}
 
-\section{Reproducibility details}
-\label{app:repro}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figfull]{figures/roc.pdf}
+\caption{How well the controller's observations separate done from not-done decision points
+where the agent has not submitted (Section~\ref{sec:stopping}). A curve that rises steeply on the
+left flags done points before not-done ones, and the diagonal is a coin flip. The AUC is the area
+under each curve, with 95\% intervals over tasks.}
+\label{fig:roc}
+\end{figure}
 
-\paragraph{Observations.}
-The progress POMDP sees only what the agent did since the previous decision point, which covers
-at most its last 10 turns. We call the agent \emph{repeating itself} if one command or one
-failing output appears 3 or more times in that window, \emph{editing} if it changed any files,
-and \emph{idle} otherwise. The test result is \emph{failed} if the agent's last test or build
-command, such as \texttt{pytest} or \texttt{go test}, exited non-zero or printed a failure,
-\emph{passed} if it did not, and \emph{none} if the agent ran no such command. Together with
-whether the agent has submitted, this gives 18 observations, whose three parts the model treats
-as independent given the state. Repeating never occurred at a decision point, and on
-SWE-rebench the agent was always editing.
+\subsection{Step-by-step run}
+\label{app:stopgrid}
 
-\paragraph{Agent settings.}
-We used mini-SWE-agent 2.4.6 with Claude Haiku~5.5 at temperature 1, its default
-\texttt{mini.yaml} prompts, and a short note describing the environment. Each command had a
-120~s time limit. Output was limited to 4,096 tokens on SWE-rebench and Pro 4k and to 32,768
-tokens in the later runs, and the DeepSWE runs had 4 CPUs. Each run's \texttt{manifest.json}
-records its settings.
-
-\paragraph{Tasks.}
-We drew SWE-rebench tasks from its 2026\_02 and 2026\_03 releases, keeping Python tasks that
-install with pip alone, have light dependencies and at most 40 tests the fix must make pass, and whose
-reference fix changes at least 2 files and 20 to 250 lines. Of the 58 tasks that passed these
-filters, 23 failed validation and 2 had hidden tests that the issue does not justify, which
-left 24 development and 9 held-out tasks. The Pro tasks are 29 of the 51 in the Hard split of
-SWE-bench Pro V2. We checked that on every task the reference fix passes the hidden tests and
-the original files fail them. For 44 of the 58 SWE-rebench tasks, a hash of the task id set the
-split, but our records do not say how the other 14 were split, how the Pro tasks were picked
-and split, or how the DeepSWE tasks were screened.
-% TODO: the repo does not record how the first 14 tasks' splits were drawn.
-% TODO(Andres): how the 30 Pro tasks were picked from the 51 and how the 24/5 split was drawn.
-% TODO(Andres): the DeepSWE screening rule ("median-sized") is not defined in the repo.
+Left to stop on its own, the agent solved 17 of the 24 tasks in this run, against 22 in the
+checkpoint runs, and all five tasks that differ failed only in the new run (two-sided sign test
+$p \approx 0.06$). The grading cannot have caused this drop, because it ran afterwards on copies
+of the files that the agent never saw, so the gap most likely reflects run-to-run variation at
+temperature 1.
 
 \paragraph{Stopping rules.}
 In the step-by-step run, each fixed rule waits for one of three signals: the visible tests
@@ -607,26 +647,6 @@ success change had to stay above $-0.042$, and it had to save at least 25\% of w
 oracle that stops at the first solved step saves. The two-state stopping POMDP observes both
 signals and whether the agent has submitted, uses add-0.5 smoothing, and is solved by
 backward induction on a grid of 201 belief values.
-
-\paragraph{Grading.}
-A task counts as solved when all of its hidden tests pass, both those the fix must make pass
-and those that passed before it. We grade a copy of the files that the agent never sees, so
-grading cannot affect the run. On SWE-rebench we first restore the upstream test files, so the
-agent cannot pass by editing the tests, and on SWE-bench Pro and DeepSWE we run each task's own
-\texttt{tests/test.sh}. The visible tests are the ones the agent can run: on SWE-rebench, the
-existing test files that the upstream test patch touches, and on SWE-bench Pro, the tests
-chosen by the benchmark's authors that already exist in the original repository. They count as
-passing when at least one test ran and none failed. Bootstrap intervals use 2,000 resamples
-with seed 238.
-
-\section{Step-by-step stopping rules}
-\label{app:stopgrid}
-
-Left to stop on its own, the agent solved 17 of the 24 tasks in this run, against 22 in the
-checkpoint runs, and all five tasks that differ failed only in the new run (two-sided sign test
-$p \approx 0.06$). The grading cannot have caused this drop, because it ran afterwards on copies
-of the files that the agent never saw, so the gap most likely reflects run-to-run variation at
-temperature 1.
 
 \begin{figure}[H]
 \centering
@@ -662,7 +682,7 @@ Stop when visible tests pass & $-0.458$ $[-0.667, -0.250]$ & 0.0159 & 2.54 & 0.1
 A share above 1 is possible because the oracle stops a run only once it is solved, while a rule
 can also stop runs that are not yet solved, which for the visible-tests rule cost many solves.
 
-\section{Simulated verifier}
+\subsection{Simulated verifier}
 \label{app:verifier}
 
 This simulation asks how accurate a verifier would need to be for early stopping to pay. We
@@ -679,24 +699,5 @@ to stop falsely. The controller's current signals have false-positive rates of 1
 $+0.043$ over the agent's own stop if its calls cost nothing, and $+0.010$ when each call costs
 as much as
 one agent step, so a useful verifier must also be cheap.
-
-\section{Additional figures}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\figapp]{figures/headroom_simple.pdf}
-\caption{Gain in success of the hindsight and fresh-repeat oracles over always-continue with free compute ($\lambda = 0$), with 95\% intervals. Task counts are in parentheses. DeepSWE is set apart because its step cap, decision points, and branch length were doubled.}
-\label{fig:oracle}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\figfull]{figures/roc.pdf}
-\caption{How well the controller's observations separate done from not-done decision points
-where the agent has not submitted (Section~\ref{sec:stopping}). A curve that rises steeply on the
-left flags done points before not-done ones, and the diagonal is a coin flip. The AUC is the area
-under each curve, with 95\% intervals over tasks.}
-\label{fig:roc}
-\end{figure}
 
 \end{document}
